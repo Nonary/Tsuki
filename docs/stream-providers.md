@@ -2,7 +2,7 @@
 
 A trusted package can replace the entire network protocol. The host provider finds and authenticates peers and decides who can start a session. The session provider owns negotiation, transport, recovery and shutdown. The viewer lends it a stream I/O table for playback and input. Nothing on the wire has to be GameStream.
 
-[GameStream](../client/src/session/gamestream.rs) is the linked reference implementation of the [viewer roles](../client/src/session/provider.rs). It retains common-c, the paired host profile, codec negotiation, launch and resume rules, Opus worker and optional [paired extensions](client-protocol.md). Stock builds still link common-c. An external implementation uses only [stream_provider.h](../client/native/stream_provider.h) and its public includes. The [C example](../client/native/tests/stream_provider.c) demonstrates a separate TCP protocol.
+[GameStream](../client/src/session/gamestream.rs) is the linked reference implementation of the [viewer roles](../client/src/session/provider.rs). It retains common-c, the paired host profile, codec negotiation, launch and resume rules, Opus worker and optional [paired extensions](client-protocol.md). Stock builds still link common-c. An external implementation uses only [stream_provider.h](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/stream_provider.h) and its public includes. The [C example](../client/native/tests/stream_provider.c) demonstrates a separate TCP protocol.
 
 ## Choosing a GameStream transport
 
@@ -56,9 +56,9 @@ A stream request includes `address`, `app`, `host` (the selected library identit
 
 ## Stream I/O
 
-* The optional `video_frame` tail accepts [VsFrameV1](../client/streaming/include/stream_compat.h). Check `io->size` through the end of this member and check the function pointer before using it. Set version 1, the full byte size, original RTP timestamp, and receive and assembly times from `now_us`. Only independent PyroWave frames may supply a packet map. Packet sizes must sum to the payload length. The viewer copies the data before returning. Older providers keep the original `video` callback and table prefix.
+* The optional `video_frame` tail accepts [VsFrameV1](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/stream_compat.h). Check `io->size` through the end of this member and check the function pointer before using it. Set version 1, the full byte size, original RTP timestamp, and receive and assembly times from `now_us`. Only independent PyroWave frames may supply a packet map. Packet sizes must sum to the payload length. The viewer copies the data before returning. Older providers keep the original `video` callback and table prefix.
 * `video` submits one complete coded picture with sequence, source microseconds (zero if unknown) and an independent-picture flag. Return 1 requires a fresh independent picture. Call `discontinuity` on loss. The viewer can also issue `refresh`. The stock viewer needs a supported decoder profile, 256–8192 pixels per dimension, at most 3840 × 2160 total pixels, integer 10–9999 FPS and up to 1 MiB per ordinary coded picture.
-* `submit` routes a borrowed [M7DataViewV1](../client/native/provider_extensions.h) to `audio-output` or `data-output`. Describe encoding, framing, layout and rate as applicable. An opaque data stream may leave channels, rate and stride zero. A data-aware sink can accept custom encodings and fragmented records. The session provider controls record boundaries and ordering. Return 0 means accepted, 1 means dropped or busy, and −1 means failed or unsupported.
+* `submit` routes a borrowed [M7DataViewV1](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/provider_extensions.h) to `audio-output` or `data-output`. Describe encoding, framing, layout and rate as applicable. An opaque data stream may leave channels, rate and stride zero. A data-aware sink can accept custom encodings and fragmented records. The session provider controls record boundaries and ordering. Return 0 means accepted, 1 means dropped or busy, and −1 means failed or unsupported.
 * A general data stream requires a package sink. Audio without a data-aware sink accepts complete interleaved `pcm_s16le` blocks up to 1 MiB, subject to device support. The SDL fallback queues up to eight blocks. The public interface prescribes no wire bitrate, sample cadence or speaker preset.
 * `now_us` supplies a local monotonic clock. `audio_clock` returns 1 with a clocked package output's playback position in that domain, or 0 when unavailable. `feedback` requests a local controller pulse lasting 1–250 ms, subject to focus and device availability.
 
@@ -69,7 +69,7 @@ A stream request includes `address`, `app`, `host` (the selected library identit
 | `refresh`, `presented` | Refresh has no fields. Presented carries the cumulative submission `count`, which does not measure physical display time. |
 | `key`, `button`, `text` | `code, down, modifiers` or `button, down` or `text` |
 | `move`, `scroll`, `position` | `x, y` with `width, height` on absolute position |
-| `contact` | `pen, phase, id, x, y, pressure, major, minor, rotation, tool, buttons, tilt` using [desktop report conventions](../client/native/desktop_provider.h) |
+| `contact` | `pen, phase, id, x, y, pressure, major, minor, rotation, tool, buttons, tilt` using [desktop report conventions](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/desktop_provider.h) |
 | `controller`, `pad` | `family, touchpad, capabilities` or `active, state`. State has `buttons, lt, rt, lx, ly, rx, ry`. |
 | `additional` | `pads` array with null for absent devices, otherwise `family, battery_supported, state, battery` |
 | `motion`, `battery` | `sensor, value` (three axes) or `state, percent` |

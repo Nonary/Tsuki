@@ -12,6 +12,7 @@ const NANORS: &str = "a9b1636f9c98dbfdd0daeaf6982ccd24d1c30f29";
 fn main() {
     println!("cargo:rerun-if-env-changed=MOONLIGHT_COMMON_CHECKOUT");
     println!("cargo:rerun-if-changed=native");
+    println!("cargo:rerun-if-changed=../sdk/client/include");
     let checkout = env::var_os("MOONLIGHT_COMMON_CHECKOUT")
         .map(PathBuf::from)
         .unwrap_or_else(|| {

@@ -1,4 +1,4 @@
-import "Moonlight/Ui" as Ui
+import Moonlight.Ui 1.0 as Ui
 
 Ui.KeyHint {
     theme: TsukiTheme

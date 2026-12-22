@@ -7,7 +7,7 @@ A [launcher plugin](core-plugins.md#launcher-and-pacing-contracts) can import **
 From the repository root with the Qt 6 development tools installed, run
 
 ```sh
-"$(qmake6 -query QT_INSTALL_BINS)/qml" -I "$PWD/ui/windows" examples/providers/gallery/Main.qml
+"$(qmake6 -query QT_INSTALL_BINS)/qml" -I "$PWD/sdk/client/qml" examples/providers/gallery/Main.qml
 ```
 
 Change **Frame rate** and **Bitrate**, then switch between **Night** and **Print**. Under **Plugin settings**, try **Darker** and an adjustment of **9**. Watch the overrides change, then select **Defaults**. The preview keeps edits in memory, uses fictional hosts and simulated telemetry, and needs no backend or paired PC.
@@ -17,7 +17,7 @@ Use Tab and Shift+Tab to move focus. Use arrows to change values, Enter to activ
 
 ## Choose an element
 
-The [module directory](../ui/windows/Moonlight/Ui/qmldir) lists the exported types. Import with a qualifier to keep native Qt types available alongside them. Each row links to a working example.
+The [module directory](https://github.com/Nonary/Streaming-SDK/blob/main/client/qml/Moonlight/Ui/qmldir) lists the exported types. Import with a qualifier to keep native Qt types available alongside them. Each row links to a working example.
 
 | Area | Elements | When to use them |
 | --- | --- | --- |
@@ -87,11 +87,11 @@ Window {
 
 Pass a different `theme` to any subtree's controls to preview two styles at once. For a live switch, bind them to a property like the gallery's `app.skin`. Changing that reference replaces the decorations while preserving the controls, keyboard focus, and draft values.
 
-- [Theme.qml](../ui/windows/Moonlight/Ui/Theme.qml) defines colors, type sizes, spacing, corner radius, target height, thumb size, window scaling and reduced motion. Use `accent` with `accentText`. The named tones are `accent`, `muted`, `success`, `warning` and `error`.
+- [Theme.qml](https://github.com/Nonary/Streaming-SDK/blob/main/client/qml/Moonlight/Ui/Theme.qml) defines colors, type sizes, spacing, corner radius, target height, thumb size, window scaling and reduced motion. Use `accent` with `accentText`. The named tones are `accent`, `muted`, `success`, `warning` and `error`.
 - For custom visuals across a scene, supply any of `buttonBackground`, `keyBackground`, `fieldBackground`, `panelBackground`, `sliderTrack` and `sliderThumb`. Each takes a QML `Component`. The fallback handles any omitted slot. The thumb is shared by both slider types. The track slot is for single-value sliders.
 - The loaded item's parent is a `Ui.Decoration`. Its `control` is the live item. Bind to its properties, keep decorations free of input handlers, and preserve disabled and focus cues. [PrintTheme.qml](../examples/providers/gallery/PrintTheme.qml) draws its own buttons and thumbs. [TsukiTheme.qml](../ui/windows/TsukiTheme.qml) defines the minimal launcher palette and focus cues.
 - For an individual control, Qt's own `background`, `contentItem`, `indicator` or `handle` remain available where supported. [ConsoleButton.qml](../ui/windows/ConsoleButton.qml) keeps Tsuki's play and material icons this way.
-- For controls with an ordinary writable QML `currentIndex`, use an explicit `Binding { target: picker; property: "currentIndex"; value: modelIndex }` and update the owner from `onActivated` if the model must stay authoritative. [SettingsForm.qml](../ui/windows/Moonlight/Ui/SettingsForm.qml) demonstrates this for reset and reload.
+- For controls with an ordinary writable QML `currentIndex`, use an explicit `Binding { target: picker; property: "currentIndex"; value: modelIndex }` and update the owner from `onActivated` if the model must stay authoritative. [SettingsForm.qml](https://github.com/Nonary/Streaming-SDK/blob/main/client/qml/Moonlight/Ui/SettingsForm.qml) demonstrates this for reset and reload.
 
 ## Remember a launcher theme
 
@@ -129,16 +129,16 @@ Only a trusted, package-selected [launcher provider](core-plugins.md) supplies Q
 
 ## Package and test
 
-The Qt executable embeds [elements.qrc](../ui/windows/elements.qrc) under the Qt resource import path. The stock scene and recovery editor also use relative imports for direct source tests. [ui-import](../ui/windows/ui-import) redirects those imports to the same module when packaged. A provider's [scene.qrc](../examples/providers/gallery/scene.qrc) contains its entry point, styles and assets. Rebuild the host and scene together when adopting this module. An older executable may lack the import.
+The Qt executable embeds [elements.qrc](https://github.com/Nonary/Streaming-SDK/blob/main/client/qml/elements.qrc) under the Qt resource import path. The stock scene, recovery editor and source tests import the same Moonlight.Ui module. A provider's [scene.qrc](../examples/providers/gallery/scene.qrc) contains its entry point, styles and assets. Rebuild the host and scene together when adopting this module. An older executable may lack the import.
 
 From the repository root, run the following checks with Qt 6. The last command expects a built launcher and backend and stages a disposable copy.
 
 ```sh
 export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QUICK_CONTROLS_STYLE=Basic
 qtbin=$(qmake6 -query QT_INSTALL_BINS)
-"$qtbin/qmltestrunner" -input ui/windows/tests/tst_ui_elements.qml
-"$qtbin/qmltestrunner" -import "$PWD/ui/windows" -input examples/providers/gallery/tests
-"$qtbin/qmllint" -I ui/windows ui/windows/Moonlight/Ui/*.qml examples/providers/gallery/*.qml
+"$qtbin/qmltestrunner" -import sdk/client/qml -input ui/windows/tests/tst_ui_elements.qml
+"$qtbin/qmltestrunner" -import "$PWD/sdk/client/qml" -input examples/providers/gallery/tests
+"$qtbin/qmllint" -I sdk/client/qml sdk/client/qml/Moonlight/Ui/*.qml examples/providers/gallery/*.qml
 bash scripts/test-launcher-provider.sh /path/to/built/Moonlight7 target/debug/moonlight-7
 ```
 
@@ -148,7 +148,7 @@ To refresh the four pictures above, use the same environment and run
 root=$PWD
 mkdir -p docs/ui-captures/elements
 (cd docs/ui-captures/elements && QT_SCALE_FACTOR=1 QT_FONT_DPI=96 \
-  "$qtbin/qmltestrunner" -import "$root/ui/windows" -input "$root/examples/providers/gallery/tests/Capture.qml")
+  "$qtbin/qmltestrunner" -import "$root/sdk/client/qml" -input "$root/examples/providers/gallery/tests/Capture.qml")
 ```
 
 ## Candidates for a later pass

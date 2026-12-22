@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import "Moonlight/Ui" as Ui
+import Moonlight.Ui 1.0 as Ui
 import "ConsoleStyle.js" as Style
 import "ConsoleKeyboardService.js" as Keyboard
 import "PopupFocus.js" as PopupFocus

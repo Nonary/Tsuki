@@ -15,9 +15,9 @@ pkg=$(mktemp -d)
 cp target/debug/moonlight-7 "$pkg/"
 touch "$pkg/portable.dat"
 mkdir "$pkg/core-plugins"
-cc -std=c11 -shared -fPIC -O2 -Iclient/native examples/providers/levels.c \
+cc -std=c11 -shared -fPIC -O2 -Isdk/client/include sdk/client/examples/levels.c \
     -o "$pkg/core-plugins/core.video-filter.levels.so"
-cp examples/providers/video-filter.json "$pkg/core-plugins/"
+cp sdk/client/examples/video-filter.json "$pkg/core-plugins/"
 "$pkg/moonlight-7" plugins check-media
 python3 examples/providers/settings.py "$pkg/moonlight-7"
 python3 examples/providers/settings.py "$pkg/moonlight-7" core.video-filter.levels \
@@ -27,15 +27,15 @@ SDL_VIDEODRIVER=dummy "$pkg/moonlight-7" video-fixture client/assets/sweep-720p.
 
 Set `--set enabled=false` and run the fixture again. The canonical decoder hash stays the same. The renderer input should now match that hash. Use `--reset` to remove this provider's overrides. Each change takes effect on the next open.
 
-The [binding](video-filter.json) declares three controls. The [C implementation](levels.c) reads their effective values in `open` using [provider_settings.h](../../client/native/provider_settings.h). To make a new filter, change the ID consistently in the binding, table and filename. Keep `video-filter/1` as the contract. Rename the binding to `video-filter.<name>.json` to install it beside other filters. The user picks one, unless yours [supports](../../docs/core-plugins.md#support-another-plugin) the other. See [provider lifetimes and ABI](../../docs/core-plugins.md).
+The [binding](https://github.com/Nonary/Streaming-SDK/blob/main/client/examples/video-filter.json) declares three controls. The [C implementation](https://github.com/Nonary/Streaming-SDK/blob/main/client/examples/levels.c) reads their effective values in `open` using [provider_settings.h](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/provider_settings.h). To make a new filter, change the ID consistently in the binding, table and filename. Keep `video-filter/1` as the contract. Rename the binding to `video-filter.<name>.json` to install it beside other filters. The user picks one, unless yours [supports](../../docs/core-plugins.md#support-another-plugin) the other. See [provider lifetimes and ABI](../../docs/core-plugins.md).
 
 ## Draw on the picture
 
-The [draw examples](draw/) add zoom, split screen, a menu, a local pointer, two effects and a test image on Windows. All of them can run at once. Build them and check their pixels with `scripts/test-draw-plugins.sh`. The [guide](../../docs/draw-plugins.md) explains the contract.
+The [draw examples](https://github.com/Nonary/Streaming-SDK/tree/main/client/examples/draw/) add zoom, split screen, a menu, a local pointer, two effects and a test image on Windows. All of them can run at once. Build them and check their pixels with `scripts/test-draw-plugins.sh`. The [guide](../../docs/draw-plugins.md) explains the contract.
 
 ## Work with another plugin
 
-The [pacing example](pacing/cushion.c) shows each picture a little later than `core.vrr` would. It names `core.vrr` in its [binding](pacing/video-pacing.cushion.json) and calls it, so both run and `core.vrr` needs no change. `scripts/test-pacing-adapter.sh` runs the pair. See [how support works](../../docs/core-plugins.md#support-another-plugin).
+The [pacing example](https://github.com/Nonary/Streaming-SDK/blob/main/client/examples/pacing/cushion.c) shows each picture a little later than `core.vrr` would. It names `core.vrr` in its [binding](https://github.com/Nonary/Streaming-SDK/blob/main/client/examples/pacing/video-pacing.cushion.json) and calls it, so both run and `core.vrr` needs no change. `scripts/test-pacing-adapter.sh` runs the pair. See [how support works](../../docs/core-plugins.md#support-another-plugin).
 
 ## Add paired host preferences
 

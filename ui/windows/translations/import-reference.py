@@ -11,7 +11,7 @@ import xml.etree.ElementTree as ET
 repo = sys.argv[1]
 rev = '89a953e2cffc0fb989b2f8439cf202e723743a4a'
 root = Path(__file__).resolve().parents[1]
-sources = [*root.glob('*.qml'), *root.glob('Moonlight/Ui/*.qml')]
+sources = [*root.glob('*.qml'), *(root.parents[1] / 'sdk/client/qml/Moonlight/Ui').glob('*.qml')]
 strings = {m for p in sources for m in re.findall(r'qsTr\("([^"\\]*)"\)', p.read_text())}
 # Only use an alternate source when it is equivalent in this launcher context.
 aliases = {

@@ -41,7 +41,7 @@ private slots:
     QVERIFY(QFile(dir.filePath("portable.dat")).open(QFile::WriteOnly));
     const auto id = QStringLiteral("core.video-filter.levels");
     QVERIFY(QDir(dir.path()).mkdir("core-plugins"));
-    QVERIFY(QFile::copy(QFINDTESTDATA("../../../examples/providers/video-filter.json"),
+    QVERIFY(QFile::copy(QFINDTESTDATA("../../../sdk/client/examples/video-filter.json"),
                         dir.filePath("core-plugins/video-filter.json")));
     // No executable code is needed to edit an admitted package's metadata.
     QVERIFY(QFile(dir.filePath("core-plugins/" + id + suffix)).open(QFile::WriteOnly));

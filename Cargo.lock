@@ -347,6 +347,7 @@ dependencies = [
  "socket2",
  "stream-compat",
  "tempfile",
+ "tsuki-sdk",
  "ureq",
  "windows",
  "windows-sys 0.61.2",
@@ -792,6 +793,14 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "tsuki-sdk"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

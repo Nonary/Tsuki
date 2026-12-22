@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 cp -R client/streaming "$tmp/library"
+cp sdk/client/include/stream_compat.h "$tmp/library/include/"
 cd "$tmp/library"
 export CARGO_TARGET_DIR="$tmp/build"
 cargo test --offline

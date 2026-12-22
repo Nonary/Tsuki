@@ -11,7 +11,7 @@ win32 {
 }
 DEFINES += LAUNCHER_SDL_GAMEPAD
 TARGET = plugin-library-live
-RESOURCES += ../elements.qrc
+RESOURCES += ../../../sdk/client/qml/elements.qrc
 SOURCES += plugin_library_live.cpp
 HEADERS += ../clientbridge.h ../launcherplugins.h ../library.h ../calibrationbridge.h \
            ../LauncherApplication.h ../LauncherPadDevices.h ../LauncherPadRouter.h \

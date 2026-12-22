@@ -8,7 +8,7 @@ These are [trusted package bindings](core-plugins.md). No new package is selecte
 
 A live session provider can [submit records directly](stream-providers.md#stream-io) to these same outputs. For a standalone transfer a launcher or transport plugin can feed its own stream to the backend without a GameStream connection. Start one `moonlight-7 data-stream-v1 data-output` process for a general byte stream or `moonlight-7 data-stream-v1 audio-output` for framed audio. The caller owns the source, authorization, network protocol and timing. The backend resolves a trusted package binding, delivers the bytes and applies backpressure through the pipe. It never selects a URL, codec or plugin from incoming data. This command works independently or alongside a viewer. Each process owns a separate provider instance. Start a new process for a different descriptor. An opaque stream can carry its own format changes in its records.
 
-Use [M7DataOutputV1](../client/native/provider_extensions.h) with `M7_DATA_VIEW` for `data-output/1`. For `audio-output/1` use `M7AudioOutputExV2` with `M7_ROLE_V2 | M7_DATA_VIEW`. Neither path requires a device in Core. The [test consumer](../client/native/tests/data_output.c) builds using the public headers alone.
+Use [M7DataOutputV1](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/provider_extensions.h) with `M7_DATA_VIEW` for `data-output/1`. For `audio-output/1` use `M7AudioOutputExV2` with `M7_ROLE_V2 | M7_DATA_VIEW`. Neither path requires a device in Core. The [test consumer](../client/native/tests/data_output.c) builds using the public headers alone.
 
 1. Write one UTF-8 JSON descriptor followed by LF. It must contain a nonempty printable ASCII `encoding` token. Audio also needs positive `channels`, `rate` in Hz and `frame_bytes` for one interleaved frame. The optional `speaker_mask` is zero for unspecified positions. A nonzero mask must have one bit per channel. Use provider fields for layouts a mask cannot describe. The original descriptor, including custom fields, is available to the provider. The header budget is 64 KiB.
 2. Wait for a JSON line `{"ready":true}`. The provider accepts the descriptor at `M7_DATA_BEGIN` before payload delivery. It decides which encodings and layouts it supports.
@@ -74,7 +74,7 @@ Use `paired` before playback or `connected` from the active session worker. A co
 
 ## Stream callbacks
 
-A package can supply `core-plugins/session-hooks.json` with a matching shared library and the [M7SessionHooksV1 table](../client/native/session_hooks.h). The [test module](../client/native/tests/provider_extensions.c) consumes the public headers. Use regular portable settings for provider policy.
+A package can supply `core-plugins/session-hooks.json` with a matching shared library and the [M7SessionHooksV1 table](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/session_hooks.h). The [test module](../client/native/tests/provider_extensions.c) consumes the public headers. Use regular portable settings for provider policy.
 
 ```json
 {"contract":"session-hooks/1","id":"core.session-hooks.sample","name":"Sample"}
@@ -113,7 +113,7 @@ The [session worker](../client/src/session/wire.rs) owns open, callbacks and clo
 
 ## Existing media slots
 
-Use [provider_extensions.h](../client/native/provider_extensions.h) with the original contract ID and the full table size. Base `M7MediaV1` and `M7ControllerMediaV1` packages keep their ABI. Set `M7_EXTENDED_ROLE` for `M7MapperV1`, `M7_EXTENDED_FACTS` for `M7SessionHooksExV1`, or `M7_ROLE_V2` for the following video, controller and audio tables. Pointers are borrowed. Keep callbacks bounded on the owning thread.
+Use [provider_extensions.h](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/provider_extensions.h) with the original contract ID and the full table size. Base `M7MediaV1` and `M7ControllerMediaV1` packages keep their ABI. Set `M7_EXTENDED_ROLE` for `M7MapperV1`, `M7_EXTENDED_FACTS` for `M7SessionHooksExV1`, or `M7_ROLE_V2` for the following video, controller and audio tables. Pointers are borrowed. Keep callbacks bounded on the owning thread.
 
 **Migration from the draft.** Update and rebuild any package using the earlier extended filter, controller or audio table. The loader rejects those layouts. For a numeric offer that previously requested precedence over capture timing, use `"priority":1`. The old boolean field is no longer accepted.
 
@@ -175,7 +175,7 @@ The paired client handles authentication and route grants. Use the separate stre
 
 ### Stream negotiation and feedback
 
-[Original cases](client-forks.md#stream-negotiation-and-feedback) · [Offer and ID rules](../client/src/session/wire/negotiation.rs) · [Control transport](../client/src/session/extended/control.rs) · [Public observations](../client/native/session_hooks.h)
+[Original cases](client-forks.md#stream-negotiation-and-feedback) · [Offer and ID rules](../client/src/session/wire/negotiation.rs) · [Control transport](../client/src/session/extended/control.rs) · [Public observations](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/session_hooks.h)
 
 Incoming control and samples have separate capacity. A slow callback or connected HTTPS request can still exhaust a queue. A gap signals dropped input. Send results bypass these queues and confirm local acceptance only. The peer supplies any application-level acknowledgement.
 
@@ -193,7 +193,7 @@ Incoming control and samples have separate capacity. A slow callback or connecte
 
 ### Picture, sound and input
 
-[Media cases](client-forks.md#picture-and-sound) · [Input cases](client-forks.md#input) · [Base media ABI](../client/native/media_provider.h) · [Optional provider callbacks](../client/native/provider_extensions.h)
+[Media cases](client-forks.md#picture-and-sound) · [Input cases](client-forks.md#input) · [Base media ABI](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/media_provider.h) · [Optional provider callbacks](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/provider_extensions.h)
 
 Planar operations below keep the stock presenter on a CPU-accessible path. [Direct Linux PyroWave Vulkan](../client/src/video.rs) cannot run a [native CPU filter](../client/src/video/layers.rs). A module may bring its own OS device library. The public mapper receives focused SDL events and polls, without a native window handle.
 

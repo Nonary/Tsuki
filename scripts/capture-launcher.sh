@@ -62,7 +62,7 @@ mesa)
     ;;
 *) echo 'CAPTURE_RENDERER must be software or mesa.' >&2; exit 2;;
 esac
-"$runner" -input "$tmp/windows/tests/tst_capture.qml" "LauncherCapture::test_capture" 2>&1 | tee "$tmp/render.log"
+"$runner" -import "$root/sdk/client/qml" -input "$tmp/windows/tests/tst_capture.qml" "LauncherCapture::test_capture" 2>&1 | tee "$tmp/render.log"
 if [[ ${CAPTURE_RENDERER:-software} = mesa ]]; then
     grep -q 'Capture scene graph: OpenGL' "$tmp/render.log" || { echo 'Qt did not render the capture with OpenGL.' >&2; exit 1; }
 fi

@@ -19,7 +19,7 @@ cmake -S client/native/core-vrr -B "$scratch/plugin" -DCMAKE_BUILD_TYPE=Release
 cmake --build "$scratch/plugin" --parallel
 c++ -std=c++17 -O2 client/native/tests/pacing_adapter.cpp -ldl -o "$scratch/replay"
 "$scratch/replay" "$scratch/plugin/core.vrr.so"
-cc -std=c11 -Wall -Wextra -Werror -shared -fPIC -Iclient/native examples/providers/pacing/cushion.c -o "$scratch/cushion.so"
+cc -std=c11 -Wall -Wextra -Werror -shared -fPIC -Isdk/client/include sdk/client/examples/pacing/cushion.c -o "$scratch/cushion.so"
 cc -std=c11 -Wall -Wextra -Werror -shared -fPIC client/native/tests/pacing_addon.c -o "$scratch/addon.so"
 cc -std=gnu11 -Wall -Wextra -Werror -g -fsanitize=address,undefined client/native/tests/pacing_stack.c -ldl -o "$scratch/stack"
 "$scratch/stack" "$scratch/plugin/core.vrr.so" "$scratch/cushion.so" "$scratch/addon.so"

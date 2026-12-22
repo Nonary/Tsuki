@@ -20,11 +20,7 @@ def main():
         lib = root / "core-plugins"
         lib.mkdir()
         # Isolate the same public header set a distributor would ship.
-        for path in ("provider_extensions.h", "session_hooks.h", "media_provider.h",
-                     "provider_settings.h", "frame_timing.h", "desktop_provider.h", "pyro/packets.h"):
-            dest = root / "include" / path
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(Path("client/native") / path, dest)
+        shutil.copytree("sdk/client/include", root / "include")
         for slot in ("audio-output", "data-output"):
             name = f"core.{slot}.sample"
             (lib / f"{slot}.json").write_text(json.dumps(

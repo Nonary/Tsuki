@@ -2,7 +2,7 @@ QT += quick qml gui svg
 CONFIG += c++17 release
 TARGET = Moonlight7
 SOURCES += main.cpp
-RESOURCES += plugin-settings.qrc elements.qrc
+RESOURCES += plugin-settings.qrc ../../sdk/client/qml/elements.qrc
 win32:LIBS += -lxinput9_1_0
 include(core-ui/package.pri)
 HEADERS += launcheruiprovider.h pluginsettingshost.h

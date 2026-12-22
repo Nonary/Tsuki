@@ -6,6 +6,17 @@ Tsuki is a game streaming client for desktops and handhelds. Its minimal Qt Quic
 
 ![Tsuki game library](docs/ui-captures/tsuki/library.png)
 
+## Get the source
+
+```sh
+git clone --recurse-submodules https://github.com/Nonary/Tsuki.git
+cd Tsuki
+```
+
+After pulling changes in an existing checkout, run `git submodule update --init --recursive` to load the [Streaming SDK](https://github.com/Nonary/Streaming-SDK) revision pinned by this repository.
+
+The client uses the Rust crate, C provider headers and Qt Quick module in `sdk/client`. Include that directory when staging sources for an offline build.
+
 ## Build and run locally
 
 Start with the [native dependencies and pinned checkouts](docs/linux-runbook.md#local-build-and-offline-checks). The commands below assume the Cargo dependencies are already cached. Tsuki keeps the Moonlight 7 executable names and profile paths for compatibility.

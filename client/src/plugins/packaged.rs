@@ -814,7 +814,7 @@ mod tests {
     fn all_drawing_examples_run_together_without_a_question() -> Result<()> {
         let tmp = tempfile::tempdir()?;
         let root = tmp.path();
-        let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/providers/draw");
+        let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../sdk/client/examples/draw");
         for file in std::fs::read_dir(examples)? {
             let file = file?.path();
             if file.extension().is_some_and(|e| e == "json") {

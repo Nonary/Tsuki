@@ -6,7 +6,7 @@ Drawing currently needs the linked DXGI renderer on Windows. Elsewhere the strea
 
 ## Pick what you need
 
-Include [draw_provider.h](../client/native/draw_provider.h) and implement any of these:
+Include [draw_provider.h](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/draw_provider.h) and implement any of these:
 
 | Function | For | Shared with other plugins |
 | --- | --- | --- |
@@ -59,7 +59,7 @@ Read `M7_IMAGE_PICTURE` and write the whole target. `M7_DRAW_PREVIOUS` also lend
 
 A layer with `M7_LAYER_POINTER` gets the clicks and touches inside its area. One with `M7_LAYER_FOCUS` gets the keys, and the mouse while it is captured for relative motion. The game gets everything else.
 
-They arrive at the [`desktop-input/1`](../client/native/desktop_provider.h) plugin with the same ending: `core.desktop-input.menu` belongs to `core.video-draw.menu`. Those events carry `M7_INPUT_LAYER`. A press and everything until its release go to the same place, even if the layer closes meanwhile. Return `M7_DESKTOP_DEFAULT` to pass an event on as if the layer were not there.
+They arrive at the [`desktop-input/1`](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/desktop_provider.h) plugin with the same ending: `core.desktop-input.menu` belongs to `core.video-draw.menu`. Those events carry `M7_INPUT_LAYER`. A press and everything until its release go to the same place, even if the layer closes meanwhile. Return `M7_DESKTOP_DEFAULT` to pass an event on as if the layer were not there.
 
 One library can hold both halves and share its state. Export `m7_get_provider_v1(contract)` and point the second binding at the same file:
 
@@ -83,7 +83,7 @@ A source does not appear by itself. A draw plugin puts it on its layer and finds
 
 ## Examples and tests
 
-| [Example](../examples/providers/draw/) | Shows |
+| [Example](https://github.com/Nonary/Streaming-SDK/tree/main/client/examples/draw/) | Shows |
 | --- | --- |
 | `zoom.c` | A viewport without any drawing |
 | `split.c` | A viewport and a second picture on a layer |

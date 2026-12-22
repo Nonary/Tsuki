@@ -1,7 +1,7 @@
 pragma Singleton
 pragma ComponentBehavior: Bound
 import QtQuick
-import "Moonlight/Ui" as Ui
+import Moonlight.Ui 1.0 as Ui
 import "ConsoleStyle.js" as Style
 
 Ui.Theme {

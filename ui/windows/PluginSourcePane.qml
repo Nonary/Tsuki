@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Controls
-import "Moonlight/Ui" as Ui
+import Moonlight.Ui 1.0 as Ui
 import QtQuick.Layouts
 import "ConsoleStyle.js" as Style
 import "ConsoleKeyboardService.js" as Keyboard

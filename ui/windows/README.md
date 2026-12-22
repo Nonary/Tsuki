@@ -57,7 +57,7 @@ Synchronized VRR prefers timed Composition below refresh and
 guarded DXGI at full refresh. With **V-Sync** off, VRR uses tearing-capable
 DXGI so frames can be shown without waiting for vertical blank.
 
-Run the settings UI test with `qmltestrunner -input ui/windows/tests` (add
+Run the settings UI test with `qmltestrunner -import sdk/client/qml -input ui/windows/tests` (add
 `QT_QPA_PLATFORM=offscreen` for a headless Linux run). Qualify focus, controller
 navigation and actual presentation on the physical Windows handheld.
 
@@ -197,7 +197,7 @@ calibration remain hardware qualification steps.
 cargo test --workspace --offline --locked
 bash scripts/check-stream-mode.sh
 python3 scripts/check-local-audio.py target/debug/moonlight-7
-QT_QPA_PLATFORM=offscreen qmltestrunner -input ui/windows/tests
+QT_QPA_PLATFORM=offscreen qmltestrunner -import sdk/client/qml -input ui/windows/tests
 # Managed library, process wire and persistence checks (also exercises a disposable real companion):
 project="$PWD/ui/windows/tests/bridge.pro"; build=$(mktemp -d); backend="$PWD/target/debug/moonlight-7"
 (cd "$build" && qmake6 "$project" && make && M7_TEST_PLUGIN_BACKEND="$backend" ./bridge)

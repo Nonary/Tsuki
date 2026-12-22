@@ -147,12 +147,7 @@ def test(root, peer):
     plugins.mkdir()
     # Only distributable SDK headers and third-party source, no source-tree
     # include path, no backend linkage, no private host symbols.
-    for file in ["stream_provider.h", "provider_extensions.h", "session_hooks.h", "media_provider.h",
-                 "provider_settings.h", "frame_timing.h", "desktop_provider.h", "pyro/packets.h"]:
-        dest = root / "sdk" / file
-        dest.parent.mkdir(exist_ok=True, parents=True)
-        shutil.copyfile(NATIVE / file, dest)
-    shutil.copyfile(ROOT / "client/streaming/include/stream_compat.h", root / "sdk/stream_compat.h")
+    shutil.copytree(ROOT / "sdk/client/include", root / "sdk")
     log, pad, payload = root / "log", root / "pad", root / "payload"
     audio = root / "audio"
     env = dict(os.environ, HOME=str(root), M7_TEST_AUDIO_PATH=str(audio), M7_TEST_PRIMARY="1", M7_TEST_HELD_KEY="1", XDG_CONFIG_HOME=str(root / "config"),

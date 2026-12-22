@@ -1,5 +1,5 @@
 import QtQuick
-import "Moonlight/Ui" as Ui
+import Moonlight.Ui 1.0 as Ui
 import QtQuick.Controls 2.5
 import QtQuick.Window 2.2
 import "ConsoleStyle.js" as Style

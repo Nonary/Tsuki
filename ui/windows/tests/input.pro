@@ -8,3 +8,4 @@ packagesExist(sdl3) {
     DEFINES += LAUNCHER_SDL_GAMEPAD
 }
 win32: LIBS += -lxinput9_1_0
+RESOURCES += ../../../sdk/client/qml/elements.qrc

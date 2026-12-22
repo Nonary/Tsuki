@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtTest
-import "../Moonlight/Ui" as Ui
+import Moonlight.Ui 1.0 as Ui
 
 Item {
     id: stage

@@ -12,7 +12,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 NATIVE = ROOT / "client/native"
-EXAMPLES = ROOT / "examples/providers"
+SDK = ROOT / "sdk/client"
+EXAMPLES = SDK / "examples"
 CLIP = ROOT / "client/assets/sweep-720p.h264au"
 LEVELS = "core.video-filter.levels"
 WINDOWS = os.name == "nt"
@@ -63,7 +64,7 @@ def test(package, backend, runtime):
         compiler = os.environ.get("CC", "gcc" if WINDOWS else "cc")
         platform = [] if WINDOWS else ["-fPIC", "-pthread"]
         subprocess.run([compiler, "-std=c11", "-O2", "-Wall", "-Wextra",
-                        "-Werror", *platform, "-shared", f"-I{NATIVE}", *flags,
+                        "-Werror", *platform, "-shared", f"-I{SDK / 'include'}", *flags,
                         source, "-o", directory / (name + LIBRARY)], check=True)
 
     def bind(slot):
@@ -95,7 +96,7 @@ def test(package, backend, runtime):
     assert LEVELS in run("plugins", "check-media")
     original, lighter = video()
     assert original == baseline and lighter != original
-    frontend = [sys.executable, EXAMPLES / "settings.py", exe, LEVELS]
+    frontend = [sys.executable, ROOT / "examples/providers/settings.py", exe, LEVELS]
     edited = subprocess.check_output([*frontend, "--set", "direction=Darker", "--set", "strength=9"],
                                      cwd=package, env=env, encoding="utf-8")
     assert 'direction="Darker"' in edited and "strength=9" in edited

@@ -1,5 +1,5 @@
 import QtQuick
-import "Moonlight/Ui" as Ui
+import Moonlight.Ui 1.0 as Ui
 
 // Both Tsuki editors use their own focus order around the same portable form.
 Ui.SettingsForm {

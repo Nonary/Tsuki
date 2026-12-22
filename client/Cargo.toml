@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+tsuki-sdk = { path = "../sdk/client" }
 stream-compat = { path = "streaming" }
 ctrlc = "3.5.4"
 hex = "0.4.3"

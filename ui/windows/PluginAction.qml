@@ -1,5 +1,5 @@
 import QtQuick
-import "Moonlight/Ui" as Ui
+import Moonlight.Ui 1.0 as Ui
 import QtQuick.Controls
 
 // The brush marks selection. The underline follows keyboard or pad focus.

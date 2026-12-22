@@ -7,8 +7,8 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 native=$root/client/native
-draw=$root/examples/providers/draw
-flags="-O1 -Wall -Wextra -Werror -I$native -I$draw"
+draw=$root/sdk/client/examples/draw
+flags="-O1 -Wall -Wextra -Werror -I$root/sdk/client/include -I$native -I$draw"
 if [ "${OS:-}" = Windows_NT ]; then
   cc="${CC:-gcc} -std=c11"; libs="-ld3d11 -ld3dcompiler_47 -ldxguid"; run=
   dll() { $cc $flags -shared "$2" -o "$work/$1.dll" $libs; }

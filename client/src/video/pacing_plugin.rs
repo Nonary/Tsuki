@@ -181,8 +181,8 @@ mod tests {
         assert_eq!((target(&mut alone), alone.running()), (105, vec!["core.vrr"]));
         drop(alone);
 
-        fs::copy(source.join("../examples/providers/pacing/video-pacing.cushion.json"), root.join("video-pacing.cushion.json"))?;
-        build("../examples/providers/pacing/cushion.c", "core.vrr.cushion");
+        fs::copy(source.join("../sdk/client/examples/pacing/video-pacing.cushion.json"), root.join("video-pacing.cushion.json"))?;
+        build("../sdk/client/examples/pacing/cushion.c", "core.vrr.cushion");
         let mut both = load()?;
         assert_eq!((target(&mut both), both.running()), (1105, vec!["core.vrr.cushion", "core.vrr"]));
         assert!(both.planner() == both.paths[0].as_ptr() && both.supports_proposals());

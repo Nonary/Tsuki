@@ -3,4 +3,4 @@ CONFIG += console testcase c++17
 TARGET = plugin-settings-test
 SOURCES += test_plugin_settings.cpp
 HEADERS += ../launcherplugins.h ../pluginsettingshost.h
-RESOURCES += ../plugin-settings.qrc ../elements.qrc
+RESOURCES += ../plugin-settings.qrc ../../../sdk/client/qml/elements.qrc

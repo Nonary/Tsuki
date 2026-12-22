@@ -1,2 +1,0 @@
-# Resolve the stock scene's relative source imports to the module built into the host.
-import Moonlight.Ui 1.0
