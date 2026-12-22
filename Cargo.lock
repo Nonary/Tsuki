@@ -485,6 +485,7 @@ dependencies = [
  "stream-compat",
  "streaming-decode",
  "streaming-input",
+ "streaming-redirection",
  "streaming-updates",
  "tempfile",
  "tsuki-sdk",
@@ -939,6 +940,15 @@ dependencies = [
 name = "streaming-input"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
+ "streaming-updates",
+]
+
+[[package]]
+name = "streaming-redirection"
+version = "0.1.0"
+dependencies = [
+ "serde",
  "serde_json",
  "streaming-updates",
 ]

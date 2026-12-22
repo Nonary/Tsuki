@@ -48,7 +48,9 @@ being streamed. A running instance keeps the provider it opened.
 
 An operator can separately pin [signed module updates](https://github.com/Nonary/Streaming-SDK/tree/main/modules)
 for any versioned binding, the linked defaults with matching native provider contracts,
-Linux FFmpeg decoding and keyboard mapping. The modular Linux package adds Common-C.
+Linux FFmpeg decoding and keyboard mapping. The modular Linux build groups FFmpeg and PyroWave in `client.decode` and puts presentation in `client.render`. It adds `client.transport`, `client.vrr` and `client.frame-repair`.
+`client.audio` updates the output shared by both workers. `client.input` updates keyboard mapping, desktop and controller providers together. `client.redirection` governs clipboard paste limits.
+Provider bindings still use their established IDs such as `core.vrr`. Use the update ID for downloads.
 Use `moonlight-7 modules list` for ID, contract, target and bundled version.
 Update the owner of a shared library to switch all its bindings together.
 A first native replacement of linked GameStream requires both halves before activation.
@@ -56,9 +58,9 @@ Run `python3 -B scripts/test-module-updates.py target/debug/moonlight-7` on Linu
 to check linked IDs. Add `--qt PATH` for a Qt build with the launcher binding.
 The package still determines the provider ID, contract and settings. With the
 same absolute `STREAMING_MODULES` configuration as the viewer, use
-`moonlight-7 modules check core.vrr`, then `moonlight-7 modules update core.vrr`.
+`moonlight-7 modules check client.vrr`, then `moonlight-7 modules update client.vrr`.
 A new viewer process picks up the verified library. Use
-`moonlight-7 modules rollback core.vrr` to select the previous version.
+`moonlight-7 modules rollback client.vrr` to select the previous version.
 
 ## Run several plugins together
 

@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+streaming-redirection = { path = "../sdk/modules/redirection", features = ["client"] }
 streaming-decode = { path = "../sdk/modules/decode" }
 streaming-input = { path = "../sdk/modules/input", features = ["updates"] }
 streaming-updates = { path = "../sdk/modules/updates" }

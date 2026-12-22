@@ -492,8 +492,7 @@ impl Capture {
             }
             Keycode::V if self.acquired => {
                 if let Ok(text) = self.w.subsystem().clipboard().clipboard_text()
-                    && !text.is_empty()
-                    && text.len() <= 65535
+                    && streaming_redirection::client::allows_paste(&text)
                 {
                     self.link.use_active(|h| {
                         (h.output.send)(Message::Text { text: &text });

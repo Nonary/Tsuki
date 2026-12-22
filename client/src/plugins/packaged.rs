@@ -135,20 +135,72 @@ fn defaults(slot: Slot) -> impl Iterator<Item = Provider> {
     })
 }
 
+// Update IDs describe a release. Provider IDs remain stable for ABI checks,
+// permissions, preferences, claims and existing package bindings.
+fn modular() -> bool {
+    std::env::var_os("STREAMING_MODULAR_CLIENT").is_some()
+}
+
+fn release_id(id: &str) -> &str {
+    match id {
+        "core.vrr" => "client.vrr",
+        "core.video-repair.fsr3" => "client.frame-repair",
+        "core.opus-sdl" | "core.stereo-worker" => "client.audio",
+        "core.sdl-gamepad" | "core.xinput" | "core.sdl-desktop" => "client.input",
+        "core.sdl-render" | "core.dxgi-render" => "client.render",
+        "core.video-decoder" => "client.decode",
+        _ => id,
+    }
+}
+
+fn selected(slot: Slot, id: &str, contract: &str, version: &str)
+    -> Result<Option<streaming_updates::Installed>>
+{
+    let name = release_id(id);
+    if name == "client.input" && streaming_updates::configured(&streaming_input::package::PACKAGE)? {
+        return Ok(streaming_input::package::provider(id).cloned());
+    }
+    if name == "client.decode" && !cfg!(target_os = "linux")
+        || matches!(name, "client.vrr" | "client.frame-repair" | "client.audio")
+        || name == "client.render" && !modular()
+    {
+        let m = module_for(slot, name, contract, version);
+        if streaming_updates::configured(&m)? {
+            // Both audio workers call the same output factory.
+            if id == "core.stereo-worker" { return Ok(None); }
+            return streaming_updates::selected(&m);
+        }
+    }
+    streaming_updates::selected(&module_for(slot, id, contract, version))
+}
+
 pub(crate) fn module_command(action: &str, id: &str) -> Result<()> {
+    let list = action == "list" && id.is_empty();
+    let input = &streaming_input::package::PACKAGE;
+    let redirect = &streaming_redirection::client::MODULE;
+    if id == redirect.id { return streaming_updates::command(redirect, action); }
+    if id == input.id {
+        let m = if streaming_updates::configured(&streaming_input::CLIENT)? {
+            &streaming_input::CLIENT
+        } else { input };
+        return streaming_updates::command(m, action);
+    }
     #[cfg(target_os = "linux")]
-    if id == streaming_decode::MODULE.id {
+    if !modular() && id == streaming_decode::MODULE.id {
         return streaming_updates::command(&streaming_decode::MODULE, action);
     }
-    if id == streaming_input::CLIENT.id {
-        return streaming_updates::command(&streaming_input::CLIENT, action);
-    }
-    let list = action == "list" && id.is_empty();
     if list {
-        streaming_updates::describe(&streaming_input::CLIENT);
+        if streaming_updates::configured(&streaming_input::CLIENT)? {
+            streaming_updates::describe(&streaming_input::CLIENT);
+        } else {
+            streaming_updates::describe(input);
+        }
+        streaming_updates::describe(redirect);
         #[cfg(target_os = "linux")]
-        streaming_updates::describe(&streaming_decode::MODULE);
-    } else if !valid_core_id(id) { return Err("unknown module".into()); }
+        if !modular() { streaming_updates::describe(&streaming_decode::MODULE); }
+    } else if !valid_core_id(id) && !id.starts_with("client.") {
+        return Err("unknown module".into());
+    }
     // Resolve only distribution bindings here. A damaged selection must never
     // prevent status/rollback or become the base version of the next update.
     for &slot in Slot::HOST.iter().chain(Slot::MEDIA) {
@@ -157,13 +209,18 @@ pub(crate) fn module_command(action: &str, id: &str) -> Result<()> {
         let candidates = sources.into_iter().flatten().chain(defaults(slot).filter(|_| linked));
         for p in candidates {
             let d = &p.descriptor;
+            let name = release_id(&d.id);
+            let grouped = name == "client.input" || d.id == "core.stereo-worker"
+                || name == "client.decode" && (cfg!(target_os = "linux") || modular())
+                || name == "client.render" && modular();
             if list {
-                if let Some(version) = &d.version && p.library.is_none() {
-                    streaming_updates::describe(&module_for(slot, &d.id, &d.contract, version));
+                if !grouped && let Some(version) = &d.version && p.library.is_none() {
+                    streaming_updates::describe(&module_for(slot, name, &d.contract, version));
                 }
                 continue;
             }
-            if d.id != id { continue; }
+            // Keep legacy commands available for operators with existing pins.
+            if d.id != id && (name != id || grouped) { continue; }
             if let Some(owner) = &p.library {
                 return Err(format!("update the shared library owner {owner}").into());
             }
@@ -336,7 +393,7 @@ impl Slot {
                             let primary = &candidate.descriptor;
                             if primary.id == *owner && candidate.library.is_none() {
                                 if let Some(version) = primary.version.as_deref() {
-                                    return streaming_updates::selected(&module_for(slot, owner, &primary.contract, version));
+                                    return selected(slot, owner, &primary.contract, version);
                                 }
                             }
                         }
@@ -344,7 +401,7 @@ impl Slot {
                     return Ok(None);
                 }
                 let Some(version) = d.version.as_deref() else { return Ok(None) };
-                let update = streaming_updates::selected(&module_for(self, &d.id, &d.contract, version))?;
+                let update = selected(self, &d.id, &d.contract, version)?;
                 if self == Slot::ClientProtocol && let Some(u) = &update {
                     p.protocol = Some(Bindings::parse(&u.bytes, &p.settings)?);
                 }

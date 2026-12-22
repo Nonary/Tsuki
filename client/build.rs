@@ -46,8 +46,10 @@ fn main() {
         .file("native/session_net.c")
         .file("native/session_clock.c")
         .file("native/transport.c")
-        .file("../sdk/modules/client/decoder.c")
         .file("native/wayland_feedback.c");
+    if shared_transport.is_none() {
+        bridge.file("../sdk/modules/client/decoder.c");
+    }
     let windows = env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows");
     let linux = env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux");
     if windows || linux {
@@ -85,7 +87,7 @@ fn main() {
         bridge.file("native/pacing_loader.c");
     }
     if linux {
-        bridge.file("native/sdl_hud.c");
+        if shared_transport.is_none() { bridge.file("native/sdl_hud.c"); }
         for module in ["sdl2", "freetype2"] {
             bridge.includes(pkg_config::probe_library(module).unwrap().include_paths);
         }
@@ -136,7 +138,21 @@ fn main() {
     bridge
         .warnings_into_errors(true)
         .compile("moonlight_7_native");
-    if let Some(dir) = pyro {
+    if let Some(transport) = &shared_transport {
+        let target = transport.parent().unwrap();
+        println!("cargo:rerun-if-changed=../sdk/modules/build-media.py");
+        let mut media = Command::new("python3");
+        media.args(["-B", "../sdk/modules/build-media.py"]).arg(target).arg("native/sdl_hud.c");
+        if let Some(dir) = pyro {
+            media.arg(dir.join("libm7pyro.a"));
+        }
+        assert!(media.status().expect("build media modules").success());
+        println!("cargo:rustc-link-search=native={}", target.display());
+        println!("cargo:rustc-link-lib=dylib=streaming_render");
+        println!("cargo:rustc-link-lib=dylib=streaming_decode");
+        println!("cargo:rustc-link-arg=-Wl,--export-dynamic-symbol=ml_*");
+        println!("cargo:rustc-link-arg=-Wl,--export-dynamic-symbol=m7_fsr_line");
+    } else if let Some(dir) = pyro {
         println!("cargo:rustc-link-search=native={}", dir.display());
         println!("cargo:rustc-link-lib=static=m7pyro");
         println!("cargo:rustc-link-lib=stdc++");
@@ -244,12 +260,15 @@ fn linux_pyrowave(out: &Path) -> Option<PathBuf> {
         println!("cargo:warning=Building standard codecs only. Native Linux PyroWave needs MOONLIGHT_QT with the codec sources, qmake6, glslangValidator and make, or a prebuilt M7_PYRO_LIB_DIR.");
         return None;
     }
-    let build = out.join("pyrowave");
+    let build = out.join(if env::var_os("STREAMING_COMMON_LIBRARY").is_some() { "pyrowave-modular" } else { "pyrowave" });
     fs::create_dir_all(&build).expect("create PyroWave build directory");
     let status = Command::new("qmake6")
         .current_dir(&build)
         .arg(client.join("../sdk/modules/client/pyro/linux.pro"))
         .arg(format!("MOONLIGHT_QT={}", qt.display()))
+        .arg(if env::var_os("STREAMING_COMMON_LIBRARY").is_some() {
+            "STREAMING_SHARED=1"
+        } else { "STREAMING_SHARED=0" })
         .status().expect("configure PyroWave");
     assert!(status.success(), "configuring the Linux PyroWave decoder failed");
     let jobs = env::var("NUM_JOBS").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).clamp(1, 10);
