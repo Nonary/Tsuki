@@ -27,9 +27,12 @@ fn main() {
     export(&checkout.join("nanors"), NANORS, &source.join("nanors"));
 
     println!("cargo:rerun-if-changed=streaming/include");
+    println!("cargo:rerun-if-env-changed=STREAMING_COMMON_LIBRARY");
+    let shared_transport = env::var_os("STREAMING_COMMON_LIBRARY").map(PathBuf::from);
     let output = cmake::Config::new(&source)
         .profile("Release")
         .define("BUILD_SHARED_LIBS", "OFF")
+        .define("CMAKE_POSITION_INDEPENDENT_CODE", "ON")
         .define("USE_MBEDTLS", "OFF")
         .build_target("moonlight-common-c")
         .build();
@@ -141,12 +144,28 @@ fn main() {
     if wayland {
         pkg_config::probe_library("wayland-client").expect("Wayland client link metadata");
     }
-    for (subdir, library) in [("build", "moonlight-common-c"), ("build/enet", "enet")] {
-        println!(
-            "cargo:rustc-link-search=native={}",
-            output.join(subdir).display()
-        );
-        println!("cargo:rustc-link-lib=static={library}");
+    if let Some(file) = shared_transport {
+        assert!(linux && file.is_absolute(), "modular transport requires a Linux package path");
+        // Keep ENet and Common-C globals together in one transport implementation.
+        let dir = file.parent().unwrap();
+        fs::create_dir_all(dir).unwrap();
+        let status = cc::Build::new().get_compiler().to_command()
+            .args(["-shared", "-Wl,-z,defs", "-Wl,-soname,libmoonlight-common-c.so", "-Wl,--whole-archive"])
+            .arg(output.join("build/libmoonlight-common-c.a"))
+            .arg(output.join("build/enet/libenet.a"))
+            .args(["-Wl,--no-whole-archive", "-lcrypto", "-pthread", "-lm", "-o"])
+            .arg(&file).status().expect("link transport");
+        assert!(status.success(), "linking modular Common-C failed");
+        println!("cargo:rustc-link-search=native={}", dir.display());
+        println!("cargo:rustc-link-lib=dylib=moonlight-common-c");
+    } else {
+        for (subdir, library) in [("build", "moonlight-common-c"), ("build/enet", "enet")] {
+            println!(
+                "cargo:rustc-link-search=native={}",
+                output.join(subdir).display()
+            );
+            println!("cargo:rustc-link-lib=static={library}");
+        }
     }
     for module in ["openssl", "libavcodec", "libavutil", "libswscale", "opus"] {
         pkg_config::probe_library(module).unwrap_or_else(|error| panic!("{module}: {error}"));

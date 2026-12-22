@@ -97,14 +97,41 @@ pub(crate) struct Provider {
     path: PathBuf,
 }
 
-fn native_module<'a>(id: &'a str, contract: &'a str, bundled: &'a str) -> Option<streaming_updates::Module<'a>> {
-    match (id, contract) {
-        ("core.vrr", "video-pacing/1") | ("core.video-repair.fsr3", "video-repair/1") => (),
-        _ => return None,
+fn module_for<'a>(slot: Slot, id: &'a str, contract: &'a str, bundled: &'a str) -> streaming_updates::Module<'a> {
+    use streaming_updates::{Module, TARGET, library_format};
+    let mut module = Module { id, contract, bundled, target: TARGET, limit: 128 << 20, validate: library_format };
+    match slot {
+        Slot::LauncherUi => {
+            module.validate = |bytes| {
+                if bytes.starts_with(b"qres") { Ok(()) } else { Err("expected a Qt resource".into()) }
+            };
+        }
+        Slot::ClientProtocol => {
+            module.target = "any";
+            module.limit = 16 * 1024;
+            module.validate = |bytes| {
+                serde_json::from_slice::<serde_json::Value>(bytes)?;
+                Ok(())
+            };
+        }
+        _ => (),
     }
-    Some(streaming_updates::Module {
-        id, contract, bundled, target: streaming_updates::TARGET, limit: 64 * 1024 * 1024,
-        validate: streaming_updates::library_format,
+    module
+}
+
+// Map the compiled identity to the existing C provider contract. The linked
+// grayscale mapper predates the filter ABI. Common-C is a load-time library.
+fn defaults(slot: Slot) -> impl Iterator<Item = Provider> {
+    super::compiled().filter_map(move |d| {
+        let contract = format!("{}/1", slot.layout().0);
+        if d.contract != contract && !(slot == Slot::VideoFilter && d.id == "core.grayscale") {
+            return None;
+        }
+        let mut p = Provider::linked(d);
+        p.descriptor.contract = contract;
+        p.slot = Some(slot);
+        p.incumbent = true;
+        Some(p)
     })
 }
 
@@ -116,19 +143,42 @@ pub(crate) fn module_command(action: &str, id: &str) -> Result<()> {
     if id == streaming_input::CLIENT.id {
         return streaming_updates::command(&streaming_input::CLIENT, action);
     }
-    let slot = match id {
-        #[cfg(any(windows, target_os = "linux", test))]
-        "core.vrr" => Slot::Pacing,
-        "core.video-repair.fsr3" => Slot::VideoRepair,
-        _ => return Err("unknown module".into()),
-    };
-    let root = slot.directory()?;
-    let file = root.join(format!("{}.json", slot.layout().0));
-    let provider: Provider = serde_json::from_slice(&bounded_file(&file, 65536)?)?;
-    let d = provider.descriptor;
-    let module = native_module(&d.id, &d.contract, d.version.as_deref().ok_or("missing bundled version")?)
-        .filter(|m| m.id == id).ok_or("module is not bundled")?;
-    streaming_updates::command(&module, action)
+    let list = action == "list" && id.is_empty();
+    if list {
+        streaming_updates::describe(&streaming_input::CLIENT);
+        #[cfg(target_os = "linux")]
+        streaming_updates::describe(&streaming_decode::MODULE);
+    } else if !valid_core_id(id) { return Err("unknown module".into()); }
+    // Resolve only distribution bindings here. A damaged selection must never
+    // prevent status/rollback or become the base version of the next update.
+    for &slot in Slot::HOST.iter().chain(Slot::MEDIA) {
+        let sources = slot.resolve_all(&slot.directory()?)?;
+        let linked = sources.is_empty();
+        let candidates = sources.into_iter().flatten().chain(defaults(slot).filter(|_| linked));
+        for p in candidates {
+            let d = &p.descriptor;
+            if list {
+                if let Some(version) = &d.version && p.library.is_none() {
+                    streaming_updates::describe(&module_for(slot, &d.id, &d.contract, version));
+                }
+                continue;
+            }
+            if d.id != id { continue; }
+            if let Some(owner) = &p.library {
+                return Err(format!("update the shared library owner {owner}").into());
+            }
+            let version = d.version.as_deref().ok_or("missing bundled version")?;
+            let m = module_for(slot, id, &d.contract, version);
+            if slot == Slot::LauncherUi && action == "launcher-path" {
+                if let Some(update) = streaming_updates::selected(&m)? {
+                    println!("{}", serde_json::to_string(&update.path)?);
+                }
+                return Ok(());
+            }
+            return streaming_updates::command(&m, action);
+        }
+    }
+    if list { Ok(()) } else { Err("no matching built-in or package binding".into()) }
 }
 
 impl Slot {
@@ -236,13 +286,84 @@ impl Slot {
     }
 
     pub fn beside_backend(self) -> Result<Option<Provider>> {
-        self.resolve(&self.directory()?)
+        let root = self.directory()?;
+        if std::env::var_os("STREAMING_MODULES").is_none() { return self.resolve(&root); }
+        let primary = self.resolve(&root)?;
+        if primary.is_none() && self.sharing() != Sharing::Single {
+            return Ok(None);
+        }
+        Ok(self.all_beside_backend()?.into_iter().flatten().find(|p| p.incumbent))
     }
 
-    /// Every provider of a slot in binding order. A broken one is reported in
-    /// its own place and does not hide the others.
+    /// Only a compiled identity or a trusted package binding can opt in. A
+    /// secondary contract follows its library owner's selection atomically.
     fn all_beside_backend(self) -> Result<Vec<Result<Provider>>> {
-        self.resolve_all(&self.directory()?)
+        let root = self.directory()?;
+        let mut entries = self.resolve_all(&root)?;
+        if std::env::var_os("STREAMING_MODULES").is_none() { return Ok(entries); }
+        let linked = entries.is_empty();
+        if linked {
+            // The built-in GameStream pair shares state. Stage a first native
+            // migration until both halves are installed and verified.
+            let peer = match self {
+                Slot::Host => Some(Slot::Session),
+                Slot::Session => Some(Slot::Host),
+                _ => None,
+            };
+            if let Some(peer) = peer && peer.resolve(&root)?.is_none() {
+                let ready = defaults(peer).any(|p| {
+                    let d = p.descriptor;
+                    d.version.is_some_and(|v| {
+                        streaming_updates::selected(&module_for(peer, &d.id, &d.contract, &v))
+                            .is_ok_and(|installed| installed.is_some())
+                    })
+                });
+                if !ready { return Ok(entries); }
+            }
+            entries.extend(defaults(self).map(Ok));
+        }
+        let mut found = Vec::new();
+        for entry in entries {
+            let mut p = match entry {
+                Err(err) => { found.push(Err(err)); continue; }
+                Ok(p) => p,
+            };
+            let d = &p.descriptor;
+            let selection = (|| -> Result<Option<streaming_updates::Installed>> {
+                if let Some(owner) = &p.library {
+                    for &slot in Slot::MEDIA {
+                        for candidate in slot.resolve_all(&root)?.into_iter().flatten() {
+                            let primary = &candidate.descriptor;
+                            if primary.id == *owner && candidate.library.is_none() {
+                                if let Some(version) = primary.version.as_deref() {
+                                    return streaming_updates::selected(&module_for(slot, owner, &primary.contract, version));
+                                }
+                            }
+                        }
+                    }
+                    return Ok(None);
+                }
+                let Some(version) = d.version.as_deref() else { return Ok(None) };
+                let update = streaming_updates::selected(&module_for(self, &d.id, &d.contract, version))?;
+                if self == Slot::ClientProtocol && let Some(u) = &update {
+                    p.protocol = Some(Bindings::parse(&u.bytes, &p.settings)?);
+                }
+                Ok(update)
+            })();
+            match selection {
+                Ok(Some(update)) => {
+                    p.path = update.path;
+                    p.descriptor.version = Some(update.version.to_string());
+                    p.descriptor.packaged = true;
+                }
+                other => {
+                    if other.is_err() { eprintln!("{} verification failed, using bundled provider", d.id); }
+                    if linked { continue; }
+                }
+            }
+            found.push(Ok(p));
+        }
+        Ok(found)
     }
 
     #[cfg(all(test, any(target_os = "linux", all(windows, target_env = "gnu"))))]
@@ -361,18 +482,6 @@ impl Slot {
         p.path = root.join(format!("{}.{ext}", p.library.as_ref().unwrap_or(&d.id)));
         if !fs::symlink_metadata(&p.path).is_ok_and(|m| m.is_file()) {
             return Err(format!("missing {slot} artifact for {}", d.id).into());
-        }
-        if p.incumbent && p.library.is_none()
-            && let Some(module) = d.version.as_deref().and_then(|v| native_module(&d.id, &d.contract, v))
-        {
-            match streaming_updates::selected(&module) {
-                Ok(Some(update)) => {
-                    p.path = update.path;
-                    d.version = Some(update.version.to_string());
-                }
-                Ok(None) => (),
-                Err(_) => eprintln!("{} verification failed, using bundled provider", d.id),
-            }
         }
         if self == Self::ClientProtocol {
             // Admit the data once. A running invocation never reopens it.
@@ -551,7 +660,8 @@ pub(super) fn inventory() -> Vec<Provider> {
         let found = slot.all_beside_backend().unwrap_or_else(|e| vec![Err(e)]);
         if !found.is_empty() {
             let contract = format!("{}/1", slot.layout().0);
-            providers.retain(|old| old.descriptor.contract != contract);
+            providers.retain(|old| old.descriptor.contract != contract &&
+                !found.iter().flatten().any(|p| p.descriptor.id == old.descriptor.id));
         }
         providers.extend(found.into_iter().flatten());
     }

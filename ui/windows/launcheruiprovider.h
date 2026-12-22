@@ -1,4 +1,7 @@
 #pragma once
+#include "backendpath.h"
+#include <QProcess>
+#include <QJsonArray>
 #include <QDebug>
 #include <QDir>
 #include <QFile>
@@ -28,12 +31,28 @@ inline LauncherUi loadLauncherUi(const QDir &directory) {
       id.size() > 64 || !allowed.match(id).hasMatch() ||
       name.trimmed().isEmpty() || name.toUtf8().size() > 128) return {};
   for (auto ch : name) if (ch.category() == QChar::Other_Control) return {};
-  const auto artifact = directory.filePath(id + ".rcc");
-  if (!QResource::registerResource(artifact)) return {};
-  if (!QFile::exists(":/Main.qml")) {
-    QResource::unregisterResource(artifact);
-    return {};
+  const auto bundled = directory.filePath(id + ".rcc");
+  auto load = [](const QString &path) {
+    if (!QResource::registerResource(path)) return false;
+    if (QFile::exists(":/Main.qml")) return true;
+    QResource::unregisterResource(path);
+    return false;
+  };
+  bool updated = false;
+  if (qEnvironmentVariableIsSet("STREAMING_MODULES") && QFileInfo(bundled).isFile()) {
+    // The backend verifies the pinned signature, identity and digest. QML
+    // never supplies the path or signing authority.
+    QProcess verifier;
+    verifier.start(launcherBackendPath(), {"modules", "launcher-path", id});
+    if (verifier.waitForFinished(5000) && verifier.exitStatus() == QProcess::NormalExit &&
+        verifier.exitCode() == 0) {
+      const auto reply = verifier.readAllStandardOutput().trimmed();
+      const auto files = QJsonDocument::fromJson("[" + reply + "]").array();
+      if (files.size() == 1 && QDir::isAbsolutePath(files.first().toString()))
+        updated = load(files.first().toString());
+    }
   }
+  if (!updated && !load(bundled)) return {};
   qInfo().noquote() << "[launcher] loaded" << id << "(launcher-ui/1)";
   return {QUrl(QStringLiteral("qrc:/Main.qml")), id};
 }

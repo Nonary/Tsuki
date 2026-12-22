@@ -47,7 +47,13 @@ Neither host scans downloaded modules or takes a provider path from the host PC
 being streamed. A running instance keeps the provider it opened.
 
 An operator can separately pin [signed module updates](https://github.com/Nonary/Streaming-SDK/tree/main/modules)
-for the bundled pacing and repair libraries, Linux FFmpeg decoder and keyboard map.
+for any versioned binding, the linked defaults with matching native provider contracts,
+Linux FFmpeg decoding and keyboard mapping. The modular Linux package adds Common-C.
+Use `moonlight-7 modules list` for ID, contract, target and bundled version.
+Update the owner of a shared library to switch all its bindings together.
+A first native replacement of linked GameStream requires both halves before activation.
+Run `python3 -B scripts/test-module-updates.py target/debug/moonlight-7` on Linux
+to check linked IDs. Add `--qt PATH` for a Qt build with the launcher binding.
 The package still determines the provider ID, contract and settings. With the
 same absolute `STREAMING_MODULES` configuration as the viewer, use
 `moonlight-7 modules check core.vrr`, then `moonlight-7 modules update core.vrr`.
