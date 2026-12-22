@@ -77,7 +77,7 @@ New-Item -ItemType Directory -Path $stage | Out-Null
 try {
     Get-ChildItem -LiteralPath $RuntimePackage -File | Where-Object { $_.Extension -eq '.dll' -or $_.Name -like 'LICENSE*' } | Copy-Item -Destination $stage
     Copy-Item -LiteralPath "$RuntimePackage\UI" -Destination "$stage\UI" -Recurse
-    if ($UseBuiltPyro) { Copy-Item (Join-Path $workspace 'client\native\pyro\moonlight7-pyro.dll') "$stage\moonlight7-pyro.dll" -Force }
+    if ($UseBuiltPyro) { Copy-Item (Join-Path $workspace 'sdk\modules\client\pyro\moonlight7-pyro.dll') "$stage\moonlight7-pyro.dll" -Force }
     # Never inherit stale executable QML or pacing code from the runtime package.
     $stageUiPlugins = "$stage\UI\core-plugins"
     if (Test-Path -LiteralPath $stageUiPlugins) { Remove-Item -LiteralPath $stageUiPlugins -Recurse -Force }

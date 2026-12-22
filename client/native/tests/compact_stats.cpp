@@ -1,6 +1,6 @@
 #include "../stream_stats.h"
 #include "../detailed_policy_stats.h"
-#include "../qt-vrr/app/streaming/video/timinggraph.h"
+#include "../../../sdk/modules/client/qt-vrr/app/streaming/video/timinggraph.h"
 #include <cassert>
 #include <cmath>
 #include <cstring>

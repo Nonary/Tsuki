@@ -1,6 +1,7 @@
 //! Only the trusted application package can choose executable providers. The
 //! same resolver supplies inventory, settings editors and session factories.
-//! It never searches plugin storage, the working directory, PATH or a catalog.
+//! The operator may pin signed updates for specific bundled libraries.
+//! Community catalogs and plugin storage never authorize native code.
 use super::{
     Descriptor, bounded_file,
     claims::{self, Claimant, Lead, Settled, Supports},
@@ -94,6 +95,40 @@ pub(crate) struct Provider {
     pub(crate) protocol: Option<Bindings>,
     #[serde(skip)]
     path: PathBuf,
+}
+
+fn native_module<'a>(id: &'a str, contract: &'a str, bundled: &'a str) -> Option<streaming_updates::Module<'a>> {
+    match (id, contract) {
+        ("core.vrr", "video-pacing/1") | ("core.video-repair.fsr3", "video-repair/1") => (),
+        _ => return None,
+    }
+    Some(streaming_updates::Module {
+        id, contract, bundled, target: streaming_updates::TARGET, limit: 64 * 1024 * 1024,
+        validate: streaming_updates::library_format,
+    })
+}
+
+pub(crate) fn module_command(action: &str, id: &str) -> Result<()> {
+    #[cfg(target_os = "linux")]
+    if id == streaming_decode::MODULE.id {
+        return streaming_updates::command(&streaming_decode::MODULE, action);
+    }
+    if id == streaming_input::CLIENT.id {
+        return streaming_updates::command(&streaming_input::CLIENT, action);
+    }
+    let slot = match id {
+        #[cfg(any(windows, target_os = "linux", test))]
+        "core.vrr" => Slot::Pacing,
+        "core.video-repair.fsr3" => Slot::VideoRepair,
+        _ => return Err("unknown module".into()),
+    };
+    let root = slot.directory()?;
+    let file = root.join(format!("{}.json", slot.layout().0));
+    let provider: Provider = serde_json::from_slice(&bounded_file(&file, 65536)?)?;
+    let d = provider.descriptor;
+    let module = native_module(&d.id, &d.contract, d.version.as_deref().ok_or("missing bundled version")?)
+        .filter(|m| m.id == id).ok_or("module is not bundled")?;
+    streaming_updates::command(&module, action)
 }
 
 impl Slot {
@@ -326,6 +361,18 @@ impl Slot {
         p.path = root.join(format!("{}.{ext}", p.library.as_ref().unwrap_or(&d.id)));
         if !fs::symlink_metadata(&p.path).is_ok_and(|m| m.is_file()) {
             return Err(format!("missing {slot} artifact for {}", d.id).into());
+        }
+        if p.incumbent && p.library.is_none()
+            && let Some(module) = d.version.as_deref().and_then(|v| native_module(&d.id, &d.contract, v))
+        {
+            match streaming_updates::selected(&module) {
+                Ok(Some(update)) => {
+                    p.path = update.path;
+                    d.version = Some(update.version.to_string());
+                }
+                Ok(None) => (),
+                Err(_) => eprintln!("{} verification failed, using bundled provider", d.id),
+            }
         }
         if self == Self::ClientProtocol {
             // Admit the data once. A running invocation never reopens it.

@@ -14,7 +14,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#include "pyro/packets.h"
+#include "../../sdk/modules/client/pyro/packets.h"
 
 extern int ml_unit(const void *unit, int len, int sequence, int idr,
                    uint32_t rtp, uint64_t pts_us, uint64_t receive, uint64_t reassembled, uint64_t capture_host_us, uint32_t modeled_lead_us, int hdr,

@@ -27,5 +27,5 @@ copy /y ..\assets\Inter-OFL.txt "%DEST%\Inter-OFL.txt" || exit /b 1
 copy /y ..\assets\material\LICENSE "%DEST%\LICENSE-Material-Icons.txt" || exit /b 1
 copy /y ..\LICENSE-PyroWave "%DEST%\LICENSE-PyroWave" || exit /b 1
 copy /y ..\..\..\target\release\moonlight-7.exe "%DEST%\..\moonlight-7-ui-backend.exe" || exit /b 1
-copy /y ..\..\..\client\native\pyro\moonlight7-pyro.dll "%DEST%\..\moonlight7-pyro.dll" || exit /b 1
+copy /y ..\..\..\sdk\modules\client\pyro\moonlight7-pyro.dll "%DEST%\..\moonlight7-pyro.dll" || exit /b 1
 copy /y ..\..\..\target\release\moonlight-7.exe "%DEST%\..\moonlight-7.exe" || exit /b 1

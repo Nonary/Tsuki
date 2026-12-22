@@ -6,6 +6,8 @@ Tsuki is a game streaming client for desktops and handhelds. Its minimal Qt Quic
 
 ![Tsuki game library](docs/ui-captures/tsuki/library.png)
 
+Update keyboard mapping, Linux FFmpeg decoding, pacing or frame repair independently with the [module guide](https://github.com/Nonary/Streaming-SDK/tree/main/modules).
+
 ## Get the source
 
 ```sh

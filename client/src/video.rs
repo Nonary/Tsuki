@@ -351,10 +351,37 @@ enum DecodeOutput {
     Skipped(String),
 }
 
+type DecodeApi = streaming_decode::Api<FrameMeta, PyroPacket>;
+const LINKED: DecodeApi = DecodeApi {
+    open: ml_decoder_open, close: ml_decoder_close, reset: ml_decoder_reset,
+    counts: ml_decoder_surface_counts, failure: ml_decoder_last_failure,
+    send: ml_decoder_send, receive: ml_decoder_receive,
+};
+
+fn decoder_api(format: i32) -> &'static DecodeApi {
+    // PyroWave keeps the linked Vulkan bridge and direct plane path.
+    if cfg!(target_os = "linux") && format & 0xf0000 == 0 {
+        static API: std::sync::OnceLock<DecodeApi> = std::sync::OnceLock::new();
+        return API.get_or_init(|| {
+            // SAFETY: FrameMeta and PyroPacket match the SDK C headers. The clock
+            // lives for the process and the operator pins the native publisher.
+            match unsafe { streaming_decode::updated(ml_frame_clock) } {
+                Ok(Some(api)) => api,
+                Ok(None) => LINKED,
+                Err(_) => {
+                    eprintln!("client.decode unavailable or incompatible, using bundled decoder");
+                    LINKED
+                }
+            }
+        });
+    }
+    &LINKED
+}
+
 enum DecoderHandle {
     #[cfg(linux_pyrowave)]
     Vulkan(std::rc::Rc<vulkan::Display>, Option<FrameMeta>),
-    Linked(NonNull<c_void>),
+    Linked(NonNull<c_void>, &'static DecodeApi),
     Package(Instance<VideoDecoder>),
 }
 
@@ -405,6 +432,7 @@ impl Decoder {
 
     fn open(preference: &DecodePreference, mode: Mode, policy: DecoderPolicy) -> Result<Self> {
         let profile = preference.profile();
+        let api = decoder_api(profile.0);
         if policy == DecoderPolicy::Software && profile.0 & 0xf0000 != 0 {
             return Err("PyroWave requires a Vulkan decoder; software was requested".into());
         }
@@ -413,7 +441,7 @@ impl Decoder {
             && !matches!(preference, DecodePreference::Fallback(_))
         {
             if let Some(native) = NonNull::new(unsafe {
-                ml_decoder_open(std::ptr::null(), 1, profile.0, mode.width, mode.height)
+                (api.open)(std::ptr::null(), 1, profile.0, mode.width, mode.height)
             }) {
                 println!(
                     "[decode] {} device opened; waiting for hardware output",
@@ -424,7 +452,7 @@ impl Decoder {
                     }
                 );
                 return Ok(Self {
-                    handle: DecoderHandle::Linked(native),
+                    handle: DecoderHandle::Linked(native, api),
                     hardware: true,
                     profile,
                     mode,
@@ -443,11 +471,11 @@ impl Decoder {
             // SAFETY: the adapter consumes the terminated path while opening the
             // device. It returns a new context owned by this thread.
             if let Some(native) = NonNull::new(unsafe {
-                ml_decoder_open(path.as_ptr(), 0, 1, mode.width, mode.height)
+                (api.open)(path.as_ptr(), 0, 1, mode.width, mode.height)
             }) {
                 println!("[decode] VA-API device opened; waiting for hardware output");
                 return Ok(Self {
-                    handle: DecoderHandle::Linked(native),
+                    handle: DecoderHandle::Linked(native, api),
                     hardware: true,
                     profile,
                     mode,
@@ -463,10 +491,10 @@ impl Decoder {
         }
         // SAFETY: a NULL path selects a fresh software decoder owned by this thread.
         NonNull::new(unsafe {
-            ml_decoder_open(std::ptr::null(), 0, profile.0, mode.width, mode.height)
+            (api.open)(std::ptr::null(), 0, profile.0, mode.width, mode.height)
         })
         .map(|native| Self {
-            handle: DecoderHandle::Linked(native),
+            handle: DecoderHandle::Linked(native, api),
             hardware: false,
             profile,
             mode,
@@ -500,20 +528,20 @@ impl Decoder {
     }
 
     fn surface_counts(&self) -> (u64, u64) {
-        let DecoderHandle::Linked(native) = self.handle else {
+        let DecoderHandle::Linked(native, api) = self.handle else {
             return (0, 0);
         };
         let mut acquired = 0;
         let mut released = 0;
         // SAFETY: this thread owns the valid decoder and both writable counters.
-        unsafe { ml_decoder_surface_counts(native.as_ptr(), &mut acquired, &mut released) };
+        unsafe { (api.counts)(native.as_ptr(), &mut acquired, &mut released) };
         (acquired, released)
     }
 
     fn reset(&mut self) {
         // SAFETY: self owns the live decoder and has exclusive access.
         match &mut self.handle {
-            DecoderHandle::Linked(native) => unsafe { ml_decoder_reset(native.as_ptr()) },
+            DecoderHandle::Linked(native, api) => unsafe { (api.reset)(native.as_ptr()) },
             DecoderHandle::Package(d) => d.reset(),
             #[cfg(linux_pyrowave)]
             DecoderHandle::Vulkan(_, pending) => *pending = None,
@@ -532,8 +560,8 @@ impl Decoder {
             lost_packets: unit.pyro_packets.iter().filter(|p| p.flags & 1 != 0).count() as u32,
             ..Default::default()
         };
-        let native = match &mut self.handle {
-            DecoderHandle::Linked(native) => native,
+        let (native, api) = match &mut self.handle {
+            DecoderHandle::Linked(native, api) => (native, *api),
             #[cfg(linux_pyrowave)]
             DecoderHandle::Vulkan(_, pending) => {
                 *pending = Some(meta);
@@ -550,7 +578,7 @@ impl Decoder {
         };
         // SAFETY: native adapter copies exactly len bytes before returning.
         let result = unsafe {
-            ml_decoder_send(
+            (api.send)(
                 native.as_ptr(),
                 unit.data.as_ptr(), len, &meta,
             )
@@ -567,8 +595,8 @@ impl Decoder {
         if std::mem::take(&mut self.inject_failure) {
             return Err("injected decoder-output failure".into());
         }
-        let native = match &mut self.handle {
-            DecoderHandle::Linked(native) => native,
+        let (native, api) = match &mut self.handle {
+            DecoderHandle::Linked(native, api) => (native, *api),
             #[cfg(linux_pyrowave)]
             DecoderHandle::Vulkan(display, pending) => {
                 let Some(meta) = pending.take() else { return Ok(DecodeOutput::Empty) };
@@ -596,7 +624,7 @@ impl Decoder {
         } else {
             // SAFETY: frame is an exclusive fixed-size buffer for one negotiated frame.
             unsafe {
-                ml_decoder_receive(
+                (api.receive)(
                     native.as_ptr(),
                     frame.0.as_mut_ptr(),
                     frame.0.len() as i32,
@@ -614,7 +642,7 @@ impl Decoder {
                 // SAFETY: optional provider-owned NUL-terminated buffer; read before
                 // the next decode or destruction, both exclusive to this thread.
                 let reason = unsafe {
-                    let ptr = ml_decoder_last_failure(native.as_ptr());
+                    let ptr = (api.failure)(native.as_ptr());
                     (!ptr.is_null()).then(|| std::ffi::CStr::from_ptr(ptr).to_string_lossy().into_owned())
                 };
                 let reason = reason.filter(|s| !s.is_empty());
@@ -631,13 +659,13 @@ impl Decoder {
 
 impl Drop for Decoder {
     fn drop(&mut self) {
-        let DecoderHandle::Linked(native) = self.handle else {
+        let DecoderHandle::Linked(native, api) = self.handle else {
             return;
         };
         let hardware = self.hardware;
         let counts = hardware.then(|| self.surface_counts());
         // SAFETY: decoder was allocated by this adapter and has one owner.
-        unsafe { ml_decoder_close(native.as_ptr()) };
+        unsafe { (api.close)(native.as_ptr()) };
         if let Some((acquired, released)) = counts {
             println!(
                 "[decode] hardware context closed; output frame leases acquired {acquired}, released {released}"
@@ -815,7 +843,7 @@ fn parses_vrr_launcher_settings() {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn check_pacing_provider(require_proposals: bool) -> Result<()> {
     let pacing = pacing_plugin::select()?;
     if require_proposals && !pacing.supports_proposals() {

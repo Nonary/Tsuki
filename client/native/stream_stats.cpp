@@ -1,11 +1,11 @@
 #include "stream_stats.h"
-#include "qt-vrr/app/settings/vrrtimingoptions.h"
-#include "qt-vrr/app/streaming/video/incomingframetiming.h"
+#include "../../sdk/modules/client/qt-vrr/app/settings/vrrtimingoptions.h"
+#include "../../sdk/modules/client/qt-vrr/app/streaming/video/incomingframetiming.h"
 #include <algorithm>
 #include <cstring>
 #include <mutex>
 #include "legacy_smoothness.h"
-#include "qt-vrr/app/streaming/video/performancestats.h"
+#include "../../sdk/modules/client/qt-vrr/app/streaming/video/performancestats.h"
 namespace {
 // common-c admits one session per process. Its callback and SDL render thread
 // share counters only; never do formatting or GPU work under this lock.

@@ -1,6 +1,6 @@
 #include "sdl_timing.h"
 #include "capture_clock.h"
-#include "qt-vrr/app/streaming/video/ffmpeg-renderers/pacer/capturelatency.h"
+#include "../../sdk/modules/client/qt-vrr/app/streaming/video/ffmpeg-renderers/pacer/capturelatency.h"
 #include <cstdio>
 #include <cstring>
 #include <new>

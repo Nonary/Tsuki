@@ -6,7 +6,7 @@ cd "$repo"
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 if [[ -z ${SOOKI_REPLAY_PLUGIN:-} ]]; then
-    cmake -S client/native/core-vrr -B "$scratch/plugin" -DCMAKE_BUILD_TYPE=Release >&2
+    cmake -S sdk/modules/client/core-vrr -B "$scratch/plugin" -DCMAKE_BUILD_TYPE=Release >&2
     cmake --build "$scratch/plugin" --parallel >&2
     export SOOKI_REPLAY_PLUGIN="$scratch/plugin/core.vrr.so"
 fi

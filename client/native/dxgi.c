@@ -18,7 +18,7 @@
 #include "dxgi_refresh_estimate.h"
 #include "windows_present_mode.h"
 #include "timing_hud.h"
-#include "pyro/packets.h"
+#include "../../sdk/modules/client/pyro/packets.h"
 #include "draw_stage.h"
 
 struct slot {

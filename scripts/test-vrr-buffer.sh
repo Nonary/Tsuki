@@ -8,6 +8,6 @@ else
     build=$(mktemp -d)
     trap 'rm -rf -- "$build"' EXIT
 fi
-cmake -S client/native/qt-vrr/tests/vrr -B "$build" -DCMAKE_BUILD_TYPE=Release
+cmake -S sdk/modules/client/qt-vrr/tests/vrr -B "$build" -DCMAKE_BUILD_TYPE=Release
 cmake --build "$build" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
 ctest --test-dir "$build" --output-on-failure --timeout 180 "$@"

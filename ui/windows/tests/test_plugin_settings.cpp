@@ -148,7 +148,7 @@ private slots:
 
     // Closing the repair editor must not silently lose a switch change.
     const QString repair = "core.video-repair.fsr3";
-    QVERIFY(QFile::copy(QFINDTESTDATA("../../../client/native/core-repair/video-repair.json"),
+    QVERIFY(QFile::copy(QFINDTESTDATA("../../../sdk/modules/client/core-repair/video-repair.json"),
                         dir.filePath("core-plugins/video-repair.json")));
     QVERIFY(QFile(dir.filePath("core-plugins/" + repair + suffix)).open(QFile::WriteOnly));
     QCOMPARE(host.open(nullptr, repair), w);

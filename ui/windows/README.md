@@ -177,7 +177,7 @@ budget is an observed passing rate under a bounded test, not a link speed or
 playback guarantee. Packet pace is measured separately from the displayed image
 budget, at the rate/pace pair used in the probe.
 
-Rebuild the adjacent `moonlight7-pyro.dll` with `client/native/pyro/build.cmd`.
+Rebuild the adjacent `moonlight7-pyro.dll` with `sdk/modules/client/pyro/build.cmd`.
 The benchmark encodes a generated workload, then times the playback provider's
 Vulkan parser/decode/readback path; it does not time rendering, scanout or host
 encoding. The HDR column requires active HDR on the default Windows viewer

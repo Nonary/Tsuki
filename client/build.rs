@@ -12,6 +12,7 @@ const NANORS: &str = "a9b1636f9c98dbfdd0daeaf6982ccd24d1c30f29";
 fn main() {
     println!("cargo:rerun-if-env-changed=MOONLIGHT_COMMON_CHECKOUT");
     println!("cargo:rerun-if-changed=native");
+    println!("cargo:rerun-if-changed=../sdk/modules/client");
     println!("cargo:rerun-if-changed=../sdk/client/include");
     let checkout = env::var_os("MOONLIGHT_COMMON_CHECKOUT")
         .map(PathBuf::from)
@@ -42,7 +43,7 @@ fn main() {
         .file("native/session_net.c")
         .file("native/session_clock.c")
         .file("native/transport.c")
-        .file("native/decoder.c")
+        .file("../sdk/modules/client/decoder.c")
         .file("native/wayland_feedback.c");
     let windows = env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows");
     let linux = env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux");
@@ -228,7 +229,7 @@ fn linux_pyrowave(out: &Path) -> Option<PathBuf> {
     fs::create_dir_all(&build).expect("create PyroWave build directory");
     let status = Command::new("qmake6")
         .current_dir(&build)
-        .arg(client.join("native/pyro/linux.pro"))
+        .arg(client.join("../sdk/modules/client/pyro/linux.pro"))
         .arg(format!("MOONLIGHT_QT={}", qt.display()))
         .status().expect("configure PyroWave");
     assert!(status.success(), "configuring the Linux PyroWave decoder failed");

@@ -1,5 +1,5 @@
 #include "../wayland_cadence.h"
-#include "../core-repair/playout.h"
+#include "../../../sdk/modules/client/core-repair/playout.h"
 #include <assert.h>
 #include <stdio.h>
 

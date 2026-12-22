@@ -1,4 +1,4 @@
-#include "../qt-vrr/app/streaming/video/ffmpeg-renderers/pacer/vrr/refreshslots.h"
+#include "../../../sdk/modules/client/qt-vrr/app/streaming/video/ffmpeg-renderers/pacer/vrr/refreshslots.h"
 #include <cassert>
 #include <cstdio>
 #include <deque>

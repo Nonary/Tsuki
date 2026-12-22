@@ -1,4 +1,4 @@
 [workspace]
 members = ["client", "client/streaming"]
-exclude = ["sdk/client"]
+exclude = ["sdk/modules", "sdk/client"]
 resolver = "3"

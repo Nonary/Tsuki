@@ -2,7 +2,7 @@
 // Compare each provider's own accepted deadlines and modeled independent flips;
 // the original RTP, arrivals and service costs are common, the schedules are not.
 #include "../pacing_provider.h"
-#include "../qt-vrr/app/streaming/video/ffmpeg-renderers/pacer/vrr/scheduledlead.h"
+#include "../../../sdk/modules/client/qt-vrr/app/streaming/video/ffmpeg-renderers/pacer/vrr/scheduledlead.h"
 #include <dlfcn.h>
 
 #include <algorithm>

@@ -1,4 +1,4 @@
-#include "../qt-vrr/app/streaming/video/ffmpeg-renderers/pacer/vrr/bufferstep.h"
+#include "../../../sdk/modules/client/qt-vrr/app/streaming/video/ffmpeg-renderers/pacer/vrr/bufferstep.h"
 // Exercise the real presenter adapter with known capture clocks and independently
 // delivered observations. No network round-trip or nominal refresh substitution.
 #include "../pacing.h"

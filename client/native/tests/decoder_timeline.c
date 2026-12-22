@@ -1,6 +1,6 @@
 // Feed real B pictures in decode order and check identity in display order.
 #include "../frame_timing.h"
-#include "../pyro/packets.h"
+#include "../../../sdk/modules/client/pyro/packets.h"
 #include <assert.h>
 #include <libavformat/avformat.h>
 #include <stdio.h>

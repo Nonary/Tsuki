@@ -40,6 +40,7 @@ use std::{
 use moonlight_7::{PresentHook, Submission, with_present_hook};
 
 const USAGE: &str = "Usage: moonlight-7 <command>\n\
+    modules status|check|update|rollback ID\n\
     plugins manage COMMAND [ARGS]\n\
     plugins check-media\n\
     plugins list\n\
@@ -137,11 +138,12 @@ fn run() -> control::Result<()> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
         [] | ["--help" | "-h"] => println!("{USAGE}"),
+        ["modules", action, id] => plugins::packaged::module_command(action, id)?,
         ["data-stream-v1", target] => plugins::native::extra::transfer(target)?,
         ["plugins", "manage", args @ ..] => plugins::protocol::run(args)?,
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         ["plugins", "check-pacing"] => video::check_pacing_provider(false)?,
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         ["plugins", "check-pacing", "--require-timing-proposals"] => video::check_pacing_provider(true)?,
         ["plugins", "check-media"] => plugins::native::check_media()?,
         ["plugins", "list"] => {

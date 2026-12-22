@@ -178,7 +178,7 @@ def test(package, backend, runtime):
     repair = "core.video-repair.fsr3"
     compile_module(repair, NATIVE / "tests/media_provider.c",
                    '-DSLOT="video-repair"', '-DREPAIR_FIXTURE')
-    shutil.copy2(NATIVE / "core-repair/video-repair.json", directory)
+    shutil.copy2(ROOT / "sdk/modules/client/core-repair/video-repair.json", directory)
     assert "checked 7 package media providers" in run("plugins", "check-media")
     page = next(p for p in manage("state")["settings"]["pages"] if p["id"] == repair)
     assert page["config"] == {"enabled": False}
@@ -189,7 +189,7 @@ def test(package, backend, runtime):
                             "kind": "integer", "min": 500, "max": 8000, "default": 2000})
     binding.write_text(json.dumps(old), encoding="utf-8")
     change(repair, {"enabled": True, "threshold_us": 8000})
-    shutil.copy2(NATIVE / "core-repair/video-repair.json", directory)
+    shutil.copy2(ROOT / "sdk/modules/client/core-repair/video-repair.json", directory)
     upgraded = next(p for p in manage("state")["settings"]["pages"] if p["id"] == repair)
     assert not upgraded["invalid"] and upgraded["config"] == {"enabled": True}
     assert upgraded["overridden"] == ["enabled"]

@@ -5,6 +5,9 @@ edition = "2024"
 publish = false
 
 [dependencies]
+streaming-decode = { path = "../sdk/modules/decode" }
+streaming-input = { path = "../sdk/modules/input", features = ["updates"] }
+streaming-updates = { path = "../sdk/modules/updates" }
 tsuki-sdk = { path = "../sdk/client" }
 stream-compat = { path = "streaming" }
 ctrlc = "3.5.4"

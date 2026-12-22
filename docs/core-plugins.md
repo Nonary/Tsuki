@@ -46,6 +46,14 @@ For example `core.launcher-ui.compact` selects `core.launcher-ui.compact.rcc`.
 Neither host scans downloaded modules or takes a provider path from the host PC
 being streamed. A running instance keeps the provider it opened.
 
+An operator can separately pin [signed module updates](https://github.com/Nonary/Streaming-SDK/tree/main/modules)
+for the bundled pacing and repair libraries, Linux FFmpeg decoder and keyboard map.
+The package still determines the provider ID, contract and settings. With the
+same absolute `STREAMING_MODULES` configuration as the viewer, use
+`moonlight-7 modules check core.vrr`, then `moonlight-7 modules update core.vrr`.
+A new viewer process picks up the verified library. Use
+`moonlight-7 modules rollback core.vrr` to select the previous version.
+
 ## Run several plugins together
 
 Install as many as you like. There is no order to set. Give each extra plugin its own binding, `<slot>.<name>.json`, with the ID `<family>.<name>`. For example `video-draw.zoom.json` binds `core.video-draw.zoom`. The plain `<slot>.json` still works beside them. Each contract holds up to 16.
@@ -262,7 +270,7 @@ ID so GPU and display callbacks can arrive in either order.
 ### Build and verify
 
 Build the Windows package using the handoff instructions.
-`client\native\core-vrr\build.cmd` installs the pacing slot in
+`sdk\modules\client\core-vrr\build.cmd` installs the pacing slot in
 `backend-target\release`; qmake builds the UI slot beside `Moonlight7`.
 The Windows installer stages each selected binding and artifact from the build
 outputs. It checks pacing and media ABIs, the backend fixture, the chosen scene

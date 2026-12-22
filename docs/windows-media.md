@@ -55,7 +55,7 @@ standard codecs. The shelf’s Video selector can request an exact profile. A
 identity through reordering. A PQ output is selected only on an active PQ
 monitor; otherwise PQ/BT.2020 is tone-mapped to SDR/BT.709. A software
 fallback for standard codecs keeps negotiated depth, chroma, and reference
-recovery. The PyroWave-specific renderer lives in `client/native/pyro/renderer.cpp`
+recovery. The PyroWave-specific renderer lives in `sdk/modules/client/pyro/renderer.cpp`
 and is built as `moonlight7-pyro.dll`. Its contract is the packet map and
 critical prefix from the backend, the public PyroWave codec API, and tightly
 packed Y/Cb/Cr output for the shared presenter. It uses the pinned Qt **wire
@@ -66,8 +66,8 @@ This requires a compatible GPU shader, tightly packed rows, and no pending frame
 using those textures. Older DLLs, incompatible mappings, and operations that
 need CPU pixels keep the ordinary buffered path.
 
-On Windows, build `client\native\pyro\build.cmd` and run
-`client\native\pyro\test-renderer.cmd` before publishing. The build expects
+On Windows, build `sdk\modules\client\pyro\build.cmd` and run
+`sdk\modules\client\pyro\test-renderer.cmd` before publishing. The build expects
 the Qt 93c43e74 static library and framing objects. The test uses an independent
 encoder to exercise all four profiles, check negotiated sample values and plane
 sizes, drop detail and critical packets, and verify recovery on a complete

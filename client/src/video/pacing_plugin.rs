@@ -132,7 +132,7 @@ impl Drop for PacingPlugin {
     fn drop(&mut self) { unsafe { ml_pacing_free(self.stack.as_ptr()) } }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub(super) fn select() -> Result<PacingPlugin> {
     use crate::plugins::packaged::{Preferences, Slot};
     PacingPlugin::load(&Preferences::default().arrange(Slot::Pacing)?)
@@ -174,7 +174,7 @@ mod tests {
                 .args(["-std=c11", "-fPIC", "-Wall", "-Wextra", "-Werror", "-shared", "-Inative", file, "-o"])
                 .arg(root.join(format!("{id}.so"))).status().unwrap().success());
         };
-        fs::copy(source.join("native/core-vrr/video-pacing.json"), root.join("video-pacing.json"))?;
+        fs::copy(source.join("../sdk/modules/client/core-vrr/video-pacing.json"), root.join("video-pacing.json"))?;
         build("native/tests/pacing_behind.c", "core.vrr");
         let load = || PacingPlugin::load(&Slot::Pacing.arranged(root, &[])?);
         let mut alone = load()?;
