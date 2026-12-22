@@ -1,0 +1,10 @@
+{
+  "id": "core.launcher-ui.settings",
+  "contract": "launcher-ui/1",
+  "name": "Settings browser",
+  "version": "1.0.0",
+  "settings": [
+    {"key":"compact","kind":"boolean","label":"Compact rows","default":false,
+     "help":"Use shorter rows in this example launcher."}
+  ]
+}

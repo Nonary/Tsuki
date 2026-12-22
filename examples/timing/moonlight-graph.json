@@ -1,0 +1,5 @@
+{
+  "contract": "stats-layout/1",
+  "scale_percent": 100,
+  "rows": ["frametime_graph", "stream_stats", "compact_vrr", "capture_latency_estimate"]
+}

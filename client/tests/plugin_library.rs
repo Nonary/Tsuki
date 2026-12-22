@@ -1,0 +1,672 @@
+//! Exercise the actual backend process. Each call starts from persisted state,
+//! with no launcher, developer checkout, or live GameStream host required.
+use serde_json::Value;
+use std::{
+    fs, io,
+    net::TcpListener,
+    path::{Path, PathBuf},
+    process::{Command, Output},
+};
+use tempfile::TempDir;
+
+const BIN: &str = env!("CARGO_BIN_EXE_moonlight-7");
+const COLLECTION: &str = "moonlight:collection";
+const FILTER: &str = "moonlight.shadow-lift";
+
+fn scratch() -> TempDir {
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(fs::Permissions::from_mode(0o700));
+    }
+    builder.prefix("m7-library-").tempdir().unwrap()
+}
+
+struct Cli {
+    home: TempDir,
+    exe: PathBuf,
+    ca: Option<PathBuf>,
+}
+
+impl Cli {
+    fn fresh() -> Self {
+        Self {
+            home: scratch(),
+            exe: BIN.into(),
+            ca: None,
+        }
+    }
+
+    fn command(&self) -> Command {
+        let mut c = Command::new(&self.exe);
+        let home = self.home.path();
+        c.current_dir(home)
+            .env("HOME", home)
+            .env("LOCALAPPDATA", home.join("local"))
+            .env("XDG_CONFIG_HOME", home.join("config"))
+            .env("XDG_DATA_HOME", home.join("data"));
+        if let Some(ca) = &self.ca {
+            c.env("SSL_CERT_FILE", ca);
+        }
+        c
+    }
+
+    fn manage(&self, args: &[&str], ok: bool) -> Value {
+        let out = self
+            .command()
+            .args(["plugins", "manage"])
+            .args(args)
+            .output()
+            .unwrap();
+        let diagnostic = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            out.status.success(),
+            "{args:?}: {}: {diagnostic}",
+            out.status
+        );
+        let text = String::from_utf8(out.stdout).unwrap();
+        let mut events: Vec<Value> = text
+            .lines()
+            .map(|line| {
+                serde_json::from_str(line).unwrap_or_else(|e| panic!("{args:?}: {e}: {line}"))
+            })
+            .collect();
+        let result = events.pop().expect("missing terminal result");
+        for progress in events {
+            assert!(
+                progress.get("ok").is_none(),
+                "multiple terminal records: {args:?}"
+            );
+            assert!(matches!(
+                progress["phase"].as_str(),
+                Some("downloading" | "verifying" | "installing" | "synchronizing" | "saving")
+            ));
+            if let Some(v) = progress.get("percent") {
+                assert!(v.as_i64().is_some_and(|p| (0..=100).contains(&p)));
+            }
+        }
+        assert_eq!(result["ok"], ok, "{args:?}: {result} ({diagnostic})");
+        assert!(result["code"].as_str().is_some_and(|s| !s.is_empty()));
+        assert!(result["message"].is_string());
+        result
+    }
+
+    fn state_after(&self, args: &[&str]) -> Value {
+        let mut result = self.manage(args, true);
+        let state = result["state"].take();
+        for name in ["installed", "available", "repositories", "providers"] {
+            assert!(
+                state[name].is_array(),
+                "missing {name} in response to {args:?}"
+            );
+        }
+        state
+    }
+
+    fn state(&self) -> Value {
+        self.state_after(&["state"])
+    }
+
+    fn store_path(&self) -> PathBuf {
+        let home = self.home.path();
+        let base = if cfg!(windows) {
+            home.join("local")
+        } else if cfg!(target_os = "macos") {
+            home.join("Library/Application Support")
+        } else {
+            home.join("data")
+        };
+        base.join("moonlight-7/plugins/state.json")
+    }
+
+    fn stream(&self, endpoint: &str, extra: &[&str]) -> String {
+        let Output { status, stderr, .. } = self
+            .command()
+            .args(["stream", endpoint, "1", "--managed-plugins"])
+            .args(extra)
+            .output()
+            .unwrap();
+        assert!(!status.success(), "test stream has no real host");
+        String::from_utf8(stderr).unwrap()
+    }
+}
+
+fn rows<'a>(state: &'a Value, name: &str) -> &'a [Value] {
+    state[name].as_array().unwrap()
+}
+fn item<'a>(state: &'a Value, list: &str, id: &str) -> &'a Value {
+    rows(state, list)
+        .iter()
+        .find(|v| v["id"] == id)
+        .unwrap_or_else(|| panic!("missing {id} in {list}"))
+}
+fn install_filter(c: &Cli) -> Value {
+    c.state_after(&["install", COLLECTION, FILTER])
+}
+
+#[test]
+fn official_library_lifecycle_survives_independent_cli_launches() {
+    let c = Cli::fresh();
+    let fresh = c.state();
+    assert!(rows(&fresh, "installed").is_empty());
+    let official = rows(&fresh, "repositories")
+        .iter()
+        .find(|r| r["address"] == COLLECTION)
+        .unwrap();
+    assert_eq!(official["official"], true);
+    assert_eq!(
+        item(&fresh, "available", FILTER)["contract"],
+        "post-process/luma-lut/1"
+    );
+    assert_eq!(item(&fresh, "providers", "core.grayscale")["version"], env!("CARGO_PKG_VERSION"));
+
+    let installed = install_filter(&c);
+    let row = item(&installed, "installed", FILTER);
+    assert_eq!(row["enabled"], false);
+    assert_eq!(row["packageStatus"], "verified");
+    assert_eq!(row["config"]["strength"], 70);
+    assert!(
+        !rows(&installed, "available")
+            .iter()
+            .any(|p| p["id"] == FILTER)
+    );
+
+    c.state_after(&["enable", FILTER]);
+    c.state_after(&["configure", FILTER, r#"{"strength":23}"#]);
+    assert_eq!(
+        c.manage(&["configure", FILTER, r#"{"strength":101}"#], false)["code"],
+        "bad_config"
+    );
+    let restarted = c.state();
+    let row = item(&restarted, "installed", FILTER);
+    assert_eq!(row["config"]["strength"], 23);
+    assert_eq!(row["enabled"], true);
+
+    // Don't mistake a persisted preference for a session selection: require
+    // the real stream to see an occupied filter slot only while enabled.
+    let endpoint = "127.0.0.1:9";
+    assert!(
+        c.stream(endpoint, &["--grayscale"])
+            .contains("enabled video filter")
+    );
+    c.state_after(&["disable", FILTER]);
+    assert!(
+        c.stream(endpoint, &["--grayscale"])
+            .contains("no authenticated pairing profile")
+    );
+    assert_eq!(
+        item(&c.state(), "installed", FILTER)["config"]["strength"],
+        23
+    );
+
+    let removed = c.state_after(&["uninstall", FILTER]);
+    assert!(rows(&removed, "installed").is_empty());
+    assert_eq!(item(&c.state(), "available", FILTER)["repo"], COLLECTION);
+    assert_eq!(
+        item(&install_filter(&c), "installed", FILTER)["config"]["strength"],
+        70
+    );
+}
+
+fn page<'a>(state: &'a Value, id: &str) -> &'a Value {
+    assert_eq!(state["settings"]["contract"], "plugin-settings/1");
+    item(&state["settings"], "pages", id)
+}
+
+#[test]
+fn settings_survive_ui_swaps_and_reject_cross_owner_or_stale_writes() {
+    use serde_json::json;
+    let mut c = Cli::fresh();
+    let package = scratch();
+    c.exe = package.path().join(Path::new(BIN).file_name().unwrap());
+    fs::copy(BIN, &c.exe).unwrap();
+    fs::write(package.path().join("portable.dat"), "").unwrap();
+    let root = package.path().join("core-plugins");
+    let scenes = if cfg!(windows) {
+        package.path().join("UI/core-plugins")
+    } else {
+        root.clone()
+    };
+    fs::create_dir_all(&root).unwrap();
+    fs::create_dir_all(&scenes).unwrap();
+    let bind_ui = |id: &str| {
+        let binding = json!({"id":id,"contract":"launcher-ui/1","name":"Example",
+            "settings":[{"key":"compact","label":"Compact","kind":"boolean","default":false}]});
+        fs::write(scenes.join(format!("{id}.rcc")), b"metadata only").unwrap();
+        fs::write(scenes.join("launcher-ui.json"), binding.to_string()).unwrap();
+    };
+    let gray = "core.grayscale";
+    let ui = "core.launcher-ui.first";
+    bind_ui(ui);
+    let original = install_filter(&c);
+    let signed = page(&original, FILTER);
+    assert_eq!(signed["config"], json!({"strength":70}));
+    assert_ne!(
+        signed["revision"],
+        item(&original, "installed", FILTER)["revision"]
+    );
+    let token = |p: &Value| p["revision"].as_str().unwrap().to_string();
+    let saved = c.state_after(&[
+        "save-settings",
+        FILTER,
+        &token(signed),
+        r#"{"strength":27}"#,
+    ]);
+    assert_eq!(item(&saved, "installed", FILTER)["enabled"], false);
+    assert_eq!(page(&saved, FILTER)["overridden"], json!(["strength"]));
+    let signed_bytes = package.path().join("data/plugins/state.json");
+    let prefs_path = signed_bytes.with_file_name("core-settings-v1.json");
+    let before = fs::read(&signed_bytes).unwrap();
+    let edit = token(page(&original, gray));
+    let pinned = c.state_after(&["save-settings", gray, &edit, r#"{"strength":100}"#]);
+    assert_eq!(
+        page(&pinned, gray)["config"],
+        page(&original, gray)["config"]
+    );
+    assert_ne!(page(&pinned, gray)["revision"], edit);
+    let next = token(page(&pinned, gray));
+    c.state_after(&["save-settings", gray, &next, r#"{"strength":63}"#]);
+    c.state_after(&[
+        "save-settings",
+        ui,
+        &token(page(&original, ui)),
+        r#"{"compact":true}"#,
+    ]);
+    assert_eq!(fs::read(&signed_bytes).unwrap(), before);
+    let before_prefs = fs::read(&prefs_path).unwrap();
+    bind_ui("core.launcher-ui.second");
+    let swapped = c.state();
+    assert_eq!(
+        page(&swapped, "core.launcher-ui.second")["config"]["compact"],
+        false
+    );
+    assert_eq!(page(&swapped, gray)["config"]["strength"], 63);
+    assert_eq!(page(&swapped, FILTER), page(&saved, FILTER));
+    let old_ui = token(page(&original, ui));
+    let new_gray = token(page(&swapped, gray));
+    for (owner, rev) in [
+        (ui, old_ui),
+        (FILTER, token(signed)),
+        (gray, edit),
+        (FILTER, new_gray.clone()),
+    ] {
+        assert_eq!(
+            c.manage(&["save-settings", owner, &rev, "{}"], false)["code"],
+            "stale_settings"
+        );
+    }
+    for cfg in [
+        r#"{"strength":101}"#,
+        r#"{"strength":false}"#,
+        r#"{"strength":20,"strength":30}"#,
+        r#"{"compact":true}"#,
+        "null",
+        "{}{}",
+    ] {
+        assert_eq!(
+            c.manage(&["save-settings", gray, &new_gray, cfg], false)["code"],
+            "bad_config"
+        );
+    }
+    assert_eq!(fs::read(&prefs_path).unwrap(), before_prefs);
+    assert_eq!(fs::read(&signed_bytes).unwrap(), before);
+    bind_ui(ui);
+    assert_eq!(page(&c.state(), ui)["config"]["compact"], true);
+    let restored = c.state_after(&["save-settings", gray, &new_gray, "{}"]);
+    assert_eq!(page(&restored, gray), page(&original, gray));
+    c.state_after(&["uninstall", FILTER]);
+    assert_eq!(
+        c.manage(
+            &["save-settings", FILTER, &token(page(&saved, FILTER)), "{}"],
+            false
+        )["code"],
+        "stale_settings"
+    );
+}
+
+#[test]
+fn portable_protocol_settings_require_a_valid_package_and_survive_replacement() {
+    use serde_json::json;
+    let mut c = Cli::fresh();
+    let package = scratch();
+    c.exe = package.path().join(Path::new(BIN).file_name().unwrap());
+    fs::copy(BIN, &c.exe).unwrap();
+    fs::write(package.path().join("portable.dat"), "").unwrap();
+    let dir = package.path().join("core-plugins");
+    fs::create_dir(&dir).unwrap();
+    let id = "core.client-protocol.example";
+    let absent = |state: &Value| {
+        assert!(rows(state, "providers").iter().all(|p| p["id"] != id));
+        assert!(
+            rows(&state["settings"], "pages")
+                .iter()
+                .all(|p| p["id"] != id)
+        );
+        assert_eq!(
+            item(state, "providers", "core.common-c")["contract"],
+            "transport/1"
+        );
+    };
+    let artifact = dir.join(format!("{id}.json"));
+    let data = json!({"query":[{"on":"launch","field":"sampleMode","setting":"enabled"}]});
+    fs::write(&artifact, data.to_string()).unwrap();
+    // An unselected file cannot publish settings or replace the linked transport.
+    absent(&c.state());
+    let binding = json!({
+        "id": id, "name": "Example", "contract": "client-protocol/1",
+        "settings": [{"key":"enabled","kind":"boolean","label":"Sample mode","default":false}]
+    });
+    fs::write(dir.join("client-protocol.json"), binding.to_string()).unwrap();
+    let state = c.state();
+    assert_eq!(item(&state, "providers", id)["packaged"], true);
+    let initial = page(&state, id);
+    assert_eq!(initial["contract"], "client-protocol/1");
+    assert_eq!(initial["config"]["enabled"], false);
+    let saved = c.state_after(&[
+        "save-settings",
+        id,
+        initial["revision"].as_str().unwrap(),
+        r#"{"enabled":true}"#,
+    ]);
+    assert_eq!(page(&saved, id)["config"]["enabled"], true);
+    let saved_rev = page(&saved, id)["revision"].as_str().unwrap();
+    fs::write(&artifact, b"{").unwrap();
+    absent(&c.state());
+    assert_eq!(
+        c.manage(&["save-settings", id, saved_rev, "{}"], false)["code"],
+        "stale_settings"
+    );
+    fs::write(&artifact, data.to_string()).unwrap();
+    assert_eq!(page(&c.state(), id), page(&saved, id));
+}
+
+#[test]
+fn only_plugins_that_want_the_same_thing_need_a_choice() {
+    use serde_json::json;
+    let mut c = Cli::fresh();
+    let package = scratch();
+    c.exe = package.path().join(Path::new(BIN).file_name().unwrap());
+    fs::copy(BIN, &c.exe).unwrap();
+    fs::write(package.path().join("portable.dat"), "").unwrap();
+    let dir = package.path().join("core-plugins");
+    fs::create_dir(&dir).unwrap();
+    let add = |slot: &str, name: &str, version: &str, more: Value| {
+        let id = format!("core.{slot}.{name}");
+        fs::write(dir.join(format!("{id}{}", std::env::consts::DLL_SUFFIX)), "x").unwrap();
+        let mut binding = json!({"id": id, "name": name, "version": version, "contract": format!("{slot}/1")});
+        binding.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        fs::write(dir.join(format!("{slot}.{name}.json")), binding.to_string()).unwrap();
+        id
+    };
+    let choices = |c: &Cli| c.state()["choices"].as_array().unwrap().clone();
+    // Any number of overlays, a zoom, a split screen and a key: no question.
+    add("video-draw", "menu", "1.0.0", json!({}));
+    add("video-draw", "cursor", "1.0.0", json!({}));
+    let zoom = add("video-draw", "zoom", "1.0.0", json!({"claims": ["picture.view"]}));
+    add("video-draw", "split", "1.0.0", json!({"claims": ["picture.place"]}));
+    add("desktop-input", "menu", "1.0.0", json!({"claims": ["input.key.F8"]}));
+    add("desktop-input", "watch", "1.0.0", json!({"claims": []}));
+    assert_eq!(choices(&c), Vec::<Value>::new());
+
+    // A second zoom clashes with the first over that alone.
+    let lens = add("video-draw", "lens", "1.0.0", json!({"claims": ["picture.view"]}));
+    let asked = choices(&c);
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0]["claim"], "picture.view");
+    assert_eq!(asked[0]["needed"], true);
+    assert_eq!(asked[0]["active"], json!([]));
+    assert_eq!(asked[0]["options"], json!([{"id": lens, "runs": [lens]}, {"id": zoom, "runs": [zoom]}]));
+    // Only an answer to that question is accepted.
+    for (claim, pick, code) in [
+        ("picture.view", "core.video-draw.menu", "stale_settings"),
+        ("picture.effect", zoom.as_str(), "stale_settings"),
+        ("picture.view", "../zoom", "invalid_request"),
+    ] {
+        assert_eq!(c.manage(&["choose", claim, pick], false)["code"], code);
+    }
+    let answered = c.state_after(&["choose", "picture.view", &zoom]);
+    assert_eq!(answered["choices"], json!(choices(&c)));
+    assert_eq!(answered["choices"][0]["needed"], false);
+    assert_eq!(answered["choices"][0]["active"], json!([zoom]));
+
+    // An update of the new one that supports the old one ends the question,
+    // whatever the user picked. The old one stays as it is.
+    add("video-draw", "lens", "1.1.0", json!({"claims": ["picture.view"], "supports": {(zoom.clone()): ">=1.0, <2"}}));
+    assert_eq!(choices(&c), Vec::<Value>::new());
+    // The old one moves past the versions it was made for. The answer from
+    // before still holds.
+    add("video-draw", "zoom", "2.0.0", json!({"claims": ["picture.view"]}));
+    assert_eq!(choices(&c)[0]["needed"], false);
+    assert_eq!(choices(&c)[0]["active"], json!([zoom]));
+}
+
+#[test]
+fn settings_follow_the_selected_binding_and_require_explicit_schema_repair() {
+    use serde_json::json;
+    let mut c = Cli::fresh();
+    let package = scratch();
+    c.exe = package.path().join(Path::new(BIN).file_name().unwrap());
+    fs::copy(BIN, &c.exe).unwrap();
+    let dir = package.path().join("core-plugins");
+    fs::create_dir(&dir).unwrap();
+    let provider = "core.video-filter.test";
+    let binding = dir.join("video-filter.json");
+    let artifact = dir.join(format!("{provider}.{}", std::env::consts::DLL_EXTENSION));
+    let schema = |max| {
+        json!({"id":provider,"contract":"video-filter/1","name":"Filter",
+        "settings":[{"key":"offset","kind":"integer","label":"Offset","min":0,"max":max,"default":1}]}).to_string()
+    };
+    fs::write(&binding, schema(25)).unwrap();
+    fs::write(&artifact, b"inventory must not load this").unwrap();
+    let initial = c.state();
+    let token = page(&initial, provider)["revision"].as_str().unwrap();
+    let saved = c.state_after(&["save-settings", provider, token, r#"{"offset":21}"#]);
+    let old = page(&saved, provider)["revision"].as_str().unwrap();
+    assert!(!c.store_path().exists());
+    fs::write(&binding, schema(10)).unwrap();
+    let changed = c.state();
+    let current = page(&changed, provider);
+    assert_eq!(current["invalid"], true);
+    assert_eq!(current["config"], json!({"offset":1}));
+    assert_eq!(current["overridden"], json!([]));
+    assert_eq!(
+        c.manage(&["save-settings", provider, old, "{}"], false)["code"],
+        "stale_settings"
+    );
+    let reset = c.state_after(&[
+        "save-settings",
+        provider,
+        current["revision"].as_str().unwrap(),
+        "{}",
+    ]);
+    assert_eq!(page(&reset, provider)["invalid"], false);
+    fs::write(&binding, schema(-1)).unwrap();
+    let other = c.state();
+    assert!(
+        !rows(&other["settings"], "pages")
+            .iter()
+            .any(|p| p["id"] == provider)
+    );
+    assert!(page(&other, "core.grayscale")["settings"].is_array());
+}
+
+#[test]
+fn portable_backend_and_enabled_package_move_together() {
+    let workspace = scratch();
+    let original = workspace.path().join("Original Package");
+    let moved = workspace.path().join("Relocated Package");
+    let name = Path::new(BIN).file_name().unwrap();
+    let mut dir = fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        dir.mode(0o700);
+    }
+    dir.recursive(false).create(&original).unwrap();
+    fs::copy(BIN, original.join(name)).unwrap();
+    fs::write(original.join("portable.dat"), "").unwrap();
+    let mut c = Cli::fresh();
+    c.exe = original.join(name);
+    install_filter(&c);
+    c.state_after(&["configure", FILTER, r#"{"strength":37}"#]);
+    c.state_after(&["enable", FILTER]);
+    assert!(original.join("data/plugins/state.json").is_file());
+    assert!(!c.store_path().exists());
+    drop(c);
+    fs::rename(&original, &moved).unwrap();
+
+    // Different cwd AND different per-user roots; neither may explain the result.
+    let mut c = Cli::fresh();
+    c.exe = moved.join(name);
+    let after_move = c.state();
+    let row = item(&after_move, "installed", FILTER);
+    assert_eq!(row["enabled"], true);
+    assert_eq!(row["config"]["strength"], 37);
+    assert_eq!(row["packageStatus"], "verified");
+    assert!(
+        c.stream("127.0.0.1:9", &["--grayscale"])
+            .contains("enabled video filter")
+    );
+    c.state_after(&["disable", FILTER]);
+    c.state_after(&["uninstall", FILTER]);
+    assert!(!original.exists());
+    assert!(!c.store_path().exists());
+}
+
+#[cfg(unix)]
+#[path = "support/test_pair.rs"]
+mod test_pair;
+
+#[test]
+fn altered_digest_or_signature_stops_real_stream_before_network() {
+    let c = Cli::fresh();
+    install_filter(&c);
+    c.state_after(&["enable", FILTER]);
+    let path = c.store_path();
+    let saved = fs::read(&path).unwrap();
+    let host = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = host.local_addr().unwrap();
+    host.set_nonblocking(true).unwrap();
+    #[cfg(unix)]
+    test_pair::install(c.home.path(), addr);
+
+    for field in ["/manifest/sha256", "/signature"] {
+        let mut damaged: Value = serde_json::from_slice(&saved).unwrap();
+        let value = damaged["installed"][FILTER].pointer_mut(field).unwrap();
+        let mut hex = value.as_str().unwrap().to_owned();
+        hex.replace_range(..1, if hex.starts_with('0') { "1" } else { "0" });
+        *value = Value::String(hex);
+        fs::write(&path, serde_json::to_vec(&damaged).unwrap()).unwrap();
+        let diagnostic = c.stream(&addr.to_string(), &[]);
+        assert!(
+            diagnostic.contains("could not be verified"),
+            "{field}: {diagnostic}"
+        );
+        assert_eq!(
+            host.accept().unwrap_err().kind(),
+            io::ErrorKind::WouldBlock,
+            "stream connected with a corrupt {field}"
+        );
+        assert_eq!(
+            item(&c.state(), "installed", FILTER)["packageStatus"],
+            "damaged"
+        );
+    }
+
+    #[cfg(unix)]
+    {
+        // Positive control: this profile and endpoint really are sufficient to
+        // reach the host once the unmodified enabled package is restored.
+        fs::write(path, saved).unwrap();
+        test_pair::assert_connects(c.command(), host);
+    }
+}
+
+// Linux's platform verifier supports an isolated per-process CA via SSL_CERT_FILE.
+// Never install a root in a developer's system keychain or turn TLS checks off.
+#[cfg(target_os = "linux")]
+#[path = "support/local_repository.rs"]
+mod local_repository;
+
+#[cfg(target_os = "linux")]
+#[test]
+fn trusted_https_update_is_atomic_and_installed_plugins_work_offline() {
+    use local_repository::Repository;
+    const ID: &str = "studio.dusk-contrast";
+    let mut c = Cli::fresh();
+    let server = Repository::start();
+    c.manage(&["preview", &server.url], false); // TLS negative control: CA not yet trusted
+    c.ca = Some(server.root.path().join("ca.pem"));
+    let preview = c.manage(&["preview", &server.url], true);
+    let source = &preview["preview"];
+    let address = source["address"].as_str().unwrap();
+    let fingerprint = source["fingerprint"].as_str().unwrap();
+    assert_eq!(source["name"], "Lantern Studio");
+    assert_eq!(fingerprint.len(), 64);
+    assert_eq!(
+        rows(&c.state(), "repositories").len(),
+        1,
+        "preview must not trust"
+    );
+    assert_eq!(
+        c.manage(&["trust", address, &"0".repeat(64)], false)["code"],
+        "key_changed"
+    );
+    let synced = c.state_after(&["trust", address, fingerprint]);
+    assert_eq!(item(&synced, "available", ID)["repo"], address);
+    c.state_after(&["install", address, ID]);
+    c.state_after(&["enable", ID]);
+    c.state_after(&["configure", ID, r#"{"strength":49}"#]);
+    assert_eq!(
+        c.manage(&["remove-repo", address], false)["code"],
+        "repo_in_use"
+    );
+
+    fs::write(server.root.path().join("current"), "2").unwrap();
+    let synced = c.state_after(&["refresh", address]);
+    let prior = item(&synced, "installed", ID);
+    assert_eq!(prior["version"], "1.0.0");
+    assert_eq!(prior["enabled"], true);
+    assert_eq!(prior["config"]["strength"], 49);
+    assert_eq!(prior["updateAvailable"], true);
+    let before_update = fs::read(c.store_path()).unwrap();
+    fs::write(server.root.path().join("bad-signature"), "").unwrap();
+    assert_eq!(c.manage(&["update", ID], false)["code"], "bad_signature");
+    assert_eq!(
+        fs::read(c.store_path()).unwrap(),
+        before_update,
+        "failed update committed changes"
+    );
+    assert_eq!(item(&c.state(), "installed", ID), prior);
+
+    fs::remove_file(server.root.path().join("bad-signature")).unwrap();
+    let updated = c.state_after(&["update", ID]);
+    let row = item(&updated, "installed", ID);
+    assert_eq!(row["version"], "1.1.0");
+    assert_eq!(row["config"]["strength"], 49);
+    assert_eq!(row["enabled"], true);
+    assert_eq!(row["updateAvailable"], false);
+    let journal = server.root.path().join("requests");
+    let traffic = fs::read(&journal).unwrap();
+    assert_eq!(item(&c.state(), "installed", ID), row);
+    assert!(
+        c.stream("127.0.0.1:9", &["--grayscale"])
+            .contains("enabled video filter")
+    );
+    assert_eq!(
+        fs::read(&journal).unwrap(),
+        traffic,
+        "state or stream contacted the repository"
+    );
+    drop(server); // offline: HTTPS really is gone, not a mock transport result
+    assert_eq!(c.manage(&["refresh", address], false)["code"], "offline");
+    assert_eq!(item(&c.state(), "installed", ID), row);
+    c.state_after(&["disable", ID]);
+    c.state_after(&["uninstall", ID]);
+    c.state_after(&["remove-repo", address]);
+    assert_eq!(
+        item(&install_filter(&c), "installed", FILTER)["packageStatus"],
+        "verified"
+    );
+}

@@ -1,0 +1,194 @@
+{
+  "de": {
+    "About": "Über Tsuki",
+    "About Tsuki": "Über Tsuki",
+    "Check for updates": "Nach Updates suchen",
+    "Checking for updates…": "Suche nach Updates…",
+    "Could not check for updates. Try again later.": "Die Suche nach Updates ist fehlgeschlagen. Versuche es später erneut.",
+    "Could not open the browser.": "Der Browser konnte nicht geöffnet werden.",
+    "Dismiss update": "Update ausblenden",
+    "Download update %1": "Update %1 herunterladen",
+    "Exit fullscreen": "Vollbild verlassen",
+    "Fullscreen with a controller": "Vollbild mit Controller",
+    "Interface": "Oberfläche",
+    "No newer compatible update was found.": "Es wurde kein neueres kompatibles Update gefunden.",
+    "Notify me about prerelease and nightly updates": "Über Vorabversionen und Nightly-Builds benachrichtigen",
+    "Reduce interface motion": "Animationen der Oberfläche reduzieren",
+    "Setup guide": "Einrichtungsanleitung",
+    "The available update was dismissed.": "Das verfügbare Update wurde ausgeblendet.",
+    "This build has no configured update source.": "Für diesen Build ist keine Updatequelle eingerichtet.",
+    "Sent the release page to your browser. No update was installed.": "Die Downloadseite wurde an den Browser übergeben. Es wurde kein Update installiert.",
+    "Theme": "Design",
+    "Change the appearance of the launcher.": "Ändere das Erscheinungsbild des Startprogramms."
+  },
+  "ckb": {
+    "Language": "زمان",
+    "Automatic": "خۆکار",
+    "Settings": "ڕێکخستنەکان",
+    "About Tsuki": "دەربارەی Tsuki",
+    "GUI display mode": "دۆخی پیشاندانی ڕووکار",
+    "Windowed": "پەنجەرەیی",
+    "Maximized": "گەورەکراو",
+    "Fullscreen": "تەواوی شاشە",
+    "Theme": "ڕووکار",
+    "Change the appearance of the launcher.": "ڕووکاری بەرنامەکە بگۆڕە."
+  },
+  "eo": {
+    "Language": "Lingvo",
+    "Automatic": "Aŭtomata",
+    "Settings": "Agordoj",
+    "About Tsuki": "Pri Tsuki",
+    "GUI display mode": "Vidiga reĝimo de la interfaco",
+    "Maximized": "Maksimumigita",
+    "Theme": "Etoso",
+    "Change the appearance of the launcher.": "Ŝanĝu la aspekton de la lanĉilo."
+  },
+  "et": {
+    "Language": "Keel",
+    "Automatic": "Automaatne",
+    "Settings": "Seaded",
+    "About Tsuki": "Tsukii teave",
+    "GUI display mode": "Kasutajaliidese kuvarežiim",
+    "Windowed": "Aknas",
+    "Maximized": "Maksimeeritud",
+    "Fullscreen": "Täisekraan",
+    "Theme": "Kujundus",
+    "Change the appearance of the launcher.": "Muuda käivitaja välimust."
+  },
+  "he": {
+    "Language": "שפה",
+    "Automatic": "אוטומטי",
+    "Settings": "הגדרות",
+    "About Tsuki": "אודות Tsuki",
+    "GUI display mode": "מצב תצוגת הממשק",
+    "Windowed": "בחלון",
+    "Maximized": "מוגדל",
+    "Fullscreen": "מסך מלא",
+    "Theme": "ערכת נושא",
+    "Change the appearance of the launcher.": "שינוי המראה של המשגר."
+  },
+  "hi": {
+    "Language": "भाषा",
+    "Automatic": "स्वचालित",
+    "Settings": "सेटिंग्स",
+    "About Tsuki": "Tsuki के बारे में",
+    "GUI display mode": "इंटरफ़ेस प्रदर्शन मोड",
+    "Windowed": "विंडो में",
+    "Maximized": "अधिकतम",
+    "Fullscreen": "पूर्ण स्क्रीन",
+    "Theme": "थीम",
+    "Change the appearance of the launcher.": "लॉन्चर का रूप बदलें।"
+  },
+  "lt": {
+    "Language": "Kalba",
+    "Automatic": "Automatiškai",
+    "Settings": "Nustatymai",
+    "About Tsuki": "Apie „Tsuki“",
+    "GUI display mode": "Sąsajos rodymo režimas",
+    "Windowed": "Lange",
+    "Maximized": "Išdidintas",
+    "Fullscreen": "Visas ekranas",
+    "Theme": "Tema",
+    "Change the appearance of the launcher.": "Keiskite paleidyklės išvaizdą."
+  },
+  "th": {
+    "Language": "ภาษา",
+    "Automatic": "อัตโนมัติ",
+    "Settings": "การตั้งค่า",
+    "About Tsuki": "เกี่ยวกับ Tsuki",
+    "GUI display mode": "โหมดการแสดงผลของอินเทอร์เฟซ",
+    "Maximized": "ขยายใหญ่สุด",
+    "Theme": "ธีม",
+    "Change the appearance of the launcher.": "เปลี่ยนรูปลักษณ์ของตัวเปิดใช้"
+  },
+  "ta": {
+    "Mute audio when Tsuki is in the background": "Tsuki பின்னணியில் இருக்கும்போது ஒலியை முடக்கு",
+    "Send gamepad input to the host while Tsuki is in the background.": "Tsuki பின்னணியில் இருக்கும்போதும் கேம்பேட் உள்ளீட்டை ஹோஸ்டுக்கு அனுப்பவும்.",
+    "Theme": "தோற்றம்",
+    "Change the appearance of the launcher.": "துவக்கியின் தோற்றத்தை மாற்றவும்."
+  },
+  "bg": {
+    "Theme": "Тема",
+    "Change the appearance of the launcher.": "Променете външния вид на стартовия екран."
+  },
+  "cs": {
+    "Theme": "Motiv",
+    "Change the appearance of the launcher.": "Změňte vzhled spouštěče."
+  },
+  "el": {
+    "Theme": "Θέμα",
+    "Change the appearance of the launcher.": "Αλλάξτε την εμφάνιση της εφαρμογής εκκίνησης."
+  },
+  "es": {
+    "Theme": "Tema",
+    "Change the appearance of the launcher.": "Cambia el aspecto del lanzador."
+  },
+  "fr": {
+    "Theme": "Thème",
+    "Change the appearance of the launcher.": "Modifiez l’apparence du lanceur."
+  },
+  "hu": {
+    "Theme": "Téma",
+    "Change the appearance of the launcher.": "Az indító megjelenésének módosítása."
+  },
+  "it": {
+    "Theme": "Tema",
+    "Change the appearance of the launcher.": "Modifica l’aspetto del programma di avvio."
+  },
+  "ja": {
+    "Theme": "テーマ",
+    "Change the appearance of the launcher.": "ランチャーの外観を変更します。"
+  },
+  "ko": {
+    "Theme": "테마",
+    "Change the appearance of the launcher.": "런처의 모양을 변경합니다."
+  },
+  "nb_NO": {
+    "Theme": "Tema",
+    "Change the appearance of the launcher.": "Endre utseendet til startprogrammet."
+  },
+  "nl": {
+    "Theme": "Thema",
+    "Change the appearance of the launcher.": "Wijzig het uiterlijk van de launcher."
+  },
+  "pl": {
+    "Theme": "Motyw",
+    "Change the appearance of the launcher.": "Zmień wygląd programu uruchamiającego."
+  },
+  "pt": {
+    "Theme": "Tema",
+    "Change the appearance of the launcher.": "Altere o aspeto do iniciador."
+  },
+  "pt_BR": {
+    "Theme": "Tema",
+    "Change the appearance of the launcher.": "Altere a aparência do inicializador."
+  },
+  "ru": {
+    "Theme": "Тема",
+    "Change the appearance of the launcher.": "Измените внешний вид приложения."
+  },
+  "sv": {
+    "Theme": "Tema",
+    "Change the appearance of the launcher.": "Ändra startprogrammets utseende."
+  },
+  "tr": {
+    "Theme": "Tema",
+    "Change the appearance of the launcher.": "Başlatıcının görünümünü değiştirin."
+  },
+  "uk": {
+    "Theme": "Тема",
+    "Change the appearance of the launcher.": "Змініть вигляд програми запуску."
+  },
+  "vi": {
+    "Theme": "Giao diện",
+    "Change the appearance of the launcher.": "Thay đổi giao diện của trình khởi chạy."
+  },
+  "zh_CN": {
+    "Theme": "主题",
+    "Change the appearance of the launcher.": "更改启动器的外观。"
+  },
+  "zh_TW": {
+    "Theme": "主題",
+    "Change the appearance of the launcher.": "變更啟動器的外觀。"
+  }
+}

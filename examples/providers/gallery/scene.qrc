@@ -1,0 +1,20 @@
+<RCC>
+  <qresource prefix="/">
+    <file>Main.qml</file>
+    <file>PrintTheme.qml</file>
+    <file>Sample.qml</file>
+    <file>Page.qml</file>
+    <file>ControlsPage.qml</file>
+    <file>FieldsPage.qml</file>
+    <file>NavigationPage.qml</file>
+    <file>FeedbackPage.qml</file>
+    <file>LibraryPage.qml</file>
+    <file>TelemetryPage.qml</file>
+    <file>SettingsPage.qml</file>
+    <file alias="ui/windows/assets/Inter.ttf">../../../ui/windows/assets/Inter.ttf</file>
+    <file alias="ui/windows/assets/Inter-OFL.txt">../../../ui/windows/assets/Inter-OFL.txt</file>
+    <file alias="ui/windows/tests/covers/driftline.svg">../../../ui/windows/tests/covers/driftline.svg</file>
+    <file alias="ui/windows/tests/covers/night-signal.svg">../../../ui/windows/tests/covers/night-signal.svg</file>
+    <file alias="ui/windows/tests/covers/orbit-relay.svg">../../../ui/windows/tests/covers/orbit-relay.svg</file>
+  </qresource>
+</RCC>

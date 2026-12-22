@@ -1,0 +1,142 @@
+# Session gamepad input and Windows media
+
+## Gamepad input on Linux and Windows
+
+The viewer detects SDL2-mapped gamepads before launch and starts
+sending their state only after the native transport connects. It announces
+SDL's Xbox, PlayStation (including DualShock and DualSense), or Nintendo
+(Switch Pro and Joy-Con) family. On Windows, XInput fallback is Xbox; unrecognized SDL
+controllers use the protocol's unknown type unless the forced Xbox slot is in use.
+PlayStation and Nintendo pads take priority over a built-in Xbox-style pad;
+DualSense has first priority. Only player one is forwarded. The protocol
+reports a family, not an exact model, so the host chooses the virtual device.
+Standard buttons, sticks and analog triggers are forwarded. When SDL exposes
+player one's PlayStation touch surface, the viewer advertises touchpad support
+and forwards the physical click and up to two finger contacts. Finger contacts
+require the host to advertise controller touch support. The host must expose a
+compatible virtual pad (not Xbox) for the game to receive touchpad input.
+Connect the pad before starting or resuming the viewer. This is not raw USB
+passthrough. When the host requests it, the viewer enables supported gyro and
+accelerometer sensors, reporting the same units as M6. Battery reporting uses
+M6's coarse SDL2 levels, not an exact charge percentage.
+
+On compatible SDL gamepads, the viewer applies host rumble, trigger rumble,
+and lightbar updates to player one. DualSense and DualSense Edge also accept
+adaptive trigger effects. Native waveform haptics and game-directed speaker
+PCM require a compatible host virtual DualSense and the matching client-side
+renderer from M6. Wired playback uses the controller's four-channel USB audio
+endpoint, via WASAPI on Windows and ALSA on Linux (requires ALSA development
+files at build time), not the default sound device. Bluetooth uses M6's HID
+renderer; support depends on the HID
+stack and the controller accepting the corresponding reports. A working
+renderer is advertised at player-one arrival; reconnect the stream after
+changing the physical controller or its audio connection. Normal game audio
+is separate from the controller speaker stream.
+
+Once player one is attached, unplugging the last pad sends neutral state
+without removing the host's virtual device. A reconnected pad uses the same
+slot. **Force gamepad #1 always connected** can create an Xbox-compatible
+slot without a local controller. A connected PlayStation or Nintendo pad
+takes precedence at launch or resume. In either case the setting requests
+retention across disconnects and sends a neutral release on exit. Actual
+retention depends on the host. If you
+change controller families during a stream, reconnect to apply the new identity.
+Focus loss sends neutral state unless background input is enabled. Failed
+reports are retried and stop attempts a final release.
+Run `moonlight-7.exe input-status` in the Windows desktop session to identify
+the selected source; test the full path with a paired app that shows buttons,
+triggers and both sticks.
+
+## Windows media
+
+Windows defaults to a host-advertised 4:2:0 profile and prefers D3D11VA for
+standard codecs. The shelf’s Video selector can request an exact profile. A
+10-bit codec does not imply PQ: the frame’s `hdrActive` travels with the RTP
+identity through reordering. A PQ output is selected only on an active PQ
+monitor; otherwise PQ/BT.2020 is tone-mapped to SDR/BT.709. A software
+fallback for standard codecs keeps negotiated depth, chroma, and reference
+recovery. The PyroWave-specific renderer lives in `client/native/pyro/renderer.cpp`
+and is built as `moonlight7-pyro.dll`. Its contract is the packet map and
+critical prefix from the backend, the public PyroWave codec API, and tightly
+packed Y/Cb/Cr output for the shared presenter. It uses the pinned Qt **wire
+parser**. The Vulkan codec still performs synchronous readback. For scheduled VRR
+and fixed-refresh ULLM on Windows, the 10-bit renderer can write the three planes directly into
+mapped D3D11 input textures, saving a second full-frame copy before presentation.
+This requires a compatible GPU shader, tightly packed rows, and no pending frame
+using those textures. Older DLLs, incompatible mappings, and operations that
+need CPU pixels keep the ordinary buffered path.
+
+On Windows, build `client\native\pyro\build.cmd` and run
+`client\native\pyro\test-renderer.cmd` before publishing. The build expects
+the Qt 93c43e74 static library and framing objects. The test uses an independent
+encoder to exercise all four profiles, check negotiated sample values and plane
+sizes, drop detail and critical packets, and verify recovery on a complete
+frame. It requires Vulkan but no pairing or display window.
+
+The Windows viewer opts into physical pixels before SDL creates a high-DPI
+window. The D3D11 presenter uploads the packed stream pixels to a separate
+shader texture (honoring the mapped row pitch) and draws into a physical-size
+render target. Standard playback uses a five-buffer DXGI flip-discard swapchain. It preserves aspect ratio on
+resize. SDR uses RGBA8; 10-bit streams retain RGB10A2 and the existing output
+color policy. Both live streams and the local demo use this path. Stream logs
+report the stream, client and swapchain dimensions at setup.
+
+With VRR and V-Sync enabled on a qualified output below refresh, the backend
+requests a Windows compositional swapchain. At the VRR ceiling it prefers
+guarded DXGI. **Ultra Low Latency** (also `--ultra-low-latency` for `stream`
+and `demo-video`) additionally requests scheduled Composition with V-Sync on
+and VRR off. After warm-up, a matched display event admits the next frame;
+a newer decoded frame replaces one still waiting locally. No tearing is requested.
+The maximum preset follows the display at fixed refresh, including with Ultra
+Low Latency enabled. Only VRR lowers that preset (120 to 116 FPS at 120 Hz).
+Explicit and custom rates stay unchanged. V-Sync off keeps the ordinary presentation path.
+The actual output and driver must qualify for independent flip; otherwise
+playback uses normal presentation. `MOONLIGHT_VRR_COMPOSITION=0` forces the
+fallback for diagnostics. The shader draws into an available registered displayable texture;
+`IPresentationManager::SetTargetTime` takes the pacer's absolute QPC deadline
+in 100-ns units. The renderer normally submits prepared pictures immediately.
+If three successive matched VRR flips arrive more than 1/16 of the submission lead early, it holds
+subsequent prepared frames until shortly before their deadlines. Windows
+keeps up to 1.6 ms of lead, limited to a fifth of a refresh. Windows
+flips a submitted picture without waiting for its target, so this hold
+is the only thing that applies the playout buffer. It therefore runs to
+the full deadline, not one stream period. The deadline already includes
+time the picture spent queued for decode, so a backlogged picture waits
+less or not at all. A deadline beyond the 40 ms queue horizon is never
+held. A PyroWave repair hold also ends 25 ms after the picture's first
+packet. This applies to scheduled VRR with Smooth VRR timing on or off.
+While a picture is held, the following ones wait as encoded units. The
+Windows ingress queue reserves a full 1 MiB for each of its four slots, so
+a deep buffer at a high bitrate does not overflow it and request an IDR.
+
+Near the refresh ceiling, the pacer spaces frames from the last accepted
+deadline. It recovers small timing errors gradually so a short and long
+pair does not keep adding delay. A run at the panel rate can spend the
+remaining headroom and then resume full speed. The [interval-feedback controller](presentation-timing.md#interval-feedback-playback) limits phase correction per frame. The queue horizon remains 40 ms.
+
+Buffer setup counts against the hold. The renderer checks the remaining
+time immediately before `Present` so setup cost cannot accumulate.
+On a qualified early-flip path, tight handoffs finish against QPC for
+at most 500 µs or one sixteenth of a refresh, whichever is shorter.
+Timer overshoot consumes that window. If matched flips still arrive
+early, the window can grow to a tenth of a refresh, capped at 1 ms.
+The renderer then spaces consecutive enqueues using up to one
+refresh margin of the submission lead. It retains at least three
+quarters of that lead. When the last two submissions have matching
+flips, spacing can follow a quarter of the change in upload time,
+limited to one eighth of the refresh margin.
+An epoch reset or 250 ms without fresh flips requires new evidence before
+the renderer waits again. The original target stays in the trace and the
+plugin still receives the actual enqueue time.
+Five buffers are storage, not a requested queue depth. If all are busy the
+frame is skipped instead of waiting for retirement. Only independent-flip
+records matching the surface, output and present ID feed display timestamps
+back to the pacer. A successful enqueue by itself is not a displayed frame.
+Unsupported configurations log the DXGI fallback. The additional Windows-only Rust
+bindings are pinned in Cargo.lock; refresh offline vendors with
+`cargo vendor --locked` when upgrading. No presenter DLL needs to be shipped.
+
+On an interactive, independent-flip-capable 4K Windows desktop with no stream
+active, run `ui\windows\tests\test-vrr-presentation.ps1 -Backend <exe>` to
+exercise VRR, standard DXGI, and the Ultra Low Latency path and fallback,
+including pixel readback.

@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""Offline checks for the embedded release and the example publication workflow."""
+import hashlib
+import json
+from pathlib import Path
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+
+EXAMPLES = Path(__file__).resolve().parent
+ROOT = EXAMPLES.parent.parent
+BUNDLE = ROOT / "client/assets/plugin-collection"
+SPKI = bytes.fromhex("302a300506032b6570032100")
+
+
+class Publishing(unittest.TestCase):
+    def setUp(self):
+        # A user-supplied TMPDIR must not put even disposable signing keys in git.
+        if Path(tempfile.gettempdir()).resolve().is_relative_to(ROOT):
+            self.fail("Use an off-tree temporary directory")
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.work = Path(self.tmp.name)
+
+    def script(self, name, *args):
+        subprocess.run([sys.executable, EXAMPLES / name, *args], check=True, stdout=subprocess.DEVNULL)
+
+    def verify(self, key, msg, sig):
+        pub, data, signature = (self.work / name for name in ("public.der", "signed.data", "signature"))
+        pub.write_bytes(SPKI + key)
+        data.write_bytes(msg)
+        signature.write_bytes(sig)
+        subprocess.run(["openssl", "pkeyutl", "-verify", "-rawin", "-pubin", "-keyform", "DER",
+                        "-inkey", pub, "-in", data, "-sigfile", signature], check=True, stdout=subprocess.DEVNULL)
+
+    def check_site(self, site, key, modules, source, serial):
+        envelope = json.loads((site / "index.json").read_bytes())
+        self.assertEqual(key.hex(), envelope["key"])
+        self.verify(key, envelope["catalog"].encode("utf-8"), bytes.fromhex(envelope["signature"]))
+        catalog = json.loads(envelope["catalog"])
+        expected = json.loads(source.read_bytes())
+        expected.update(schema=1, serial=serial)
+        for p in expected["plugins"]:
+            data = (modules / p["id"] / "module.m7").read_bytes()
+            digest = p["sha256"] = hashlib.sha256(data).hexdigest()
+            self.assertEqual(data, (site / "artifacts" / (digest + ".m7")).read_bytes())
+            self.verify(key, data, (site / "artifacts" / (digest + ".sig")).read_bytes())
+        self.assertEqual(expected, catalog)
+        return envelope
+
+    def test_bundled_release(self):
+        modules = self.work / "unsigned"
+        self.script("make-collection.py", modules)
+        pin = re.search(r'const OFFICIAL_KEY: &str = "([0-9a-f]{64})"', (BUNDLE / "embedded.rs").read_text())
+        self.assertIsNotNone(pin, "release must have an independently compiled public key")
+        self.check_site(BUNDLE, bytes.fromhex(pin[1]), modules, modules / "catalog.json", 1)
+        for plugin_id in ("moonlight.shadow-lift", "moonlight.evening"):
+            data = (modules / plugin_id / "module.m7").read_bytes().split(b"\n", 3)[3]
+            for bits, samples in ((8, list(data[:256])), (10, list(struct.unpack("<1024H", data[256:])))):
+                scale = 1 << (bits - 8)
+                self.assertEqual(samples, sorted(samples), "no tone reversals")
+                self.assertEqual(samples[:16 * scale], list(range(16 * scale)), "preserve the black floor")
+                if plugin_id == "moonlight.shadow-lift":
+                    self.assertGreater(samples[64 * scale], 80 * scale)
+                    self.assertEqual(samples[235 * scale], 235 * scale)
+                else:
+                    self.assertEqual(samples[64 * scale], 64 * scale)
+                    self.assertLess(samples[235 * scale], 210 * scale)
+        pad = (modules / "moonlight.southpaw/module.m7").read_bytes().split(b"\n", 3)[3]
+        self.assertEqual(bytes([0, 2, 1, 3]), pad)
+
+    def test_publication_and_rotation(self):
+        source = EXAMPLES / "example-catalog.json"
+        modules = self.work / "modules"
+        modules.mkdir()
+        self.script("make-invert.py", modules / "example.invert")
+        keys = []
+        for i in (1, 2):
+            private = self.work / f"operator-{i}.pem"
+            subprocess.run(["openssl", "genpkey", "-algorithm", "Ed25519", "-out", private], check=True)
+            der = subprocess.check_output(["openssl", "pkey", "-in", private, "-pubout", "-outform", "DER"])
+            self.assertTrue(der.startswith(SPKI))
+            keys.append((private, der[len(SPKI):]))
+        for serial, (private, public) in enumerate(keys, start=1):
+            args = ["--catalog", source, "--modules", modules, "--serial", str(serial), "--key", private]
+            if serial == 2:
+                args += ["--previous-key", keys[0][0]]
+            site = self.work / f"site-{serial}"
+            self.script("publish.py", *args, site)
+            envelope = self.check_site(site, public, modules, source, serial)
+            if serial == 2:
+                self.verify(keys[0][1], b"moonlight7-repository-key-rotation/v1\0" + public,
+                            bytes.fromhex(envelope["rotation"]))
+            else:
+                self.assertNotIn("rotation", envelope)
+            again = self.work / f"repeat-{serial}"
+            self.script("publish.py", *args, again)
+            for f in site.rglob("*"):
+                if f.is_file():
+                    self.assertEqual(f.read_bytes(), (again / f.relative_to(site)).read_bytes())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,21 @@
+{
+  "name": "Fieldwork Filters",
+  "description": "Example publisher collection for inspecting highlights and shadows.",
+  "plugins": [
+    {
+      "id": "example.invert",
+      "name": "Luma Negative",
+      "description": "Reverse light and dark to inspect the outlines in a scene.",
+      "details": "Applies a negative to the decoded brightness plane. Colour channels are left alone, so this is a luma study, not a photographic colour negative.",
+      "publisher": "Fieldwork Example",
+      "version": "1.0.0",
+      "icon": "brightness_5",
+      "category": "Video",
+      "contract": "post-process/luma-lut/1",
+      "platforms": [],
+      "dependencies": [],
+      "conflicts": [],
+      "settings": []
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="365" height="507" viewBox="0 0 365 507">
+  <defs>
+    <linearGradient id="night" x2="0" y2="1"><stop stop-color="#071e39"/><stop offset="1" stop-color="#324d69"/></linearGradient>
+    <radialGradient id="planet" cx=".3" cy=".2" r=".85"><stop stop-color="#ffdf9b"/><stop offset=".6" stop-color="#ff8959"/><stop offset="1" stop-color="#9f5057"/></radialGradient>
+  </defs>
+  <rect width="365" height="507" fill="url(#night)"/>
+  <g fill="#dce8d9"><circle cx="45" cy="40" r="1.5"/><circle cx="140" cy="76" r="2"/><circle cx="290" cy="83" r="1"/><circle cx="78" cy="127" r="2"/><circle cx="306" cy="301" r="1.5"/><circle cx="43" cy="317" r="1.5"/></g>
+  <ellipse cx="184" cy="218" rx="214" ry="48" transform="rotate(-34 184 218)" fill="none" stroke="#8ea8b5" stroke-width="2"/>
+  <circle cx="184" cy="208" r="98" fill="url(#planet)"/>
+  <path d="M95 269 Q153 262 267 171" fill="none" stroke="#ffdfab" stroke-width="2"/>
+  <path d="M259 160 l21 -22 -4 32 -5 -11 z" fill="#ecf6f6"/>
+  <g font-family="sans-serif" fill="#ffecd2" font-weight="bold"><text x="27" y="392" font-size="48">ORBIT</text><text x="27" y="450" font-size="66">RELAY</text></g>
+  <path d="M30 468 H137" stroke="#f2a27d" stroke-width="3"/>
+</svg>

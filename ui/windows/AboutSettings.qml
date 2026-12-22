@@ -1,0 +1,97 @@
+import "ConsoleStyle.js" as Style
+import QtQuick
+import QtQuick.Layouts
+
+ColumnLayout {
+    id: root
+    property var settingsNavigation: null
+    spacing: Style.px(16, Window.window)
+    required property var updates
+    readonly property var rows: available ? [setup, community, check, dismiss, quit] : [setup, community, check, quit]
+    signal quitRequested()
+    property string browserNote: ""
+    readonly property bool available: updates.stateName === "Available"
+    readonly property bool checking: updates.stateName === "Checking"
+
+    RowLayout {
+        Layout.topMargin: Style.px(12, root.Window.window)
+        Layout.leftMargin: Style.px(16, root.Window.window)
+        spacing: Style.px(18, root.Window.window)
+        LauncherMark { size: Style.px(48, root.Window.window) }
+        Column {
+            ConsoleText {
+                text: qsTr("About Tsuki")
+                font.family: TsukiTheme.displayFace; font.pixelSize: Style.typePx(38, root.Window.window)
+            }
+            ConsoleText { role: "secondary"; text: qsTr("Version %1").arg(root.updates.version) }
+        }
+    }
+    SettingsAction {
+        settingsNavigation: root.settingsNavigation
+        id: setup
+        text: qsTr("Setup guide")
+        Layout.fillWidth: true
+        onClicked: root.browserNote = root.updates.openSetupGuide() ? "" : qsTr("Could not open the browser.")
+    }
+    SettingsAction {
+        settingsNavigation: root.settingsNavigation
+        id: community
+        text: qsTr("Community")
+        Layout.fillWidth: true
+        onClicked: root.browserNote = root.updates.openCommunity() ? "" : qsTr("Could not open the browser.")
+    }
+    SettingsAction {
+        settingsNavigation: root.settingsNavigation
+        id: check
+        objectName: "launcherUpdate"
+        text: root.available ? qsTr("Download update %1").arg(root.updates.pendingVersion)
+                             : root.checking ? qsTr("Checking for updates…") : qsTr("Check for updates")
+        Layout.fillWidth: true
+        onClicked: {
+            if (root.checking)
+                return;
+            root.browserNote = "";
+            if (root.available)
+                root.browserNote = root.updates.openDownload() ? qsTr("Sent the release page to your browser. No update was installed.") : qsTr("Could not open the browser.");
+            else
+                root.updates.check();
+        }
+    }
+    SettingsAction {
+        settingsNavigation: root.settingsNavigation
+        id: dismiss
+        objectName: "launcherDismissUpdate"
+        visible: root.available
+        text: qsTr("Dismiss update")
+        Layout.fillWidth: true
+        onClicked: {
+            check.forceActiveFocus();
+            root.browserNote = "";
+            root.updates.dismiss();
+        }
+    }
+    ConsoleText {
+        Layout.fillWidth: true
+        visible: !!text
+        wrapMode: Text.Wrap
+        role: "secondary"
+        text: {
+            if (root.browserNote)
+                return root.browserNote;
+            switch (root.updates.stateName) {
+            case "Current": return qsTr("No newer compatible update was found.");
+            case "Failed": return qsTr("Could not check for updates. Try again later.");
+            case "Unconfigured": return qsTr("This build has no configured update source.");
+            case "Dismissed": return qsTr("The available update was dismissed.");
+            default: return "";
+            }
+        }
+    }
+    SettingsAction {
+        settingsNavigation: root.settingsNavigation
+        id: quit
+        Layout.fillWidth: true
+        text: qsTr("Quit Tsuki…")
+        onClicked: root.quitRequested()
+    }
+}

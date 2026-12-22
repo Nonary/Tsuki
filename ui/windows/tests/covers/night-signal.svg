@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="365" height="507" viewBox="0 0 365 507">
+  <defs><linearGradient id="mist" x2="0" y2="1"><stop stop-color="#30243e"/><stop offset="1" stop-color="#b9828f"/></linearGradient></defs>
+  <rect width="365" height="507" fill="url(#mist)"/>
+  <g fill="none" stroke="#ecc19e" stroke-width="2" opacity=".7"><circle cx="170" cy="192" r="34"/><circle cx="170" cy="192" r="62"/><circle cx="170" cy="192" r="91"/></g>
+  <path d="M0 310L50 272L83 285L152 226L205 267L273 235L365 283V507H0Z" fill="#68556d"/>
+  <path d="M0 343L65 309L123 324L191 279L258 309L299 285L365 294V507H0Z" fill="#4a4057"/>
+  <path d="M0 373L119 329L195 352L278 313L365 342V507H0Z" fill="#322e42"/>
+  <g fill="none" stroke="#35283f" stroke-width="4"><path d="M141 323L170 190L198 332M153 271L184 291L147 306M160 241L177 252L154 270"/></g><circle cx="170" cy="192" r="6" fill="#ffe0a2"/>
+  <g font-family="sans-serif" fill="#f7d7bc" font-weight="bold"><text x="26" y="410" font-size="52">NIGHT</text><text x="26" y="464" font-size="58">SIGNAL</text></g>
+</svg>

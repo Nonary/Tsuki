@@ -1,0 +1,203 @@
+#include "artwork.h"
+#include "clientbridge.h"
+#include "clirequest.h"
+#include "discovery.h"
+#include "LauncherPadDevices.h"
+#include "LauncherApplication.h"
+#include "launcherpreferences.h"
+#include "launcherupdates.h"
+#include "launcheruiprovider.h"
+#include "pluginsettingshost.h"
+#include <QGuiApplication>
+#include <QIcon>
+#include <QProcess>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QSettings>
+#include <QShortcut>
+#include <QSysInfo>
+#include <QTemporaryDir>
+#include <QTimer>
+#include <QWindow>
+#include <memory>
+
+#ifndef MOONLIGHT7_UPDATE_REPO
+#define MOONLIGHT7_UPDATE_REPO ""
+#endif
+
+static int runLauncher(LauncherApplication &a, Client &c) {
+  LauncherInput::PadDevices devices;
+  LauncherInput::PadRouter router;
+  QTimer pad;
+
+  QObject::connect(&pad, &QTimer::timeout, [&] {
+    auto *window = a.settings && a.settings == a.focusWindow()
+                       ? a.settings.data() : a.launcher.data();
+    const bool enabled = window && a.focusWindow() == window && window->isActive() &&
+                         window->isVisible() && a.launcher &&
+                         !a.launcher->property("sessionOwnsInput").toBool();
+    if (!enabled)
+      devices.suspend();
+    const auto samples = enabled ? devices.samples() : QVector<LauncherInput::Sample>{};
+    // Suspending polling (e.g. during playback) isn't a disconnect.
+    if (enabled && window->property("gamepadConnected").toBool() != !samples.isEmpty())
+      window->setProperty("gamepadConnected", !samples.isEmpty());
+    router.update(window, samples, enabled);
+  });
+  QObject::connect(&c, &Client::streamConnected, &pad, [&] {
+    devices.releaseForPlayback();
+    router.update(a.launcher, {}, false);
+  });
+  pad.start(16);
+  return a.exec();
+}
+
+int main(int argc, char **argv) {
+  // The console controls provide custom backgrounds and delegates.
+  if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE"))
+    qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
+  LauncherApplication a(argc, argv);
+  a.setOrganizationName("Moonlight7");
+  // Keep the profile and log namespace stable across the Tsuki rebrand.
+  a.setApplicationName("Moonlight7");
+  a.setApplicationDisplayName("Tsuki");
+  a.setWindowIcon(QIcon(":/m7-settings/assets/tsuki.svg"));
+  const auto commandLine = a.arguments().mid(1);
+  const bool smoke = commandLine == QStringList{"--smoke-test"};
+  // Loading the real scene normally restores the remembered host and starts
+  // discovery. A packaging check must not use or change the user's profile.
+  std::unique_ptr<QTemporaryDir> smokeProfile;
+  if (smoke) {
+    smokeProfile = std::make_unique<QTemporaryDir>();
+    if (!smokeProfile->isValid())
+      return 1;
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    for (auto scope : {QSettings::UserScope, QSettings::SystemScope})
+      QSettings::setPath(QSettings::IniFormat, scope, smokeProfile->path());
+  }
+  Discovery discovery;
+  Client c;
+  if (smoke)
+    c.setAutoDiscovery(false);
+  if (commandLine.size() == 2 && commandLine.first() == "--test-artwork") {
+    QFile cover(commandLine.last());
+    if (!cover.open(QIODevice::ReadOnly)) return 5;
+    auto thumb = Artwork::thumbnail(cover.read(8 * 1024 * 1024 + 1));
+    return thumb.isNull() ? 5 : 0;
+  }
+  if (commandLine == QStringList{"--test-artwork"}) {
+    QImage img(32, 48, QImage::Format_RGB32);
+    img.fill(Qt::magenta);
+    QByteArray bytes;
+    QBuffer buf(&bytes);
+    buf.open(QIODevice::WriteOnly);
+    img.save(&buf, "PNG");
+    auto thumb = Artwork::thumbnail(bytes);
+    return !thumb.isNull() && thumb.pixelColor(3, 3) == QColor(Qt::magenta) &&
+                   Artwork::thumbnail("<svg/>").isNull()
+               ? 0
+               : 5;
+  }
+  if (commandLine == QStringList{"--test-settings"}) {
+    a.setApplicationName("Moonlight7-test-" +
+                         QString::number(a.applicationPid()));
+    c.savePreference("192.0.2.1", "overlay", true);
+    c.savePreference("192.0.2.1:47990", "grayscale", true);
+    c.saveVrr("192.0.2.1", "1,500,9900,60,500,1");
+    Client other;
+    bool ok = other.vrr("192.0.2.1:47989") == "1,500,9900,60,500,1" &&
+              other.vrr("192.0.2.1:47990") == "0,1000,9950,120,500,1" &&
+              other.preference("192.0.2.1:47989", "overlay") &&
+              !other.preference("192.0.2.2", "overlay") &&
+              !other.preference("192.0.2.1:47990", "overlay") &&
+              other.preference("192.0.2.1:47990", "grayscale");
+    QSettings().clear();
+    return ok ? 0 : 3;
+  }
+  if (commandLine == QStringList{"--test-discovery"}) {
+    int n = 0;
+    QObject::connect(&discovery, &Discovery::candidate, [&](QString ep) {
+      ++n;
+      qInfo().noquote() << "discovered" << ep;
+    });
+    QObject::connect(&discovery, &Discovery::finished,
+                     [&] { a.exit(n ? 0 : 4); });
+    discovery.scan();
+    return a.exec();
+  }
+  const bool testEditor = commandLine == QStringList{"--test-plugin-settings"};
+  if (testEditor || (commandLine.value(0) == "--plugin-settings" && commandLine.size() <= 2)) {
+    QQmlEngine engine;
+    PluginSettingsHost settings(engine, *c.plugins());
+    if (testEditor) {
+      // Exercise the packaged editor and companion even with no launcher RCC.
+      QObject::connect(c.plugins(), &LauncherPlugins::changed, &engine, [&] {
+        if (!c.plugins()->busy())
+          a.exit(c.plugins()->ok() && a.launcher && a.launcher->property("hasForm").toBool() ? 0 : 6);
+      }, Qt::QueuedConnection);
+      QTimer::singleShot(15000, &engine, [&] { a.exit(6); });
+    }
+    a.launcher = settings.open(nullptr, commandLine.value(1));
+    return a.launcher ? runLauncher(a, c) : 1;
+  }
+  auto args = commandLine;
+  if (smoke)
+    args.clear();
+  const auto cli = CliRequest::parse(args);
+  if (!cli.valid) {
+    qCritical("Usage: Moonlight7 [--plugin-settings [ID] | pair [IP[:PORT]|--search] | "
+              "start IP[:PORT]|--search APP | quit IP[:PORT]|--search]");
+    return 2;
+  }
+  const auto uiDirectory = QDir(QCoreApplication::applicationDirPath() + "/core-plugins");
+  const auto ui = loadLauncherUi(uiDirectory);
+  if (ui.scene.isEmpty()) {
+    qCritical().noquote() << "Missing or incompatible launcher-ui/1 provider in" << uiDirectory.path();
+    return 1;
+  }
+  Artwork artwork;
+  QNetworkAccessManager releaseNetwork;
+  QQmlApplicationEngine e;
+  e.rootContext()->setContextProperty("artwork", &artwork);
+  e.rootContext()->setContextProperty("discovery", &discovery);
+  e.rootContext()->setContextProperty("backend", &c);
+  // An empty owner keeps smoke tests independent of the user's plugin store.
+  auto *preferences = new LauncherPreferences(e, smoke ? QString{} : ui.id);
+  preferences->setParent(&e);
+  const auto cpu = QSysInfo::buildCpuArchitecture();
+  const auto arch = cpu == "x86_64" ? QStringLiteral("x64")
+                    : cpu == "arm64" ? QStringLiteral("arm64")
+                    : cpu == "i386"  ? QStringLiteral("x86")
+                                     : QString{};
+  auto *updates = new LauncherUpdates(releaseNetwork, QStringLiteral(MOONLIGHT7_UPDATE_REPO),
+                                      QStringLiteral(MOONLIGHT7_VERSION), arch);
+  updates->setParent(&e);
+  e.setInitialProperties({{"launcherPreferences", QVariant::fromValue(preferences)},
+                          {"launcherUpdates", QVariant::fromValue(updates)},
+                          {"cliRequest", cli.properties}});
+  QObject::connect(&e, &QQmlEngine::exit, &a, [&a](int code) { a.exit(code); },
+                   Qt::QueuedConnection);
+  PluginSettingsHost settings(e, *c.plugins());
+  QObject::connect(c.plugins(), &LauncherPlugins::settingsRequested, &e,
+                   [&](const QString &id) { a.settings = settings.open(a.launcher, id); },
+                   Qt::QueuedConnection);
+  e.load(ui.scene);
+  if (e.rootObjects().isEmpty())
+    return 1;
+  a.launcher = qobject_cast<QWindow *>(e.rootObjects().first());
+  if (!a.launcher) {
+    qCritical("The launcher-ui/1 root must be a Window");
+    return 1;
+  }
+  auto *shortcut = new QShortcut(QKeySequence("Ctrl+Shift+P"), a.launcher);
+  QObject::connect(shortcut, &QShortcut::activated, &c, [&] { c.plugins()->showSettings(); });
+  if (smoke)
+    QTimer::singleShot(500, &a, [&] {
+      QVariant result;
+      bool ran =
+          QMetaObject::invokeMethod(e.rootObjects().first(), "smokeShelf",
+                                    Q_RETURN_ARG(QVariant, result));
+      a.exit(ran && result.toBool() ? 0 : 2);
+    });
+  return runLauncher(a, c);
+}

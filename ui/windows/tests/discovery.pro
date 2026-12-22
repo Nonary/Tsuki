@@ -1,0 +1,10 @@
+QT += network testlib
+QT -= gui
+CONFIG += testcase c++17 console
+TARGET = test_discovery
+HEADERS += ../discovery.h
+SOURCES += test_discovery.cpp
+isEmpty(MDNS):MDNS = $$clean_path($$(USERPROFILE)/sources/moonlight-qt/qmdnsengine)
+INCLUDEPATH += $$MDNS/qmdnsengine/src/include $$MDNS
+isEmpty(MDNS_LIB):MDNS_LIB = $$MDNS/release/qmdnsengine.lib
+LIBS += $$quote($$MDNS_LIB)

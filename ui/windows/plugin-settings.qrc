@@ -1,0 +1,24 @@
+<RCC>
+  <!-- Keep the recovery editor independent of the package's launcher-ui/1. -->
+  <qresource prefix="/m7-settings">
+    <file>PluginSettingsWindow.qml</file>
+    <file>PluginConfigPane.qml</file>
+    <file>PluginCopy.qml</file>
+    <file>ConsoleSlider.qml</file>
+    <file>ConsoleFocus.qml</file>
+    <file>ConsoleStyle.js</file>
+    <file>TsukiTheme.qml</file>
+    <file>LauncherMark.qml</file>
+    <file>ConsoleText.qml</file>
+    <file>LauncherNavigation.qml</file>
+    <file>qmldir</file>
+    <file>assets/tsuki.svg</file>
+    <file>RowWash.qml</file>
+    <file>Washi.qml</file>
+    <file>InkLine.qml</file>
+    <file>InkField.qml</file>
+    <file>BrushStroke.qml</file>
+    <file>assets/Inter.ttf</file>
+    <file>assets/Inter-OFL.txt</file>
+  </qresource>
+</RCC>
