@@ -48,3 +48,65 @@ rm -rf "$fixture_dir"
 ```
 
 Expect 60 H.264 access units, 60 decoded frames, 60 SDL presents, at least two luma transitions, and a released window/decoder. Run the same command with the `SDL_VIDEODRIVER` assignment removed on a responsive authorized Linux desktop to view the moving pattern. The dummy driver exercises software presentation without a physical window.
+
+## Compare PyroWave decoding on Steam Deck
+
+Set `MOONLIGHT_QT` to the absolute path of a Moonlight Qt checkout with its
+PyroWave sources. From the Tsuki root, build the reference and candidate
+with the same Qt, Vulkan and SDL2 toolchains. Install GNU patch, glslc and
+glslangValidator before running these commands.
+
+```sh
+for build in reference candidate; do
+    shaders=0
+    if [ "$build" = candidate ]; then shaders=1; fi
+    mkdir -p "$build"
+    (
+        cd "$build" &&
+        qmake6 ../client/native/pyro/linux.pro MOONLIGHT_QT="$MOONLIGHT_QT" PYRO_DECK_SHADERS="$shaders" &&
+        make test_present
+    ) || exit 1
+done
+```
+
+The default enables the candidate
+when GNU patch and glslc are available. They compile build-local copies of
+the coefficient and inverse wavelet shaders for the Deck RADV storage-buffer
+path (1002:1435). Other devices keep the embedded programs.
+
+The inverse transform keeps the default FP32 math and FP16 shared storage.
+It loads the 20×20 coefficient tile, including its mirrored edges, in two
+batches and writes the output in groups of 16×4 lanes. The codec's alternate
+precision modes and devices without `shaderFloat16` retain their embedded
+inverse transform. Use the same precision setting for both builds.
+
+Run both binaries on the same Deck with playback closed. Use 3840×2160
+10-bit 4:4:4 PyroWave input. Supply a single raw access unit as `detail.pw`
+and two units as `motion.bin`, each prefixed by its four-byte big-endian
+length. Run from the directory containing the inputs and both build directories.
+
+```sh
+set -e
+export SOOKI_PYRO_ASYNC_COMPUTE=1
+for build in reference candidate; do
+    SOOKI_BENCH_DUMP="$build/detail.raw" "$build/test_present" detail.pw 360
+    for n in 359 360; do
+        SOOKI_BENCH_MOTION=1 SOOKI_BENCH_DUMP="$build/motion-$n.raw" \
+            "$build/test_present" motion.bin "$n"
+    done
+done
+for frame in detail motion-359 motion-360; do
+    cmp "reference/$frame.raw" "candidate/$frame.raw" || exit 1
+done
+```
+
+The dump replaces the CPU reference stage after timing. Each file contains
+the final RGB10 target followed by three full-resolution R16 planes, totaling
+82,944,000 bytes. Odd and even runs cover the two alternating pictures.
+Repeat in reverse order to check for thermal or clock drift.
+For a fixed workload at 116 FPS, add `SOOKI_BENCH_116=1`. Compare the
+`sum GPU us` span from first decode work to draw completion. To check clocks,
+log the amdgpu `freq1_input` sensor
+both before and during each run. Check the process's DRM compute and graphics
+times separately because the two queues can overlap. The system-wide busy
+counter includes other clients.
