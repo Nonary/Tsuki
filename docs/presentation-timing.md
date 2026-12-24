@@ -86,6 +86,14 @@ and room under the P95 limit. Changes to the reserve share the
 tolerance with source retiming. Projections count in the score and
 occupy a slot without contributing an original GPU sample.
 
+Timed slots also bound the reserve using the last five seconds of
+matched originals. After 32 samples, take the 95th percentile of the
+estimated unbuffered display offsets from the source slot and allow one
+more refresh for a late picture. If the current offset exceeds that
+bound, release it gradually even while an old miss keeps the longer
+smoothness score below goal. Sustained increases in service time raise
+the bound again. All presets retain their own latency and score limits.
+
 The trace field `fifo_age` in this mode measures the offset from the
 source slot, including ordinary service. Use the matched buffer estimate
 for added latency. A slot can start several milliseconds after the first
@@ -176,9 +184,17 @@ a new block of latency measurements.
 
 With Ultra Low Latency the next picture can be prepared while the
 previous presentation retires. Only fresh display feedback extends
-admission for contiguous pictures, up to 25 ms. Actual added latency can
-exceed the estimate when repair changes GPU load, the previous display
-slot or which originals survive. Use paired replay to check those effects.
+admission for contiguous pictures, up to 25 ms. On the Vulkan timed
+FIFO path, an independent compute queue can decode one fresh consecutive
+PyroWave original while the presentation worker waits for a flip.
+The viewer checks the queue at handoff and then polls input. If the
+queue was empty, the viewer can wake as soon as the picture is assembled
+or the previous flip frees the worker. The worker never waits for a new
+packet. Shared graphics queues and frame repair skip this overlap.
+
+Actual added latency can exceed the estimate when repair changes GPU
+load, the previous display slot or which originals survive. Use paired
+replay to check those effects.
 
 The viewer runs timing-only versions of the same scheduler at 1 ms steps
 inside the allowance. They share the observed arrivals, packet assembly,
@@ -195,7 +211,7 @@ display events always use the full timing variation.
 - The trials guide reductions after the score reaches its goal.
   Prefer the shallowest qualifying trial, then the lowest loss fraction
   if none qualifies. Ties favor the shallower trial. The predicted
-  scores cannot veto growth below the goal.
+  scores cannot veto growth below the goal within the active bounds.
 - Keep the startup reserve until there are 32 pairs of consecutive
   originals to support a reduction. During the first two seconds, require
   a clean block at every trial depth before reducing it. After a miss during the first five

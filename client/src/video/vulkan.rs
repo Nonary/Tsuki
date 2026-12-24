@@ -2,6 +2,7 @@
 //! path carries metadata only. The renderer submits its draw before the next
 //! access unit, so the native two-slot ring never overwrites a held picture.
 use super::*;
+use crate::session::decode_window::SUCCESSOR;
 use std::rc::Rc;
 macro_rules! trace_line {
     ($fmt:literal, $($args:tt)*) => {
@@ -465,6 +466,15 @@ struct Flight {
     minimum: u64,
     target: u64,
     finished: Option<(u64, i32)>,
+    successor: Option<(u32, u64)>,
+}
+
+// Wake the viewer as soon as the previous flip frees the worker. Neither
+// an absent successor nor a slow packet copy may delay this presentation.
+unsafe extern "C" fn overlap_gate(tracker: *mut c_void) -> u64 {
+    let deadline = unsafe { ml_feedback_worker_gate(tracker) };
+    SUCCESSOR.close();
+    deadline
 }
 
 struct QueuedDraw {
@@ -581,25 +591,39 @@ impl Presenter {
         // The HUD handle, tracker and display live until drain(). Polling,
         // resets and subsequent queue operations cannot race this borrow.
         unsafe { ml_feedback_arm(ptr, self.hud.timing_ptr(), id, plan, minimum, pair.advance_ticks, playout_header) };
-        // Sample the policy before transferring it to the worker. Only
-        // borrow an already-buffered successor, never wait for packets.
+        // Sample the policy before transferring it to the worker. Arm
+        // before enqueue so even an immediately open gate ends the wait.
         let horizon = if self.playout && self.swap.is_none() && self.repair.is_none()
             && unsafe { m7_display_can_overlap_decode(self.display.ptr.as_ptr()) } != 0 {
             unsafe { ml_feedback_queue_horizon(ptr) }
         } else { 0 };
-        if unsafe { m7_display_enqueue(self.display.ptr.as_ptr(), 0, Some(ml_feedback_worker_gate), ptr) } != 0 {
+        let gate: unsafe extern "C" fn(*mut c_void) -> u64 = if horizon > 0 {
+            SUCCESSOR.arm();
+            overlap_gate
+        } else { ml_feedback_worker_gate };
+        if unsafe { m7_display_enqueue(self.display.ptr.as_ptr(), 0, Some(gate), ptr) } != 0 {
+            if horizon > 0 { SUCCESSOR.close(); }
             return Err(sdl2::get_error().into());
         }
-        self.flight = Some(Flight { pair, minimum, target: 0, finished: None });
-        if horizon > 0 && let Some((epoch, unit)) = crate::session::take_video_successor(frame.1.tags[0], horizon) {
+        self.flight = Some(Flight { pair, minimum, target: 0, finished: None, successor: None });
+        let sequence = frame.1.tags[0];
+        if horizon > 0 && !self.try_decode_successor(sequence, horizon)? {
+            self.flight.as_mut().unwrap().successor = Some((sequence, horizon));
+        }
+        Ok(())
+    }
+
+    fn try_decode_successor(&self, sequence: u32, horizon: u64) -> Result<bool> {
+        if let Some((epoch, unit)) = crate::session::take_video_successor(sequence, horizon) {
             // No tracker or graphics work until drain(). The compute slot's
             // fence protects reuse and the usual draw consumes its semaphore.
             let time = unsafe { ml_frame_clock() };
             let result = self.display.decode_now(&unit)?;
             self.display.decoded.set(Some((unit.sequence, time, result)));
             self.display.early.replace(Some((epoch, unit)));
+            return Ok(true);
         }
-        Ok(())
+        Ok(false)
     }
 
     fn try_swap(&mut self, window: SwapWindow, trigger: &str) -> Result<()> {
@@ -763,6 +787,17 @@ impl Renderer for Presenter {
     }
     fn overlap_input_with_decode(&self) -> bool {
         self.core || self.swap.is_some()
+    }
+    fn handoff_ready(&mut self) -> Result<bool> {
+        // Input has been serviced. During what would otherwise be a
+        // blocking finish(), take at most one newly assembled original.
+        // Resize, cancellation and teardown drain without starting work.
+        if let Some(flight) = &mut self.flight && flight.finished.is_none()
+            && let Some((sequence, horizon)) = flight.successor.take()
+            && SUCCESSOR.wait(Duration::from_micros(horizon.min(25_000))) {
+            self.try_decode_successor(sequence, horizon)?;
+        }
+        Ok(true)
     }
     fn prepare_handoff(&mut self, frame: &Frame, id: u64, show_stats: bool) -> Result<()> {
         // Queue both GPU stages before polling input. In Core mode also

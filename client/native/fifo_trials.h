@@ -220,13 +220,23 @@ static inline uint64_t m7_trials_next(const M7FifoTrials *t, uint64_t age, uint6
         // at which the 95th percentile of holds will reach the limit.
         const uint64_t budget = latency->bases[latency->count/20]+t->allowance;
         const uint64_t down = (t->window.tolerance+19)/20;
+        uint64_t ceiling = m7_trial_age(t,t->count-1);
+        if (t->slots) {
+            // Don't keep queuing originals behind the one-pending gate
+            // for an old miss. Cover the recent P95 unbuffered readiness
+            // plus one refresh for a late picture. This moves with the
+            // workload, independently of the much longer score history.
+            const unsigned n = latency->count;
+            const uint64_t need = (uint64_t)latency->bases[n-1-n/20]+t->window.refresh;
+            if (need < ceiling) ceiling = need;
+            if (age > ceiling) return age-ceiling > down ? age-down : ceiling;
+        }
         if (p95 > t->allowance) {
             if (age > budget) return age-budget > down ? age-down : budget;
             return age;
         }
         if (!m7_trials_met(t)) {
             if (p95 == t->allowance || t->run.comparisons < M7_ADAPTIVE_BLOCK) return age;
-            const uint64_t ceiling = m7_trial_age(t,t->count-1);
             // An early run of fast frames can make the forecast more
             // conservative than the measured P95. Probe the remaining
             // headroom over four blocks instead of stopping short.

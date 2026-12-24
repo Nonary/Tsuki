@@ -33,6 +33,59 @@ const POLL: Duration = Duration::from_millis(5);
 static INGRESS: Mutex<Option<Queue>> = Mutex::new(None);
 static VIDEO_AVAILABLE: Condvar = Condvar::new();
 
+// A live Vulkan handoff can finish or receive its successor first. Keep
+// the wakeup independent of INGRESS: the presentation worker must never
+// queue behind a transport copying a multi-megabyte picture.
+#[cfg(linux_pyrowave)]
+pub(crate) mod decode_window {
+    use std::sync::{Condvar, Mutex};
+    use std::time::Duration;
+
+    #[derive(Clone, Copy, PartialEq)]
+    enum State { Closed, Waiting, Arrived }
+
+    pub(crate) struct Window {
+        state: Mutex<State>,
+        changed: Condvar,
+    }
+
+    // Like INGRESS, there is one live stream. finish() joins each handoff
+    // before the viewer can arm the next one.
+    pub(crate) static SUCCESSOR: Window = Window::new();
+
+    impl Window {
+        pub(super) const fn new() -> Self {
+            Self { state: Mutex::new(State::Closed), changed: Condvar::new() }
+        }
+
+        pub(crate) fn arm(&self) {
+            *self.state.lock().unwrap() = State::Waiting;
+        }
+
+        pub(super) fn arrived(&self) {
+            let mut state = self.state.lock().unwrap();
+            if *state == State::Waiting {
+                *state = State::Arrived;
+                drop(state);
+                self.changed.notify_one();
+            }
+        }
+
+        pub(crate) fn close(&self) {
+            // Called by the native worker. Always release a waiting viewer.
+            *self.state.lock().unwrap_or_else(|e| e.into_inner()) = State::Closed;
+            self.changed.notify_one();
+        }
+
+        pub(crate) fn wait(&self, limit: Duration) -> bool {
+            let (state, _) = self.changed.wait_timeout_while(
+                self.state.lock().unwrap(), limit, |s| *s == State::Waiting,
+            ).unwrap();
+            *state == State::Arrived
+        }
+    }
+}
+
 #[cfg(linux_pyrowave)]
 pub(crate) fn take_video_successor(sequence: u32, horizon: u64) -> Option<(u64, AccessUnit)> {
     INGRESS.try_lock().ok()?.as_mut()?.take_successor(sequence, horizon)
@@ -623,6 +676,50 @@ mod tests {
 
     // common-c allows only one active connection in this process.
     pub(super) static TRANSPORT: Mutex<()> = Mutex::new(());
+
+    #[cfg(linux_pyrowave)]
+    #[test]
+    fn decode_window_wakes_on_picture_or_gate_and_forgets_previous_arrivals() {
+        let window = decode_window::Window::new();
+        window.arm();
+        window.arrived();
+        assert!(window.wait(Duration::ZERO)); // arrived while polling input
+        window.close();
+        window.arrived();
+        assert!(!window.wait(Duration::ZERO)); // late packet, gate is closed
+        window.arm();
+        assert!(!window.wait(Duration::ZERO));
+        thread::scope(|scope| {
+            scope.spawn(|| window.arrived());
+            assert!(window.wait(Duration::from_secs(1)));
+        });
+        window.arm();
+        thread::scope(|scope| {
+            scope.spawn(|| window.close());
+            assert!(!window.wait(Duration::from_secs(1)));
+        });
+    }
+
+    #[cfg(linux_pyrowave)]
+    #[test]
+    fn live_ingress_wakes_one_early_decode_without_consuming_the_picture_twice() {
+        let _transport = TRANSPORT.lock().unwrap();
+        let window = &decode_window::SUCCESSOR;
+        *INGRESS.lock().unwrap() = Some(Queue::default());
+        window.arm();
+        assert!(take_video_successor(41, 25_000).is_none());
+        assert!(StreamIo::ingest(1, true, 1, || Some(AccessUnit {
+            sequence: 42, rtp: 900, data: vec![1], pyro_packets: vec![Default::default()],
+            critical_packets: 0, idr: true, source_us: 0, receive_us: 10, reassembled_us: 20,
+            capture_host_us: 0, modeled_lead_us: 0, hdr: false, full_range: false,
+            mastering: None, arrived: Instant::now(),
+        })));
+        assert!(window.wait(Duration::ZERO));
+        assert_eq!(take_video_successor(41, 25_000).unwrap().1.sequence, 42);
+        assert!(take_video_successor(41, 25_000).is_none());
+        window.close();
+        assert!(INGRESS.lock().unwrap().take().unwrap().empty());
+    }
 
     #[test]
     fn warns_for_the_unavailable_feature_without_mislabeling_the_fallback() {

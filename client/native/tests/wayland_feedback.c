@@ -610,6 +610,37 @@ static void timed_slot_test(void)
     free(t);
 }
 
+static void timed_slot_reserve_test(void)
+{
+    M7FifoTrials *t = m7_trials_open(m7_predictive_smooth,52776,8333,500,9995,120);
+    assert(t);
+    m7_trials_use_slots(t,34482);
+    M7FifoLatency *w = &t->run.latency;
+    t->run.observed = t->run.comparisons = 100;
+    t->run.severity = (M7Severity){1000,100000}; // A past stall is still in the score.
+    t->run.selected = t->count-1;
+    const uint64_t now = 6000000;
+    t->run.flip = now;
+    // A standing 40 ms offset. 95 originals could have been shown at
+    // 14 ms, and five took 35 ms. Don't charge the queue to service.
+    for (unsigned i=0; i<100; ++i)
+        m7_delay_observe(w,now-100+i,i<5 ? 5000 : 26000,i<5 ? 35000 : 14000);
+    assert(!m7_trials_met(t) && m7_delay_p95(w)<t->allowance);
+    assert(m7_trials_next(t,40000,now)==39975);
+    assert(m7_trials_next(t,22340,now)==22333);
+    assert(m7_trials_next(t,22333,now)==22333);
+    assert(m7_trials_next(t,22300,now)==22333);
+    assert(m7_trials_next(t,40000,now+M7_VRR_FEEDBACK_STALE_US)==40000);
+    // A sixth late original pushes readiness above the old reserve.
+    m7_delay_observe(w,now,5000,35000);
+    assert(m7_trials_next(t,22333,now)==22458);
+    assert(m7_trials_next(t,40000,now)==40000);
+    // A shorter preset allowance still takes priority.
+    t->allowance = 8620;
+    assert(m7_trials_next(t,23000,now)==22975);
+    free(t);
+}
+
 static void latency_goal_test(void)
 {
     M7FifoTrials *t = m7_trials_open(m7_predictive_smooth,25000,8333,500,9900,60);
@@ -1405,6 +1436,7 @@ int main(int argc, char **argv)
     trial_choice_test();
     timed_slot_test();
     timed_slot_tail_test();
+    timed_slot_reserve_test();
     latency_goal_test();
     if (argc>1) timed_slot_provider_test(argv[1]);
     trial_history_test(10,500);

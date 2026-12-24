@@ -184,6 +184,8 @@ impl StreamIo<'_> {
         q.push(unit);
         q.observe();
         drop(guard);
+        #[cfg(linux_pyrowave)]
+        decode_window::SUCCESSOR.arrived();
         VIDEO_AVAILABLE.notify_one();
         true
     }
