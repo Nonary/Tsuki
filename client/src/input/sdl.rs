@@ -17,7 +17,14 @@ unsafe extern "C" {
     fn ml_pad_motion_rate(kind: u8) -> u16;
 }
 
+#[cfg(target_os = "linux")]
+mod linux_touch;
+
 struct Controller {
+    #[cfg(target_os = "linux")]
+    raw_touch: Option<linux_touch::Reader>,
+    #[cfg(target_os = "linux")]
+    retry_touch: Option<std::time::Instant>,
     id: sys::SDL_JoystickID,
     handle: NonNull<sys::SDL_GameController>,
     family: Family,
@@ -270,6 +277,10 @@ impl Pads {
                 };
                 self.controllers.push(Controller {
                     id, handle, family, label,
+                    #[cfg(target_os = "linux")]
+                    raw_touch: None,
+                    #[cfg(target_os = "linux")]
+                    retry_touch: None,
                     #[cfg(any(windows, target_os = "linux"))]
                     sensors: Default::default(),
                 });
@@ -282,7 +293,7 @@ impl Pads {
         #[cfg(any(windows, target_os = "linux"))]
         { self.selected = None; }
         let mut priority = 0;
-        for pad in &self.controllers {
+        for pad in &mut self.controllers {
             let rank = match pad.family {
                 Family::PlayStation if pad.label == DUALSENSE => 3,
                 Family::PlayStation | Family::Nintendo => 2,
@@ -292,6 +303,31 @@ impl Pads {
             sample.add(pad.read(), pad.family, prefer);
             if selected.is_none() || prefer {
                 sample.touchpad = pad.touchpad();
+                #[cfg(target_os = "linux")]
+                if pad.label == DUALSENSE {
+                    // evdev can appear before its sibling hidraw node is readable.
+                    let now = std::time::Instant::now();
+                    if pad.raw_touch.is_none() && sample.touchpad.is_none()
+                        && pad.retry_touch.is_none_or(|next| now >= next)
+                    {
+                        pad.raw_touch = linux_touch::Reader::open(pad.handle);
+                        if pad.raw_touch.is_none() && pad.retry_touch.is_none() {
+                            eprintln!("[input] DualSense touch unavailable, retrying while connected");
+                        }
+                        pad.retry_touch = Some(now + std::time::Duration::from_secs(1));
+                    }
+                    if let Some(reader) = &mut pad.raw_touch {
+                        if let Some((click, surface)) = reader.sample(pad.id) {
+                            sample.touchpad = Some(surface);
+                            if click {
+                                sample.primary.get_or_insert_default().buttons |= TOUCHPAD_CLICK;
+                            }
+                        } else {
+                            pad.raw_touch = None;
+                            pad.retry_touch = None;
+                        }
+                    }
+                }
                 selected = Some(pad.label);
                 #[cfg(any(windows, target_os = "linux"))]
                 { self.selected = Some(pad.id); }

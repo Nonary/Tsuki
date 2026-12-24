@@ -359,11 +359,13 @@ impl<S: Source, T: Sink> Route<S, T> {
     fn update(&mut self, state: Option<Pad>, family: Family, touchpad: bool, feedback: Feedback) {
         let ok = match state {
             Some(mut p) => {
-                if !self.live {
+                // A DualSense can replace an already announced handheld pad.
+                if !self.live || (touchpad && !self.touchpad_announced) {
                     if !self.sink.arrive(family, touchpad, feedback) {
                         self.warn();
                         return;
                     }
+                    self.last = None;
                     self.live = true;
                     self.touchpad_announced = touchpad;
                 }
@@ -1141,6 +1143,24 @@ mod tests {
         feed.publish(sample);
         route.poll();
         assert_eq!(route.sink.motion, [(1, still), (1, moving)]);
+    }
+
+    #[test]
+    fn late_touchpad_announces_before_first_click() {
+        let mut sample = Sample {
+            primary: Some(Pad::default()), family: Family::PlayStation,
+            forward: true, ..Default::default()
+        };
+        let feed = PadFeed::new(sample);
+        let mut route = Route::new(feed.clone(), TouchRecorder::default());
+        route.poll();
+        sample.primary.as_mut().unwrap().buttons = TOUCHPAD_CLICK;
+        sample.touchpad = Some(Touchpad { device: 1, fingers: [None, None] });
+        feed.publish(sample);
+        route.poll();
+        route.poll();
+        assert_eq!(route.sink.arrival, [(Family::PlayStation, false), (Family::PlayStation, true)]);
+        assert_eq!(route.sink.reports.last().unwrap().0.buttons, TOUCHPAD_CLICK);
     }
 
     #[test]
