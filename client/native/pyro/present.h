@@ -13,7 +13,8 @@ extern "C" {
 M7Display *m7_display_open(SDL_Window *, int profile, int width, int height,
                            int hdr, int vsync, int smoothing,
                            uint32_t desaturate, const uint32_t *luma,
-                           int timedImages = 0, int fps = 0);
+                           int timedImages = 0);
+int m7_display_can_overlap_decode(const M7Display *);
 int m7_display_decode(M7Display *, const uint8_t *, size_t,
                       const M7PyroPacket *, size_t, uint32_t);
 int m7_display_draw(M7Display *, int pq, float fraction, const uint32_t *pixels,

@@ -1,7 +1,6 @@
 // The viewer owns Vulkan except during a worker handoff. Only presentation
 // waits for the Wayland pacing gate.
 #include <volk.h>
-#include "deck_performance.h"
 
 #include "motion.comp.h"
 #include "present.h"
@@ -22,7 +21,7 @@
 #include <memory>
 #include <vector>
 
-namespace tsuki_vk {
+namespace sooki_vk {
 void require(bool ok, const char *why) {
   if (!ok)
     throw why;
@@ -174,11 +173,10 @@ void begin(VkCommandBuffer cmd) {
   info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
   VK(vkBeginCommandBuffer(cmd, &info));
 }
-} // namespace tsuki_vk
-using namespace tsuki_vk;
+} // namespace sooki_vk
+using namespace sooki_vk;
 
 struct M7Display {
-  DeckPerformance performance;
   SDL_Window *window{};
   bool ten{}, hdr{}, vsync{}, rebuild{}, smoothing{}, hasHistory{},
       historyRead{};
@@ -222,7 +220,7 @@ struct M7Display {
   uint32_t retiredPixels{}, changedPixels{};
   uint32_t filterSettings[2]{};
   unsigned current{};
-  uint64_t decodeSubmit{}, acquireStart{}, acquireEnd{}, drawSubmit{}, traceId{};
+  uint64_t decodeSubmit{}, traceDecodeSubmit{}, acquireStart{}, acquireEnd{}, drawSubmit{}, traceId{};
   PFN_vkGetCalibratedTimestampsKHR deviceClock{};
   float tickNs{};
   uint64_t tickMask{}, decodeUs{}, drawUs{}, projectionUs{}, originalUs{};
@@ -384,7 +382,7 @@ struct M7Display {
     } else
       VK(volkInitialize());
     app.apiVersion = VK_API_VERSION_1_3;
-    app.pApplicationName = "Tsuki";
+    app.pApplicationName = "Sooki";
     ici.pApplicationInfo = &app;
     ici.enabledExtensionCount = extensions.size();
     ici.ppEnabledExtensionNames = extensions.data();
@@ -1481,7 +1479,7 @@ struct M7Display {
                    " vk_enter=%" PRIu64 " vk_leave=%" PRIu64 " vk_result=%d lead=%" PRIu64
                    " wsi_ns=%" PRIu64 " wsi_domain=%d wsi_error_ns=%" PRIu64 " image=%u"
                    " wsi=%s wsi_before=%" PRIu64 " wsi_after=%" PRIu64 " wsi_retries=%u\n",
-                   traceId, projectedSteps ? 0 : decodeSubmit, acquireStart, acquireEnd,
+                   traceId, traceDecodeSubmit, acquireStart, acquireEnd,
                    drawSubmit, timing.enter, timing.leave, int(result), leadUs,
                    timing.requestedNs, int(timing.clock.timeDomain), timing.deviationNs, index,
                    timing.status, timing.sampleStart, timing.sampleEnd, timing.retries);
@@ -1508,7 +1506,7 @@ template <class F> static int protect(F run) {
 M7Display *m7_display_open(SDL_Window *window, int profile, int width,
                            int height, int hdr, int vsync, int smoothing,
                            uint32_t desaturate, const uint32_t *luma,
-                           int timedImages, int fps) {
+                           int timedImages) {
   M7Display *out = nullptr;
   protect([&]() {
     require(profile == 0x10000 || profile == 0x20000 || profile == 0x40000 ||
@@ -1530,12 +1528,6 @@ M7Display *m7_display_open(SDL_Window *window, int profile, int width,
       try {
         d->init(width, height, profile == 0x20000 || profile == 0x80000,
                 timedImages > 0, optIn);
-        // 4K 4:4:4 compute decode can exceed one 116 Hz frame during
-        // clock transitions. Keep the request scoped to this display.
-        const char *hold = SDL_getenv("SOOKI_DECK_GPU_HOLD");
-        if (profile == 0x80000 && width >= 3840 && height >= 2160 && fps >= 100 &&
-            (!hold || std::strcmp(hold, "0")))
-          d->performance.request(d->gpu);
         if (luma)
           for (auto &s : d->slots)
             std::copy_n(luma, lutWords, s.mapped - lutWords);
@@ -1554,6 +1546,13 @@ M7Display *m7_display_open(SDL_Window *window, int profile, int width,
     }
   });
   return out;
+}
+// During a timed present the worker owns the swapchain and graphics
+// queue. Only an independent decode on the separate compute queue can
+// overlap it. A history release would submit to graphics as well.
+int m7_display_can_overlap_decode(const M7Display *d) {
+  return d->playout && d->timedFifo && d->compute && d->compute != d->queue &&
+         !d->historyRead && !d->reading && !d->slots[d->current].decodePending;
 }
 int m7_display_decode(M7Display *d, const uint8_t *bytes, size_t length,
                       const M7PyroPacket *packets, size_t count,
@@ -1671,6 +1670,8 @@ void m7_display_end_trace(M7Display *d) {
 void m7_display_trace(M7Display *d, uint64_t (*clock)(), uint64_t serial) {
   d->timing.traceClock = clock;
   d->traceId = serial;
+  // The next compute submission may precede this image's presentation.
+  d->traceDecodeSubmit = d->projectedSteps ? 0 : d->decodeSubmit;
   auto &s = d->slots[d->current ^ 1];
   if (serial && s.recordedQueries >= 4 && s.recordedQueries <= 16)
     s.traceIds[s.recordedQueries/2-2] = serial;

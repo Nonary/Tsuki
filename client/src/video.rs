@@ -14,8 +14,6 @@ mod vulkan;
 #[cfg(linux_pyrowave)]
 mod fsr_trace;
 #[cfg(linux_pyrowave)]
-pub(crate) use fsr_trace::trace_ingress;
-#[cfg(linux_pyrowave)]
 pub(crate) use vulkan::Mastering;
 #[cfg(target_os = "linux")]
 mod smoothing;
@@ -23,14 +21,9 @@ mod smoothing;
 mod sdl_hud;
 #[cfg(target_os = "linux")]
 mod wayland_pacing;
-#[cfg(any(windows, target_os = "linux"))]
-mod pacing_plugin;
-#[cfg(any(windows, test))]
-#[cfg_attr(not(windows), allow(dead_code))]
-mod drawing;
 mod providers;
 pub(crate) use providers::Providers;
-use crate::plugins::native::{Factories, Desktop, Factory, Instance, VideoDecoder};
+use crate::plugins::native::{Desktop, Factory, Instance, VideoDecoder};
 mod timing;
 mod sweep;
 pub(crate) const GRAYSCALE_MODULE: crate::plugins::Descriptor = Grayscale::MODULE;
@@ -269,6 +262,17 @@ impl Queue {
                 unsafe { ml_frame_clock() }).as_bytes());
         }
         self.dropped += 1;
+    }
+
+    #[cfg(linux_pyrowave)]
+    pub(crate) fn take_successor(&mut self, sequence: u32, horizon: u64) -> Option<(u64, AccessUnit)> {
+        let next = self.units.front()?;
+        if self.closed || self.needs_idr || next.sequence != sequence.wrapping_add(1)
+            || next.pyro_packets.is_empty() || !next.idr
+            || next.arrived.elapsed() >= Duration::from_micros(horizon.min(25_000)) {
+            return None;
+        }
+        self.pop()
     }
 
     pub fn pop(&mut self) -> Option<(u64, AccessUnit)> {
@@ -574,7 +578,7 @@ impl Decoder {
                 let Some(meta) = pending.take() else { return Ok(DecodeOutput::Empty) };
                 frame.1 = meta;
                 frame.1.decode_submit_us = unsafe { ml_frame_clock() };
-                return display.decode(unit);
+                return display.decode(unit, &mut frame.1.decode_submit_us);
             }
             DecoderHandle::Package(d) => {
                 frame.1 = FrameMeta::default();
@@ -656,23 +660,6 @@ pub(crate) struct FrameMeta {
     lost_packets: u32,
     modeled_lead_us: u32,
     capture_host_us: u64,
-}
-impl FrameMeta {
-    /// m7_generated in frame_timing.h: made by a filter's extra or a redraw.
-    #[cfg(target_os = "linux")]
-    fn generated(&self) -> bool {
-        self.tags[..3] == [0; 3] && self.reassembled_us == 0 && self.decode_submit_us == 0
-    }
-}
-/// Pointer mapping through a lower and then an upper layer.
-fn stack(
-    below: Option<crate::desktop::provider::Viewport>,
-    above: Option<crate::desktop::provider::Viewport>,
-) -> Option<crate::desktop::provider::Viewport> {
-    match (below, above) {
-        (Some(a), Some(b)) => Some(a.then(b)),
-        (a, b) => b.or(a),
-    }
 }
 // Decode completion stays with the picture, even if another picture finishes
 // before this one is submitted. It is local state, not part of FrameMeta's ABI.
@@ -817,7 +804,7 @@ fn parses_vrr_launcher_settings() {
 
 #[cfg(windows)]
 pub(crate) fn check_pacing_provider(require_proposals: bool) -> Result<()> {
-    let pacing = pacing_plugin::select()?;
+    let pacing = dxgi::PacingPlugin::load()?;
     if require_proposals && !pacing.supports_proposals() {
         return Err("packaged FSR repair requires a pacing provider with timing proposals".into());
     }
@@ -873,8 +860,8 @@ pub fn with_output<T>(
     }
     let mut startup = DisplayStartup::watch(signal)?;
     let mut post = providers.post;
-    if !providers.filters.is_empty() {
-        post.push(Box::new(providers.filters.filter(mode, preference.profile())?));
+    if let Some(factory) = providers.filter {
+        post.push(Box::new(factory.filter(mode, preference.profile())?));
     }
     #[cfg(linux_pyrowave)]
     let direct = !fixture && preference.profile().0 >= 0x10000;
@@ -898,7 +885,6 @@ pub fn with_output<T>(
     #[cfg(target_os = "linux")]
     let pacing = wayland_pacing::Request {
         presentation, vrr, ullm: ultra_low_latency == Ullm::Scheduled, plugin: providers.pacing,
-        loaded: Default::default(),
     };
     let run = move |playback: &mut Playback<'_>| {
         // Join the watchdog before run can start the authenticated host session.
@@ -942,7 +928,7 @@ pub fn with_output<T>(
             let sdl = sdl2::init()?;
             let video = sdl.video()?;
             let presentation = presentation.unwrap_or_default();
-            let pacing = providers.pacing.as_ref().map(pacing_plugin::PacingPlugin::load).transpose().map_err(|e| {
+            let pacing = providers.pacing.map(dxgi::PacingPlugin::open).transpose().map_err(|e| {
                 crate::incident::warn("pacing.load", "Pacing plugin unavailable", e,
                     "Using standard DXGI without adaptive or fixed frame pacing")
             }).ok().flatten();
@@ -950,7 +936,7 @@ pub fn with_output<T>(
                 (pacing.is_some() && (vrr_requested || (ultra_low_latency == Ullm::Scheduled && presentation.vsync))));
             println!("[display] requested {:?}, vsync {}, pacing {}; effective window {:?}",
                 presentation.window, presentation.vsync, pacing.is_some() && presentation.vsync && presentation.pacing, window_mode);
-            let mut builder = video.window("Tsuki · DXGI", mode.width, mode.height);
+            let mut builder = video.window("Sooki · DXGI", mode.width, mode.height);
             builder.allow_highdpi();
             if config.hide_until_connected { builder.hidden(); }
             match window_mode {
@@ -960,8 +946,7 @@ pub fn with_output<T>(
             };
             let window = builder.position_centered().build()?;
             let renderer =
-                dxgi::Dxgi::open(&window, preference.profile(), pacing, vrr, mode, presentation, config.layout, ultra_low_latency, providers.repair,
-                    providers.draws, providers.sources)?;
+                dxgi::Dxgi::open(&window, preference.profile(), pacing, vrr, mode, presentation, config.layout, ultra_low_latency, providers.repair)?;
             let mut events = sdl.event_pump()?;
             let mut decoder = Decoder::selected(providers.decoder, preference, mode, policy)?;
             let mut playback = Playback::new(
@@ -1022,9 +1007,9 @@ impl Output {
             return Err("live stream requires a native desktop window".into());
         }
         let title = if fixture {
-            "Tsuki · Local fixture"
+            "Sooki · Local fixture"
         } else {
-            "Tsuki · Live video"
+            "Sooki · Live video"
         };
         let mut builder = video.window(title, mode.width, mode.height);
         builder.position_centered().resizable();
@@ -1146,7 +1131,6 @@ impl<'a> Playback<'a> {
             redraw: None,
             additional_ids: 0,
             layer_inputs: VecDeque::new(),
-            remapped: false,
             overlap_input: false,
             stats: Stats::default(),
             last_pyro_skip_warning: None,
@@ -1205,12 +1189,9 @@ pub struct Playback<'a> {
     deferred: Option<(u64, Frame)>,
     // One spare planar slot, reclaimed immediately if a real frame arrives.
     spare: Option<Spare>,
-    // Input of the first layer that can request a repaint, one per picture
-    // still waiting to be presented. Everything above it runs again.
+    // Only the last, opt-in planar layer can request a repaint.
     layer_inputs: VecDeque<(u64, Frame)>,
     redraw: Option<(Instant, u64, Frame)>,
-    // A layer has moved the picture, so pointer input needs its mapping.
-    remapped: bool,
     additional_ids: u64,
     overlap_input: bool,
     trace: Option<crate::diagnostics::Trace>,
@@ -1303,14 +1284,14 @@ impl Playback<'_> {
         &mut self,
         link: crate::desktop::Link,
         p: crate::desktop::Intent,
-        factories: Factories<Desktop>,
+        factory: Option<Factory<Desktop>>,
     ) -> Result<()> {
-        let mappers = factories.desktop()?;
+        let mapper = factory.map(Factory::desktop).transpose()?;
         self.capture = Some(crate::desktop::Capture::new(
             link,
             self.window.clone(),
             p,
-            mappers,
+            mapper,
         ));
         Ok(())
     }
@@ -1462,7 +1443,6 @@ impl Playback<'_> {
             if let Some(c) = &mut self.capture {
                 c.viewport(Default::default());
             }
-            self.remapped = false;
             self.redraw = None;
             self.layer_inputs.clear();
             self.renderer.reset_timing();
@@ -1483,7 +1463,6 @@ impl Playback<'_> {
         }
         for _ in 0..16 {
             let mut frame = self.frames.pop().unwrap_or_else(|| self.decoder.frame());
-            frame.5 = None; // recycled storage still has the last picture's mapping
             // A deferred frame can still own the D3D input planes. Never map
             // over it or bypass a CPU pixel consumer. Frame IDs are assigned
             // only on successful decode, including across decoder resets.
@@ -1545,7 +1524,15 @@ impl Playback<'_> {
                     self.created.elapsed().as_millis()
                 );
             }
-            self.filter(self.stats.decoded, &mut frame)?;
+            for layer in &mut self.post {
+                if layer.can_redraw() && !frame.0.is_empty() {
+                    // A pending handoff can still present the previous picture.
+                    // Save each unfiltered input under its own decode ID.
+                    self.layer_inputs.push_back((self.stats.decoded,
+                        Frame(frame.0.clone(), frame.1, frame.2, frame.3, 0, frame.5)));
+                }
+                layer.apply(&mut frame)?;
+            }
             if let Some(digest) = self.processed_digest.as_mut() {
                 digest.update(&frame.0);
             }
@@ -1553,20 +1540,6 @@ impl Playback<'_> {
             self.offer_decoded(self.stats.decoded, frame)?;
         }
         Err("decoder exceeded the output budget for one access unit".into())
-    }
-
-    fn filter(&mut self, id: u64, frame: &mut Frame) -> Result<()> {
-        let first = self.post.iter().position(|layer| layer.can_redraw());
-        for (i, layer) in self.post.iter_mut().enumerate() {
-            if first == Some(i) && !frame.0.is_empty() {
-                // A pending handoff can still present the previous picture.
-                // Save each repaint's input under its own decode ID.
-                self.layer_inputs.push_back((id,
-                    Frame(frame.0.clone(), frame.1, frame.2, frame.3, 0, frame.5)));
-            }
-            layer.apply(frame)?;
-        }
-        Ok(())
     }
 
     fn offer_decoded(&mut self, id: u64, frame: Frame) -> Result<()> {
@@ -1611,7 +1584,6 @@ impl Playback<'_> {
         if let Some((_, id, _)) = &mut self.redraw { *id = frame_id; }
         let viewport = frame.5;
         let (decoded, submitted) = (self.stats.decoded, self.stats.presented);
-        self.raise_panel();
         let present = |mut frame: Frame| {
             if !self.renderer.native_stats(self.show_stats) && self.show_stats {
                 hud::draw(&mut frame, decoded, submitted, self.created.elapsed());
@@ -1656,7 +1628,9 @@ impl Playback<'_> {
             if let Some(base) = layer_input {
                 self.redraw = Some((Instant::now(), frame_id, base));
             }
-            self.map_input(viewport);
+            if let (Some(c), Some(v)) = (&mut self.capture, viewport) {
+                c.viewport(v);
+            }
             if let Some(start) = accepted_at
                 && let Some(layer) = self.post.last_mut()
                 && let Some(frame) = self.frames.last()
@@ -1672,39 +1646,12 @@ impl Playback<'_> {
                     });
                 }
             }
-            // Only the renderer's plugins repaint. The finished picture is
-            // already here, so keep that instead of copying every input.
-            if self.renderer.can_redraw() && !self.post.iter().any(|layer| layer.can_redraw()) {
-                let next = if self.spare.is_none() { self.frames.pop() } else { None };
-                let old = std::mem::replace(&mut self.redraw,
-                    next.map(|frame| (Instant::now(), frame_id, frame)));
-                self.frames.extend(old.map(|(_, _, frame)| frame));
-            }
         }
         if self.recovering && outcome == Submission::Accepted {
             self.recovering = false;
             println!("[decode] software presentation resumed after fresh IDR");
         }
         Ok(())
-    }
-
-    fn raise_panel(&mut self) {
-        if let Some(panel) = self.capture.as_mut().and_then(|c| c.clicked.take()) {
-            self.renderer.raise(panel);
-        }
-    }
-
-    /// Clicks go by what is on the display now.
-    fn map_input(&mut self, filtered: Option<crate::desktop::provider::Viewport>) {
-        let viewport = stack(filtered, self.renderer.viewport());
-        // Go back to the plain mapping once nothing moves the picture.
-        if let Some(c) = &mut self.capture && (viewport.is_some() || self.remapped) {
-            c.viewport(viewport.unwrap_or_default());
-        }
-        self.remapped = viewport.is_some();
-        if let Some(c) = &mut self.capture {
-            c.panels(self.renderer.panels());
-        }
     }
 
     fn discard_deferred(&mut self) {
@@ -1716,6 +1663,14 @@ impl Playback<'_> {
             }
             self.frames.push(frame);
         }
+    }
+
+    pub fn take_predecoded(&self) -> Option<(u64, AccessUnit)> {
+        #[cfg(linux_pyrowave)]
+        if let DecoderHandle::Vulkan(display, _) = &self.decoder.handle {
+            return display.take_predecoded();
+        }
+        None
     }
 
     pub fn service_handoff(&mut self) -> Result<()> {
@@ -1776,43 +1731,23 @@ impl Playback<'_> {
                 self.discard_spare();
             }
         }
-        self.raise_panel();
         if self.deferred.is_none()
             && let Some((last, id, base)) = self.redraw.as_mut()
             && last.elapsed() >= Duration::from_millis(16)
             && self.renderer.handoff_ready()?
+            && let Some(layer) = self.post.last_mut()
         {
             *last = Instant::now();
-            // Ask every layer. Each may be running an animation of its own.
-            let now = unsafe { ml_frame_clock() };
-            let first = self.post.iter().position(|layer| layer.can_redraw());
-            let start = first.unwrap_or(self.post.len());
-            let layers = &mut self.post[start..];
-            let mut wanted = self.renderer.redraw(now)?;
-            for layer in layers.iter_mut() {
-                wanted |= layer.redraw(now)?;
-            }
-            if wanted {
+            if layer.redraw(unsafe { ml_frame_clock() })? {
+                let mut frame = Frame(base.0.clone(), base.1, base.2, base.3, 0, base.5);
+                layer.apply(&mut frame)?;
+                frame.1 = FrameMeta::default();
                 self.additional_ids += 1;
                 *id += 1;
-                let (accepted, viewport) = if first.is_some() {
-                    let mut frame = Frame(base.0.clone(), base.1, base.2, base.3, 0, base.5);
-                    for layer in layers.iter_mut() {
-                        layer.apply(&mut frame)?;
-                    }
-                    frame.1 = FrameMeta::default();
-                    let outcome = self.renderer.submit(&frame, *id, None)?;
-                    for layer in layers.iter_mut() {
-                        layer.submitted(true, outcome == Submission::Accepted);
-                    }
-                    (outcome == Submission::Accepted, frame.5)
-                } else {
-                    // Already filtered. Its own metadata no longer applies.
-                    (base.1, base.4) = Default::default();
-                    (self.renderer.submit(base, *id, None)? == Submission::Accepted, base.5)
-                };
-                if accepted {
-                    self.map_input(viewport);
+                let accepted = self.renderer.submit(&frame, *id, None)? == Submission::Accepted;
+                layer.submitted(true, accepted);
+                if accepted && let (Some(c), Some(v)) = (&mut self.capture, frame.5) {
+                    c.viewport(v);
                 }
             }
         }
@@ -2121,6 +2056,26 @@ mod tests {
 
     #[cfg(linux_pyrowave)]
     #[test]
+    fn early_decode_only_claims_fresh_independent_successors() {
+        let mut q = Queue::default();
+        let mut u = unit(100, true);
+        u.pyro_packets.push(PyroPacket::default());
+        q.push(u);
+        assert!(q.take_successor(1, 25000).is_none());
+        assert!(q.take_successor(u32::MAX, 0).is_none());
+        assert_eq!(q.take_successor(u32::MAX, 25000).unwrap().1.sequence, 0);
+        assert!(q.empty() && q.bytes == 0);
+        let mut u = unit(100, true);
+        u.sequence = 1;
+        u.arrived -= Duration::from_millis(26);
+        u.pyro_packets.push(PyroPacket::default());
+        q.push(u);
+        assert!(q.take_successor(0, 40000).is_none());
+        assert_eq!(q.units.len(), 1);
+    }
+
+    #[cfg(linux_pyrowave)]
+    #[test]
     fn large_pyrowave_pictures_keep_two_slots_without_resetting_the_chain() {
         let mut q = Queue::default();
         assert!(!q.accepts_live(MAX_UNIT_BYTES + 1, true, 0));
@@ -2149,9 +2104,6 @@ mod tests {
             prepared: Cell<Option<u64>>,
             submitted: RefCell<Vec<(u64, u64)>>,
             skipped: RefCell<Vec<(u32, u64)>>,
-            animated: Cell<bool>,
-            pixel: Cell<Option<u8>>,
-            generated: Cell<bool>,
         }
         struct RendererStub<'a>(&'a Gate);
         impl Renderer for RendererStub<'_> {
@@ -2166,12 +2118,8 @@ mod tests {
             fn submit(&mut self, frame: &Frame, id: u64, _: Option<&mut Oracle>) -> Result<Submission> {
                 assert!(!self.0.pending.replace(true), "second unconfirmed present");
                 self.0.submitted.borrow_mut().push((id, frame.4));
-                self.0.pixel.set(frame.0.first().copied());
-                self.0.generated.set(frame.1.tags == [0; 4] && frame.1.reassembled_us == 0);
                 Ok(Submission::Accepted)
             }
-            fn can_redraw(&self) -> bool { self.0.animated.get() }
-            fn redraw(&mut self, _: u64) -> Result<bool> { Ok(self.0.animated.get()) }
             fn local_skip(&mut self, frame: &Frame) -> Option<crate::diagnostics::Sample> {
                 self.0.skipped.borrow_mut().push((frame.1.tags[0], frame.4));
                 None
@@ -2259,7 +2207,7 @@ mod tests {
 
         // The provider chooses two offsets. Backpressure and a broken
         // decode chain cancel opportunities without consuming IDs.
-        let mut layer = crate::plugins::native::Plugins::<crate::plugins::native::VideoFilter>::fixture_layer(tmp.path())?;
+        let mut layer = Factory::<crate::plugins::native::VideoFilter>::fixture_layer(tmp.path())?;
         let planar = |seq| {
             let mut f = frame(seq);
             f.0 = vec![0; Profile::H264.size(mode)];
@@ -2339,67 +2287,6 @@ mod tests {
         gate.pending.set(false);
         playback.present_frame(21, planar(21))?;
         assert_eq!(gate.submitted.borrow().last().unwrap().0, 25);
-
-        // Only the middle of three filters is animated. Its repaint keeps the
-        // lower one's work and runs itself and the upper one again, in order.
-        struct Step(u8, bool);
-        impl PostProcess for Step {
-            fn apply(&mut self, f: &mut Frame) -> Result<()> {
-                f.0[0] = f.0[0] * 2 + self.0;
-                Ok(())
-            }
-            fn can_redraw(&self) -> bool { self.1 }
-            fn redraw(&mut self, _: u64) -> Result<bool> { Ok(self.1) }
-        }
-        let idle = |playback: &mut Playback| {
-            gate.pending.set(false);
-            playback.redraw.as_mut().unwrap().0 = Instant::now() - Duration::from_millis(30);
-            playback.on_idle()
-        };
-        playback.post = vec![Box::new(Step(1, false)), Box::new(Step(2, true)), Box::new(Step(3, false))];
-        let mut real = planar(30);
-        playback.filter(30, &mut real)?;
-        assert_eq!((real.0[0], playback.layer_inputs.len()), (11, 1));
-        gate.pending.set(false);
-        playback.present_frame(30, real)?;
-        for _ in 0..2 {
-            gate.pixel.take();
-            idle(&mut playback)?;
-            assert_eq!(gate.pixel.get(), Some(11));
-            assert!(gate.generated.get());
-        }
-        // A second animated filter still leaves one saved input per picture.
-        playback.post[2] = Box::new(Step(3, true));
-        let mut real = planar(31);
-        playback.filter(31, &mut real)?;
-        assert_eq!(playback.layer_inputs.len(), 1);
-        gate.pending.set(false);
-        playback.present_frame(31, real)?;
-        idle(&mut playback)?;
-        assert_eq!(gate.pixel.get(), Some(11));
-
-        // Nothing but the renderer's own plugins are animated. The filtered
-        // picture is kept as it is, without a copy or another filter pass.
-        playback.post = vec![Box::new(Step(1, false))];
-        gate.animated.set(true);
-        let mut real = planar(32);
-        playback.filter(32, &mut real)?;
-        let pixels = real.0.as_ptr();
-        assert!(playback.layer_inputs.is_empty());
-        gate.pending.set(false);
-        playback.present_frame(32, real)?;
-        assert!(!gate.generated.get());
-        for _ in 0..2 {
-            gate.pixel.take();
-            idle(&mut playback)?;
-            assert_eq!(gate.pixel.get(), Some(1));
-            assert!(gate.generated.get());
-            assert_eq!(playback.redraw.as_ref().unwrap().2.0.as_ptr(), pixels);
-        }
-        gate.animated.set(false);
-        gate.pixel.take();
-        idle(&mut playback)?;
-        assert_eq!(gate.pixel.get(), None);
         Ok(())
     }
 

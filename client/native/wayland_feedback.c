@@ -24,6 +24,7 @@ typedef uint64_t (*M7ReadHeader)(uint32_t sequence, uint32_t rtp, uint64_t deadl
 #include "fifo_trials.h"
 #include "presentation_timing.h"
 #include "stream_stats.h"
+#include "provider_settings.h"
 #include <dlfcn.h>
 
 #define MAX_PENDING 8
@@ -928,7 +929,7 @@ static void trace_config(struct tracker *t, const char *source, int fps, int hz,
 }
 
 int ml_feedback_schedule(struct tracker *t, int hz, int fps, int ullm, int pacing,
-                         const int32_t *vrr, const char *path, const M7PacingV1 *table)
+                         const int32_t *vrr, const char *path, const void *settings)
 {
     if (!t || !t->window || hz < 20 || hz > 1000) return 0;
     pump_until(t, NULL, ml_frame_clock()+100000, 1);
@@ -940,11 +941,12 @@ int ml_feedback_schedule(struct tracker *t, int hz, int fps, int ullm, int pacin
         t->flush_gpu = (void (*)(void))SDL_GL_GetProcAddress("glFlush");
     int adaptive = vrr[0] && fps < hz;
     if (path && *path == '/' && (t->module = dlopen(path, RTLD_NOW | RTLD_LOCAL))) {
-        // pacing_loader.c checked and configured it. This module only supplies
-        // the separate deadline and playout exports of the same plugin.
-        if (m7_pacing_compatible(table)) {
-            t->api = table;
-            t->policy = table->open(fps, hz, adaptive, ullm, 1,
+        M7GetPacingV1 query = (M7GetPacingV1)dlsym(t->module, "m7_get_pacing_v1");
+        M7ConfigurePacingV1 configure = (M7ConfigurePacingV1)dlsym(t->module, "m7_configure_pacing_v1");
+        const M7PacingV1 *api = query ? query() : NULL;
+        if (m7_pacing_compatible(api) && (!settings || (configure && !configure(settings)))) {
+            t->api = api;
+            t->policy = api->open(fps, hz, adaptive, ullm, 1,
                 (pacing ? M7_FIXED_PACING : 0) | (ullm ? M7_FIXED_ONE_PENDING : 0), vrr);
         }
     }
@@ -1865,8 +1867,8 @@ void *ml_feedback_open(void *window, int quiet)
     (void)window;
     return NULL;
 }
-int ml_feedback_schedule(void *t,int hz,int fps,int ullm,int pacing,const int32_t *vrr,const char *path,const void *table) {
-    (void)t; (void)hz; (void)fps; (void)ullm; (void)pacing; (void)vrr; (void)path; (void)table; return 0;
+int ml_feedback_schedule(void *t,int hz,int fps,int ullm,int pacing,const int32_t *vrr,const char *path,const void *settings) {
+    (void)t; (void)hz; (void)fps; (void)ullm; (void)pacing; (void)vrr; (void)path; (void)settings; return 0;
 }
 int ml_feedback_repair_needed(void *t) { (void)t; return 1; }
 void ml_feedback_gpu_service(void *t,uint64_t decode,uint64_t draw,uint64_t projection,uint64_t now) {

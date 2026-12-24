@@ -32,6 +32,11 @@ const START_BUDGET: Duration = Duration::from_secs(30);
 const POLL: Duration = Duration::from_millis(5);
 static INGRESS: Mutex<Option<Queue>> = Mutex::new(None);
 static VIDEO_AVAILABLE: Condvar = Condvar::new();
+
+#[cfg(linux_pyrowave)]
+pub(crate) fn take_video_successor(sequence: u32, horizon: u64) -> Option<(u64, AccessUnit)> {
+    INGRESS.try_lock().ok()?.as_mut()?.take_successor(sequence, horizon)
+}
 #[cfg(linux_pyrowave)]
 static WAKE_ON_HEADER: AtomicBool = AtomicBool::new(false);
 
@@ -169,7 +174,7 @@ pub fn stream(
     #[cfg(any(windows, target_os = "linux"))]
     use crate::plugins::native::Controllers;
     use crate::plugins::{
-        native::{Desktop, Factories, Factory},
+        native::{Desktop, Factory},
         packaged::Preferences,
     };
     let mut preferences = Preferences::default();
@@ -192,7 +197,7 @@ pub fn stream(
     providers.check_display(options.wayland_feedback, options.verify_rgb)?;
     #[cfg(any(windows, target_os = "linux"))]
     let controllers = Factory::<Controllers>::select(&mut preferences)?;
-    let desktop_mappers = Factories::<Desktop>::select(&mut preferences)?;
+    let desktop_mapper = Factory::<Desktop>::select(&mut preferences)?;
     let output = options.video_output(mode, providers);
     let mut reveal_on_connect = output.hide_until_connected;
     let result = with_output(false, signal, &options.decoder, output, |playback| {
@@ -212,7 +217,7 @@ pub fn stream(
                 );
         }
         let desktop = session.desktop();
-        playback.capture(desktop.clone(), options.desktop, desktop_mappers)?;
+        playback.capture(desktop.clone(), options.desktop, desktop_mapper)?;
         playback.show_stats = options.stats;
         if options.overlay {
             playback.start_overlay();
@@ -444,20 +449,21 @@ pub fn stream(
                     playback.idle_timeout(POLL)
                 };
                 // Keep plugin calls outside the ingress lock.
+                let early = playback.take_predecoded();
                 let horizon_us = playback.queue_horizon_us();
                 let (mut guard, _) = VIDEO_AVAILABLE
                     .wait_timeout_while(INGRESS.lock().expect("queue lock"), timeout, |q| {
-                        q.as_ref().is_some_and(Queue::empty)
+                        early.is_none() && q.as_ref().is_some_and(Queue::empty)
                             && (header.is_none() || header == playback.packet_header())
                     })
                     .expect("queue wait");
-                let unit = guard.as_mut().and_then(|q| {
+                let unit = early.or_else(|| guard.as_mut().and_then(|q| {
                     q.pop_for_playback(
                         cfg!(target_os = "linux") && playback.composition_active(),
                         mode.fps,
                         horizon_us,
                     )
-                });
+                }));
                 if let Some(q) = guard.as_ref() {
                     q.observe();
                 }

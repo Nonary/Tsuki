@@ -60,8 +60,8 @@ unsafe extern "C" {
         desaturate: u32,
         luma: *const u32,
         timed_images: i32,
-        fps: i32,
     ) -> *mut c_void;
+    fn m7_display_can_overlap_decode(display: *const c_void) -> i32;
     fn m7_display_decode(
         display: *mut c_void,
         bytes: *const u8,
@@ -146,6 +146,8 @@ pub(super) struct Filters {
 
 pub(super) struct Display {
     ptr: NonNull<c_void>,
+    early: std::cell::RefCell<Option<(u64, AccessUnit)>>,
+    decoded: std::cell::Cell<Option<(u32, u64, DecodeOutput)>>,
     window: Window,
     sdl: sdl2::Sdl,
 }
@@ -185,7 +187,7 @@ impl Display {
         if !matches!(video.current_video_driver(), "wayland" | "x11") {
             return Err("Vulkan playback requires a native desktop window".into());
         }
-        let mut builder = video.window("Tsuki · PyroWave", mode.width, mode.height);
+        let mut builder = video.window("Sooki · PyroWave", mode.width, mode.height);
         builder
             .vulkan()
             .allow_highdpi()
@@ -210,11 +212,10 @@ impl Display {
                     .as_ref()
                     .map_or(std::ptr::null(), |t| t.as_ptr()),
                 timed_images,
-                mode.fps,
             )
         })
         .ok_or_else(|| format!("PyroWave Vulkan presentation failed: {}", sdl2::get_error()))?;
-        Ok(Rc::new(Self { ptr, window, sdl }))
+        Ok(Rc::new(Self { ptr, window, sdl, early: Default::default(), decoded: Default::default() }))
     }
 
     pub fn playback<T>(
@@ -304,7 +305,20 @@ impl Display {
         ))
     }
 
-    pub fn decode(&self, unit: &AccessUnit) -> Result<DecodeOutput> {
+    pub(super) fn take_predecoded(&self) -> Option<(u64, AccessUnit)> {
+        self.early.take()
+    }
+
+    pub(super) fn decode(&self, unit: &AccessUnit, start: &mut u64) -> Result<DecodeOutput> {
+        if let Some((seq, time, result)) = self.decoded.take() {
+            if seq != unit.sequence { return Err("unexpected predecoded picture".into()); }
+            *start = time;
+            return Ok(result);
+        }
+        self.decode_now(unit)
+    }
+
+    fn decode_now(&self, unit: &AccessUnit) -> Result<DecodeOutput> {
         // All packet bytes are consumed during this call, without AVPacket staging.
         let status = unsafe {
             m7_display_decode(
@@ -567,10 +581,24 @@ impl Presenter {
         // The HUD handle, tracker and display live until drain(). Polling,
         // resets and subsequent queue operations cannot race this borrow.
         unsafe { ml_feedback_arm(ptr, self.hud.timing_ptr(), id, plan, minimum, pair.advance_ticks, playout_header) };
+        // Sample the policy before transferring it to the worker. Only
+        // borrow an already-buffered successor, never wait for packets.
+        let horizon = if self.playout && self.swap.is_none() && self.repair.is_none()
+            && unsafe { m7_display_can_overlap_decode(self.display.ptr.as_ptr()) } != 0 {
+            unsafe { ml_feedback_queue_horizon(ptr) }
+        } else { 0 };
         if unsafe { m7_display_enqueue(self.display.ptr.as_ptr(), 0, Some(ml_feedback_worker_gate), ptr) } != 0 {
             return Err(sdl2::get_error().into());
         }
         self.flight = Some(Flight { pair, minimum, target: 0, finished: None });
+        if horizon > 0 && let Some((epoch, unit)) = crate::session::take_video_successor(frame.1.tags[0], horizon) {
+            // No tracker or graphics work until drain(). The compute slot's
+            // fence protects reuse and the usual draw consumes its semaphore.
+            let time = unsafe { ml_frame_clock() };
+            let result = self.display.decode_now(&unit)?;
+            self.display.decoded.set(Some((unit.sequence, time, result)));
+            self.display.early.replace(Some((epoch, unit)));
+        }
         Ok(())
     }
 
@@ -1381,7 +1409,7 @@ mod tests {
         );
         if let Some(root) = &repair {
             config.providers.pacing =
-                Some(crate::plugins::packaged::Slot::Pacing.arranged(std::path::Path::new(root), &[])?);
+                Some(crate::plugins::packaged::Slot::Pacing.fixture(std::path::Path::new(root))?);
             if std::env::var_os("SOOKI_TEST_DISABLE_REPAIR").is_none() {
                 config.providers.repair =
                     Some(Factory::<crate::plugins::native::VideoRepair>::fixture(
