@@ -16,7 +16,7 @@ For example, a virtual display toggle needs **no SDK change**. The [example pack
 | **Extend** | The client owned the operation or resource. A provider needed a fact, callback or permitted result. See the [new contracts](sdk-extensions.md). |
 | **Engine** | A hook alone cannot deliver this. A session, transport, platform or device implementation is needed first. The row identifies its owner. |
 
-Replacing a decoder and keeping the installed decoder are different requirements. The [package slots](core-plugins.md) are selected by the distributor. A [signed repository](plugins.md) can supply only a luma table or Windows face permutation today. Internal Rust traits and linked device callbacks do not by themselves give an external package that capability.
+Replacing a decoder and keeping the installed decoder are different requirements. The [package slots](core-plugins.md) are selected by the distributor. A [signed repository](plugins.md) can supply a luma table or a face-button permutation on Linux and Windows. Internal Rust traits and linked device callbacks do not by themselves give an external package that capability.
 
 <a name="six-generic-hooks"></a>
 
@@ -70,7 +70,7 @@ The counts overlap. **Request, Input and Observe together cover 24 of 38 cases**
 
 Count the minimum for the path in each row. Inputs used only during a decision, such as the qualified refresh rate at launch, travel with that call. Its result goes back to the caller without a separate observation grant. **Message** checks a peer offer itself. Add **Bind** only if the provider must also contribute to the negotiation. For in-stream recording controls use **Message** in place of **Request** when the peer requires it.
 
-Reuse existing access. Pacing feedback and audio samples remain available to their current providers. The [pinned transport](../client/build.rs) already supports [Steam Controller feedback][steam-feedback] and [attribute reports][steam-attributes], so the missing work there is routing them to the device provider.
+Reuse existing access. Pacing feedback and audio samples remain available to their current providers. The [pinned transport](../sdk/runtime/build.rs) already supports [Steam Controller feedback][steam-feedback] and [attribute reports][steam-attributes], so the missing work there is routing them to the device provider.
 
 ### Shared rules
 
@@ -238,6 +238,7 @@ Run from the repository root on a configured Linux development machine. The pair
 ```sh
 cargo build --workspace --locked --offline
 cargo test --workspace --locked --offline
+cargo test --manifest-path sdk/runtime/Cargo.toml --workspace --locked --offline
 python3 scripts/test-client-protocol.py --backend target/debug/moonlight-7
 python3 scripts/test-media-providers.py target/debug/moonlight-7
 QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -import sdk/client/qml -input ui/windows/tests/tst_launcher_pages.qml
