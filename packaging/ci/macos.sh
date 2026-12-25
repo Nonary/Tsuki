@@ -14,6 +14,11 @@ prefix=$PWD/deps/mac
 export OPENSSL_DIR="$prefix" OPENSSL_ROOT_DIR="$prefix" MACOSX_DEPLOYMENT_TARGET=13.0
 export PKG_CONFIG_PATH="$prefix/lib/pkgconfig"
 export RUSTFLAGS="-C link-arg=-Wl,-rpath,@executable_path/../Frameworks"
+# nanors selects SIMD implementations at runtime. Let Apple's Clang link
+# the compiler-rt CPU detection helpers referenced by its x86_64 object.
+if [[ $arch == x64 ]]; then
+    RUSTFLAGS+=" -C default-linker-libraries=yes"
+fi
 mkdir -p "$PKG_CONFIG_PATH"
 for lib in avcodec.62 avutil.60 swscale.9 ssl.3 crypto.3 opus.0; do
     ln -s "lib$lib.dylib" "$prefix/lib/lib${lib%.*}.dylib"
