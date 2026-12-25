@@ -45,8 +45,14 @@ gh() {
                 printf '%s\tsha256:%s\n' "$file" "$(sha256sum "$file" | cut -d' ' -f1)" >> ../assets
             done ;;
         'release edit') [[ $(wc -l < ../assets) == 7 ]] ;;
-        'api --paginate') cat ../assets ;;
-        "api repos/example/test/releases/12") echo "v$VERSION" ;;
+        'api --paginate')
+            case "$3" in
+                */releases) echo "${DRAFT_ID:-}" ;;
+                */assets) cat ../assets ;;
+                *) return 1 ;;
+            esac ;;
+        "api repos/example/test/releases/12")
+            if [[ "$4" == .tag_name ]]; then echo "v$VERSION"; else echo "${DRAFT_SHA:-example}"; fi ;;
         "api repos/example/test/commits/v$VERSION") echo "${TAG_SHA:-example}" ;;
         *) echo "Unexpected request $*" >&2; return 1 ;;
     esac
@@ -54,6 +60,11 @@ gh() {
 export -f git gh
 touch assets
 bash "$ci/publish.sh"
+grep -q '^release edit ' commands
+: > commands
+DRAFT_ID=12 DRAFT_SHA=other expect_failure bash "$ci/publish.sh"
+DRAFT_ID=12 bash "$ci/publish.sh"
+if grep -Eq '^release (create|upload) ' commands; then exit 1; fi
 grep -q '^release edit ' commands
 export GITHUB_EVENT_NAME=release RELEASE_TAG=v$VERSION RELEASE_ID=12
 : > commands

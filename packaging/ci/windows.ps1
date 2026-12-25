@@ -50,7 +50,12 @@ foreach ($name in 'wixtoolset.sdk','wixtoolset.firewall.wixext') {
 }
 # build.ps1 checks both NuGet SHA-256 values before extraction.
 $compiler = "$env:VSINSTALLDIR\MSBuild\Current\Bin\Roslyn\csc.exe"
-$crt = "$env:VCToolsRedistDir\x64\Microsoft.VC143.CRT"
+# Use the app-local runtime for the active MSVC toolset (VC143 or newer).
+$crtDirs = @(Get-ChildItem -LiteralPath "$env:VCToolsRedistDir\x64" -Directory |
+    Where-Object { $_.Name -match '^Microsoft\.VC[0-9]+\.CRT$' })
+if ($crtDirs.Count -ne 1) { throw "Expected one x64 CRT in $env:VCToolsRedistDir" }
+$crt = $crtDirs[0].FullName
+Write-Host "Bundling $crt"
 $out = "$root\build\setup"
 $setup = "$root\packaging\windows\setup"
 & "$setup\build.ps1" -Stage TsukiStage -Output $out -Compiler $compiler -Tools $tools.FullName -Crt $crt

@@ -27,6 +27,6 @@ The Windows ZIP and Setup use the same checked payload with the app-local Visual
 
 Download all six files and the checksum list into one directory and run `sha256sum -c SHA256SUMS`. For one file, compare its hash with its entry in the list. Build-only runs expose the files as Actions artifacts.
 
-Inspect the failing step in Actions before retrying. No assets are uploaded until the package names and checksums pass verification. The publisher skips identical uploads and refuses to replace conflicting files. Re-run failed jobs to reuse successful builds. If a manual release stops after creating a draft, check the draft, tag and assets before retrying. The workflow never moves an existing tag.
+Inspect the failing step in Actions before retrying. No assets are uploaded until the package names and checksums pass verification. The publisher skips identical uploads and refuses to replace conflicting files. Re-run failed jobs to reuse successful builds. A retry can resume the GitHub Actions draft for the same commit and version. It refuses to publish drafts created by other accounts. The workflow never moves an existing tag.
 
 Automated checks cover the backend fixture, provider loading, offscreen UI and package integrity. Qualify live playback and Windows install, upgrade and uninstall on representative machines separately.

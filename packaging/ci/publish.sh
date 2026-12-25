@@ -8,8 +8,16 @@ if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then
     # Always build a new version in a draft. Never retarget a pre-existing tag.
     refs=$(git ls-remote --tags origin "refs/tags/$tag")
     [[ -z $refs ]] || { echo "Tag $tag already exists"; exit 1; }
-    gh release create "$tag" --target "$GITHUB_SHA" --title "Tsuki $VERSION" --draft --generate-notes
-    RELEASE_ID=$(gh release view "$tag" --json databaseId --jq .databaseId)
+    # Re-running the failed publisher should complete its draft without
+    # touching a maintainer's draft or uploading to a different commit.
+    RELEASE_ID=$(gh api --paginate "$repo/releases" --jq ".[] | select(.tag_name == \"$tag\") | .id")
+    if [[ -z $RELEASE_ID ]]; then
+        gh release create "$tag" --target "$GITHUB_SHA" --title "Tsuki $VERSION" --draft --generate-notes
+        RELEASE_ID=$(gh release view "$tag" --json databaseId --jq .databaseId)
+    fi
+    [[ $RELEASE_ID =~ ^[0-9]+$ ]]
+    draft=$(gh api "$repo/releases/$RELEASE_ID" --jq 'select(.draft and .author.login == "github-actions[bot]") | .target_commitish')
+    [[ $draft == "$GITHUB_SHA" ]] || { echo "Conflicting draft for $tag" >&2; exit 1; }
 else
     # A release tag might have been moved or re-created while the runners built.
     [[ $(gh api "$repo/commits/$tag" --jq .sha) == "$GITHUB_SHA" ]]

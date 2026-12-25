@@ -40,17 +40,32 @@ mkdir -p build/dmg dist
 app="$PWD/build/dmg/Tsuki.app"
 mv build/ui/Moonlight7.app "$app"
 bin="$app/Contents/MacOS"
+# Non-code resources belong in Resources for codesign. Both entry points
+# resolve the launcher binding alongside their executables.
+mv "$bin/core-plugins" "$app/Contents/Resources/"
+ln -s ../Resources/core-plugins "$bin/core-plugins"
 plist="$app/Contents/Info.plist"
 plutil -replace CFBundleIdentifier -string io.github.Nonary.Tsuki "$plist"
 plutil -replace CFBundleDisplayName -string Tsuki "$plist"
 plutil -replace NSLocalNetworkUsageDescription -string 'Discover and connect to your streaming PC.' "$plist"
 plutil -replace NSBonjourServices -json '["_nvstream._tcp"]' "$plist"
-macdeployqt "$app" -qmldir="$PWD/ui/windows" -executable="$bin/moonlight-7"
+# Qt Quick pulls in QtSql. Keep SQLite, but omit optional database drivers
+# that link to PostgreSQL, Mimer and ODBC installations on Qt's build host.
+(
+    drivers="$(qmake -query QT_INSTALL_PLUGINS)/sqldrivers"
+    mkdir -p build/unused-drivers
+    trap 'for f in build/unused-drivers/*.dylib; do mv "$f" "$drivers/"; done' EXIT
+    shopt -s nullglob
+    for driver in "$drivers"/*.dylib; do
+        [[ "$driver" == */libqsqlite.dylib ]] || mv "$driver" build/unused-drivers/
+    done
+    macdeployqt "$app" -qmldir="$PWD/ui/windows" -executable="$bin/moonlight-7"
+)
 # Fail if either entry point or a shipped library still resolves to the build host.
 find "$app" -type f \( -name '*.dylib' -o -name '*.so' -o -perm -111 \) -print0 |
 while IFS= read -r -d '' item; do
     if file -b "$item" | grep -q 'Mach-O'; then
-        if otool -L "$item" | grep -E '^[[:space:]]+/(opt/|usr/local/|Users/|private/)'; then
+        if otool -L "$item" | grep -E '^[[:space:]]+/(opt/|usr/local/|Users/|private/|Applications/)'; then
             echo "Unbundled dependency in $item" >&2
             exit 1
         fi
