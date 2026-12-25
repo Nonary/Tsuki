@@ -1,25 +1,6 @@
 #!/usr/bin/env bash
-# Exercise common-c callback routing on SDL's virtual controller (no hardware).
 set -euo pipefail
-cd "$(dirname "$0")/.."
-common=sdk/runtime/vendor/common
-out=$(mktemp -d)
-trap 'rm -rf "$out"' EXIT
-if [[ -n ${MOONLIGHT_COMMON_CHECKOUT:-} ]]; then
-    git -C "$MOONLIGHT_COMMON_CHECKOUT" archive 94c65fd364d17b223f00a8763c9a5d94a66cb8dd src | tar -x -C "$out"
-    common=$out
+if [[ -n ${MOONLIGHT_COMMON_CHECKOUT:-} && $MOONLIGHT_COMMON_CHECKOUT != /* ]]; then
+    export MOONLIGHT_COMMON_CHECKOUT="$(cd "$(dirname "$0")/.." && pwd)/$MOONLIGHT_COMMON_CHECKOUT"
 fi
-ds=sdk/runtime/native/dualsense
-qt=$ds/qt/app/streaming/input
-audio=(sdl2 opus)
-flags=()
-if [[ $(uname -s) == Linux ]] && pkg-config --exists alsa; then
-    audio+=(alsa)
-    flags+=(-DHAVE_DUALSENSE_ALSA)
-fi
-${CXX:-c++} "${flags[@]}" -std=c++17 -pthread -I"$common/src" -Isdk/runtime/streaming/include -Isdk/runtime/native -I"$ds" \
-    $(pkg-config --cflags "${audio[@]}") \
-    sdk/runtime/native/tests/dualsense_feedback.cpp "$ds/feedback.cpp" \
-    "$qt/dualsensehid.cpp" "$qt/dualsensehaptics.cpp" \
-    $(pkg-config --libs "${audio[@]}") -o "$out/feedback"
-"$out/feedback"
+exec bash "$(dirname "$0")/../sdk/scripts/test-dualsense-feedback.sh" "$@"
