@@ -2,7 +2,7 @@
 
 Tsuki is a game streaming client for desktops and handhelds. Its minimal Qt Quick launcher connects to a Rust backend for pairing, playback, and input.
 
-[Launcher guide](ui/windows/README.md) · [Screenshots](docs/ui-captures/README.md) · [Linux build guide](docs/linux-runbook.md) · [Windows dependencies](docs/windows-media.md)
+[Downloads](https://github.com/Nonary/Tsuki/releases) · [Release guide](docs/releases.md) · [Launcher guide](ui/windows/README.md) · [Screenshots](docs/ui-captures/README.md) · [Linux build guide](docs/linux-runbook.md) · [Windows dependencies](docs/windows-media.md)
 
 ![Tsuki game library](docs/ui-captures/tsuki/library.png)
 

@@ -8,6 +8,7 @@ out.mkdir(parents=True, exist_ok=True)
 for component, source in {
     'Inter': 'ui/windows/assets/Inter-OFL.txt',
     'Material': 'ui/windows/assets/material/LICENSE',
+    'SDK-UI': 'sdk/client/qml/LICENSE',
     'qmdnsengine': 'deps/mdns/LICENSE.txt',
     'moonlight-common-c': 'deps/common/LICENSE.txt',
     'enet': 'deps/common/enet/LICENSE',

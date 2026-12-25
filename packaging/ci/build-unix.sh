@@ -13,7 +13,15 @@ cmake --build build/mdns -j "$jobs"
 cmake --install build/mdns
 (
     cd build/ui
-    "$qmake" ../../ui/windows/ui.pro MDNS_PREFIX="$root/build/prefix" VERSION="$VERSION"
+    set -- MDNS_PREFIX="$root/build/prefix" VERSION="$VERSION"
+    if [[ $(uname) == Darwin ]]; then
+        set -- "$@" "QMAKE_APPLE_DEVICE_ARCHS=$(uname -m)"
+        # Xcode's Clang requires the ARM intrinsic declaration before Qt's qyieldcpu.h.
+        if [[ $(uname -m) == arm64 ]]; then
+            set -- "$@" "QMAKE_CXXFLAGS+=-include arm_acle.h"
+        fi
+    fi
+    "$qmake" ../../ui/windows/ui.pro "$@"
     make -s -j "$jobs"
 )
 if [[ $(uname) == Darwin ]]; then
