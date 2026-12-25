@@ -23,7 +23,7 @@ and restart Tsuki.
 
 ## Local build and offline checks
 
-Build with Cargo and rustc 1.100.1, Git, tar, patch, CMake, a C compiler, pkg-config and development files for OpenSSL, FFmpeg (libavcodec and libavutil), SDL2, FreeType 2 and libopus. The build reads three local Git objects recorded in [Decision 0002](decisions/0002-linux-video-slice.md). By default it reads them from the adjacent `moonlight-qt/moonlight-common-c/moonlight-common-c` checkout and its `enet` and `nanors` directories. Set `MOONLIGHT_COMMON_CHECKOUT` to the absolute path of an equivalent local checkout if needed. The script exports objects into Cargo's build directory and leaves reference checkouts untouched. Cargo.lock pins the Rust dependencies. Offline build requires those versions already cached.
+Install the [SDK runtime prerequisites](../sdk/runtime/README.md#run-without-an-application-checkout). The SDK includes pinned transport and Linux PyroWave sources. Set `M7_PYRO_LIB_DIR=''` to build only standard codecs. Offline Cargo builds require cached dependencies.
 
 ```sh
 cd Tsuki

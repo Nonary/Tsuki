@@ -11,13 +11,13 @@ Each **slot** is a versioned operation. A distributor selects its implementation
 | [`session-provider/1`](stream-providers.md) | `session-provider.json` | `core.session-provider` | Linked GameStream negotiation and transport |
 | [`client-protocol/1`](client-protocol.md) | `client-protocol.json` | `core.client-protocol` | Standard paired requests, library rows and stream negotiation |
 | [`session-hooks/1`](sdk-extensions.md#stream-callbacks) | `session-hooks.json` | `core.session-hooks` | No extension worker or extra observations |
-| `video-pacing/1` | `video-pacing.json` | `core.vrr` | Standard Windows DXGI without policy pacing |
+| `video-pacing/1` | `video-pacing.json` | `core.vrr` | Standard presentation without policy pacing |
 | `video-decode/1` | `video-decode.json` | `core.video-decode` | Linked decoder selected by codec and policy |
-| `video-render/1` | `video-render.json` | `core.video-render` | DXGI on Windows, SDL elsewhere |
+| `video-render/1` | `video-render.json` | `core.video-render` | DXGI on Windows, SDL or PyroWave Vulkan on Linux |
 | `video-filter/1` | `video-filter.json` | `core.video-filter` | No extra filter following the selected post-process operation |
 | `video-repair/1` | `video-repair.json` | `core.video-repair` | No reconstruction. Requires a built-in renderer when enabled (DXGI on Windows, Vulkan for Linux PyroWave, SDL OpenGL for other Linux codecs). |
 | [`video-source/1`](draw-plugins.md#add-a-second-picture) | `video-source.json` | `core.video-source` | No extra images for draw plugins |
-| [`video-draw/1`](draw-plugins.md) | `video-draw.json` | `core.video-draw` | Nothing drawn between the picture and the HUD. Requires the linked DXGI renderer. |
+| [`video-draw/1`](draw-plugins.md) | `video-draw.json` | `core.video-draw` | Nothing drawn between the picture and the HUD. Requires built-in DXGI, SDL OpenGL or PyroWave Vulkan. |
 | `controller-source/1` | `controller-source.json` | `core.controller-source` | Mapped SDL gamepads on Linux and Windows, with Windows XInput fallback |
 | `desktop-input/1` | `desktop-input.json` | `core.desktop-input` | Linked keyboard, mouse and touch mapping |
 | `audio-output/1` | `audio-output.json` | `core.audio-output` | Existing audio worker output |
@@ -132,7 +132,7 @@ invalidates open edit snapshots for that provider.
 | Client protocol | Declare settings in the [binding](../examples/providers/client-protocol.json). | Reference the keys in the [data file](../examples/providers/core.client-protocol.example.json). The backend validates fields, grants and operation scope. |
 | Native package module | `settings` array in its binding, as in [Luma levels](https://github.com/Nonary/Streaming-SDK/blob/main/client/examples/video-filter.json) | Read `info->settings` in `open`. Use [`m7_setting`](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/provider_settings.h) with a declared key. |
 | Qt scene | Same array in [`launcher-ui.json`](../examples/providers/launcher/launcher-ui.json) | Read the matching page in `backend.plugins.settingsPages` after a successful state read. Observe the next reply to apply changes immediately. |
-| Linked Rust provider | Pass a field builder to `builtin!` alongside the provider, as in [Grayscale](../client/src/video/layers.rs) | Use `Preferences::linked(Self::MODULE)` when creating the instance. |
+| Linked Rust provider | Pass a field builder to `builtin!` alongside the provider, as in [Grayscale](../sdk/runtime/src/video/layers.rs) | Use `Preferences::linked(Self::MODULE)` when creating the instance. |
 | Managed repository operation | The signed manifest declares fields supported by its [operation contract](plugins.md). | The backend verifies the artifact and applies the settings when binding the operation. A new operation needs an implementation in the host. |
 
 The launcher never needs a plugin-specific editor. A scene can delegate to
@@ -144,8 +144,8 @@ scene removed. An independent frontend can use the
 Before adding a role, check whether a plugin could do the job with the existing ones. Name a new call after the resource the host owns, such as an image, a target or a device, not after the feature that needs it.
 
 To add a new media role, define its input, result, lifetime and failure behavior
-in the C header. Register the package slot in [`packaged.rs`](../client/src/plugins/packaged.rs)
-and the required callbacks and typed factory in [`native.rs`](../client/src/plugins/native.rs).
+in the C header. Register the package slot in [`packaged.rs`](../sdk/runtime/src/plugins/packaged.rs)
+and the required callbacks and typed factory in [`native.rs`](../sdk/runtime/src/plugins/native.rs).
 Keep the operation at its point of use, open the selected implementation on
 the owner thread and retain the linked path for packages without a binding.
 Decide in `Slot::sharing` how several providers of the role live together, and in `Slot::can_support` whether one can run behind another.
@@ -185,8 +185,7 @@ A broken explicit media binding is an error for that operation. It cannot silent
   still owns the window, swapchain, V-Sync, output eligibility, timed waits and
   feedback matching; the plugin plans deadlines and consumes actual feedback.
   The same provider supports fixed-refresh frame pacing without enabling VRR.
-  Missing or incompatible provider: play using standard DXGI without policy
-  pacing or its graph data, and log a warning. `plugins check-pacing` checks
+  If the provider is missing or incompatible, the built-in presenter logs a warning and runs without policy pacing or its graph data. `plugins check-pacing` checks
   loading and ABI without opening a window; it does not test monitor support.
   A binding with settings also requires `m7_configure_pacing_v1` from
   [provider_settings.h](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/provider_settings.h). The host calls it
@@ -237,7 +236,7 @@ Without a valid flag, the presenter calls `plan` normally. If the optional
 callback is absent, the presenter keeps the legacy behavior of passing
 reconstructed RTP with capture fields cleared when pixels were replaced,
 then applying a valid schedule after planning. Only one plan controls each real submission.
-The [C fixture](../client/native/tests/repair_planning.c) exercises both paths.
+The [C fixture](../sdk/runtime/native/tests/repair_planning.c) exercises both paths.
 
 Core VRR 1.6.4 adds an optional `repaint_stats` callback to `M7PacingV1`.
 Check `m7_pacing_has_repaint_stats` before calling it. The presenter supplies

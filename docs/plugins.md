@@ -48,7 +48,7 @@ SDL_VIDEODRIVER=dummy target/debug/moonlight-7 video-fixture "$work/clip" \
 Run the fixture again without flags: canonical decoded SHA-256 should be the
 same, renderer-input SHA-256 different. Use the same flags with `stream`.
 `--grayscale` remains an alias for `--post-process=core.grayscale`, with no key.
-Windows `stream` also accepts `--pad-map=DIR`; it can be combined with a video
+On Linux and Windows, `stream` accepts `--pad-map=DIR` alongside a video
 filter using one trusted publisher key. It cannot be combined with the built-in
 face swap. These explicit developer flags are separate from the managed library. Pass `--managed-plugins` to test the launcher’s persisted selection instead.
 
@@ -78,7 +78,9 @@ The remaining bytes are the entire operation, with no trailing newline:
 | Contract | Payload and execution |
 | --- | --- |
 | `post-process/luma-lut/1` | 256 byte outputs for 8-bit samples, then 1024 little-endian u16 outputs (0–1023) for 10-bit samples. Each index is the input sample. Maps only the decoded Y plane, before overlay/presentation; chroma and metadata stay unchanged. |
-| `controller/face-map/1` | Four bytes, a permutation of `0,1,2,3` (A,B,X,Y). Byte *i* is the destination for physical face button *i*. For example `01 00 03 02` in hex swaps A/B and X/Y. Applied to Windows viewer gamepad reports after the local disconnect check and before mouse-mode translation. It cannot generate Start, reroute input, suppress disconnect, or retain a controller after the session ends. |
+| `controller/face-map/1` | Four bytes, a permutation of `0,1,2,3` (A,B,X,Y). Byte *i* is the destination for physical face button *i*. For example `01 00 03 02` in hex swaps A/B and X/Y. Applied to primary gamepad reports on Linux and Windows after the local disconnect check and before mouse-mode translation. It cannot generate Start, reroute input, suppress disconnect, or retain a controller after the session ends. |
+
+The bundled Southpaw 1.0.0 catalog entry lists only Windows. Linux users can install a controller map whose signed manifest includes Linux or use the explicit directory flag.
 
 To make the unsigned face swap example in a Bash shell, then sign as above:
 

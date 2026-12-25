@@ -6,7 +6,7 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-native=$root/client/native
+native=$root/sdk/runtime/native
 draw=$root/sdk/client/examples/draw
 flags="-O1 -Wall -Wextra -Werror -I$root/sdk/client/include -I$native -I$draw"
 if [ "${OS:-}" = Windows_NT ]; then

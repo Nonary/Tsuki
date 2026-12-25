@@ -48,7 +48,7 @@ For a peer that requires a conditional quit, a package can add the following dec
 
 This makes the guard mandatory for **every** quit with this package. The normal host and app checks and any native paired-session guard still apply. The peer must compare the ID when executing the request. An ID cannot distinguish two successive runs of the same app.
 
-The [validator](../client/src/plugins/client_protocol.rs) reserves core request keys and transport attributes. A package can declare relative operations on the selected paired PC. The caller must name a declared operation. A declaration alone initiates no request. Pairing material, destinations, raw SDP and transport keys remain private. The [extended RTSP provider](../client/src/session/extended/rtsp.rs) writes these attributes for compatible sessions. The stock transport uses the unmodified common-c API.
+The [validator](../sdk/runtime/src/plugins/client_protocol.rs) reserves core request keys and transport attributes. A package can declare relative operations on the selected paired PC. The caller must name a declared operation. A declaration alone initiates no request. Pairing material, destinations, raw SDP and transport keys remain private. The [extended RTSP provider](../sdk/runtime/src/session/extended/rtsp.rs) writes these attributes for compatible sessions. The stock transport uses the unmodified common-c API.
 
 ## Fork checks
 

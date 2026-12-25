@@ -22,7 +22,7 @@ cp sdk/client/examples/video-filter.json "$pkg/core-plugins/"
 python3 examples/providers/settings.py "$pkg/moonlight-7"
 python3 examples/providers/settings.py "$pkg/moonlight-7" core.video-filter.levels \
     --set direction=Darker --set strength=9
-SDL_VIDEODRIVER=dummy "$pkg/moonlight-7" video-fixture client/assets/sweep-720p.h264au
+SDL_VIDEODRIVER=dummy "$pkg/moonlight-7" video-fixture sdk/runtime/assets/sweep-720p.h264au
 ```
 
 Set `--set enabled=false` and run the fixture again. The canonical decoder hash stays the same. The renderer input should now match that hash. Use `--reset` to remove this provider's overrides. Each change takes effect on the next open.
@@ -31,7 +31,19 @@ The [binding](https://github.com/Nonary/Streaming-SDK/blob/main/client/examples/
 
 ## Draw on the picture
 
-The [draw examples](https://github.com/Nonary/Streaming-SDK/tree/main/client/examples/draw/) add zoom, split screen, a menu, a local pointer, two effects and a test image on Windows. All of them can run at once. Build them and check their pixels with `scripts/test-draw-plugins.sh`. The [guide](../../docs/draw-plugins.md) explains the contract.
+The [draw examples](https://github.com/Nonary/Streaming-SDK/tree/main/client/examples/draw/) add zoom, split screen, a menu, a local pointer, two effects and a test image. Check their pixels with `sh sdk/modules/client/tests/draw-gl.sh` for Linux OpenGL or `scripts/test-draw-plugins.sh` for Windows D3D11.
+
+On Linux, add the portable zoom provider to the same private package. Use a display with OpenGL 3.3 or newer.
+
+```sh
+cc -std=c11 -shared -fPIC -O2 -Isdk/client/include sdk/client/examples/draw/zoom.c \
+    -o "$pkg/core-plugins/core.video-draw.zoom.so"
+cp sdk/client/examples/draw/video-draw.zoom.json "$pkg/core-plugins/"
+"$pkg/moonlight-7" plugins check-media
+"$pkg/moonlight-7" video-fixture sdk/runtime/assets/sweep-720p.h264au
+```
+
+The [guide](../../docs/draw-plugins.md) explains the contract.
 
 ## Work with another plugin
 
@@ -88,7 +100,7 @@ On Windows, run from the release workspace with MSYS2 UCRT64 GCC and Python 3 on
 python3 scripts\test-media-providers.py backend-target\release\moonlight-7.exe --runtime "%USERPROFILE%\Network Share\Moonlight7"
 ```
 
-The Windows test uses a dummy SDL window with a package renderer to avoid opening a real DXGI display. Both platforms exercise the multichannel worker. Linux also exercises the Unix stereo worker. The desktop mapping fixture runs under `cargo test` on Linux and Windows GNU.
+The Windows test uses a dummy SDL window with a package renderer to avoid opening a real DXGI display. Both platforms exercise the multichannel worker. Linux also exercises the Unix stereo worker. The desktop mapping fixture runs under `cargo test --manifest-path sdk/runtime/Cargo.toml --locked --offline` on Linux and Windows GNU.
 
 For the host editor alone, use a separate Qt build directory.
 

@@ -1,6 +1,10 @@
 # Presentation timing for developers
 
-The Windows `stream` and `demo-video` commands support two independent, opt-in contracts. Use either without the other. Neither changes ownership of the frame, the GPU context, the network connection, or the scheduling decision.
+On Linux and Windows the built-in presenters support two independent, opt-in contracts for `stream` and `demo-video`. A separate application can use both through the [SDK runtime](../sdk/runtime/presentation-timing.md).
+
+```sh
+moonlight-7 demo-video --stats-layout=examples/timing/tv.json --timing-feed=run01.jsonl
+```
 
 ```powershell
 moonlight-7.exe demo-video --stats-layout=tv.json --timing-feed=run01.jsonl --presentation=fullscreen,1,0 --vrr=1,1000,9950,120,500,1
@@ -8,16 +12,16 @@ moonlight-7.exe demo-video --stats-layout=tv.json --timing-feed=run01.jsonl --pr
 
 **In-game display (`stats-layout/1`).** Start with [the TV example](../examples/timing/tv.json). Choose 1–5 distinct entries from `stream_stats`, `compact_vrr`, `capture_latency_estimate`, `capture_latency`, `vrr_policy`, `frametime_graph`, `cpu_submit_interval`, `cpu_prepare`, `independent_flip_interval`, `flip_minus_target`, `buffer_busy_skips`. The default (`stream_stats`, `compact_vrr`, `capture_latency_estimate`) follows the Windows Moonlight Qt `4c64ebf9` compact overlay. To see the previously displayed detailed interval, input coverage and capture data, request `vrr_policy` and `capture_latency` explicitly. `frametime_graph` adds the graph above the text, as in Moonlight; all text entries retain their declared order. `scale_percent` is 75–175 relative to the reference overlay size, clamped to fit the output. Unknown keys, metric IDs, duplicate rows and layouts over 4 KiB are rejected. A layout enables stats at startup; Ctrl+Alt+Shift+S still toggles visibility. The presenter draws into the video target (no overlay HWND). No executable plugin or repository approval is needed for a local layout file.
 
-**External tools (`presentation-timing/1`).** `--timing-feed=NEW-FILE` creates a JSON Lines file. Tail it live, use [the Python reader](../examples/timing/read.py), or deserialize into Rust's `moonlight_7::timing_feed::TimingSnapshot`. Check `contract` and tolerate additive fields and unknown presenter strings. The Windows presenter supplies the observations even when the HUD is hidden. Its snapshot calculation is shared with the in-game panel. The feed runs at up to 4 Hz, uses a bounded nonblocking queue, drops snapshots under pressure, and stops writing at 64 MiB. It never overwrites an existing file. No pixels, app titles, host addresses or input are included.
+**External tools (`presentation-timing/1`).** `--timing-feed=NEW-FILE` creates a JSON Lines file. Tail it live, use [the Python reader](../examples/timing/read.py), or deserialize into Rust's `moonlight_7::timing_feed::TimingSnapshot`. Check `contract` and tolerate additive fields and unknown presenter strings. The built-in presenters supply observations even when the HUD is hidden. The feed and the in-game panel share the same snapshot calculation. The feed runs at up to 4 Hz, uses a bounded nonblocking queue, drops snapshots under pressure, and stops writing at 64 MiB. It never overwrites an existing file. No pixels, app titles, host addresses or input are included.
 
 | Field | Meaning |
 |---|---|
 | `epoch`, `observed_us` | Reset generation and monotonic snapshot timestamp; compare only within one session and epoch. |
-| `presenter` | `composition-timed`, `dxgi-guarded`, `dxgi-standard` (VRR off), or `dxgi-fallback` (requested, not eligible). Not a claim about panel state. |
-| `stream_fps`, `output_mode_hz` | Requested stream rate and nominal Windows display mode. Neither is an instantaneous measured rate. |
+| `presenter` | Linux uses `sdl-software`, `sdl-opengl` or `pyrowave-vulkan`. Windows uses `composition-timed`, `dxgi-guarded`, `dxgi-standard` (VRR off) or `dxgi-fallback` (requested, ineligible). |
+| `stream_fps`, `output_mode_hz` | Requested stream rate and nominal display mode. Neither is an instantaneous measured rate. |
 | `cpu_submit_interval`, `cpu_prepare` | Interval between accepted Present call boundaries; CPU time preparing the render (including flush on composition), excluding any deadline wait. Not GPU completion. |
-| `independent_flip_interval`, `flip_minus_target` | Interval between matched Windows display observations; signed difference between an observation and **its own** SetTargetTime. For fixed ULLM that time starts eligibility, about one third of a refresh before the intended flip. Use `fixed_refresh.flip_minus_refresh` to check deadlines. Missing OS records can widen an interval. |
-| `flip_age_us`, `buffer_busy_skips` | Age of last matched independent flip, null if none; number of composition buffer-starvation skips in this epoch. Not a network-drop count. |
+| `independent_flip_interval`, `flip_minus_target` | Interval between matched display observations and the signed difference between a display event and its own target. Linux requires hardware feedback for both frames of an interval. Windows uses SetTargetTime. For fixed ULLM that time starts eligibility, about one third of a refresh before the intended flip. Use `fixed_refresh.flip_minus_refresh` to check deadlines. Missing OS records can widen an interval. |
+| `flip_age_us`, `buffer_busy_skips` | Age of last matched independent flip, null if none; number of Windows composition buffer-starvation skips in this epoch, zero on Linux. |
 
 Each metric is `null` when unavailable, otherwise `{ "samples": n, "median_us": m, "p95_us": p }` over the most recent 120 observations no older than two seconds. Display metrics additionally require a matched flip less than 250 ms old. A DXGI refresh reference is not an independent flip. These are OS and CPU observations, not optical timing or input-to-photon latency. The API is read-only, not a native DLL ABI or permission for a downloaded plugin to replace the pacer.
 

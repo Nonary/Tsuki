@@ -11,10 +11,10 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-NATIVE = ROOT / "client/native"
+NATIVE = ROOT / "sdk/runtime/native"
 SDK = ROOT / "sdk/client"
 EXAMPLES = SDK / "examples"
-CLIP = ROOT / "client/assets/sweep-720p.h264au"
+CLIP = ROOT / "sdk/runtime/assets/sweep-720p.h264au"
 LEVELS = "core.video-filter.levels"
 WINDOWS = os.name == "nt"
 LIBRARY = ".dll" if WINDOWS else ".so"
@@ -142,11 +142,10 @@ def test(package, backend, runtime):
         assert original == baseline
     assert len({baseline, *results.values()}) == 3, results
     if not WINDOWS:
-        # Draw plugins need the Windows renderer. Elsewhere the stream goes on
-        # without them, and says so.
+        # A broken draw library must leave the active filter and playback intact.
         draw = directory / "video-draw.zoom.json"
         shutil.copy2(EXAMPLES / "draw/video-draw.zoom.json", draw)
-        (directory / f"core.video-draw.zoom{LIBRARY}").write_bytes(b"never loaded here")
+        (directory / f"core.video-draw.zoom{LIBRARY}").write_bytes(b"invalid draw library")
         assert video() == [baseline, results["down"]]
         draw.unlink()
     for name in filters:

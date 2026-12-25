@@ -15,7 +15,7 @@ from publish import publish
 
 def provider(tmp, name, slot):
     filename = "stream_provider.c" if slot.endswith("-provider") else "media_provider.c"
-    source = (ROOT/"client/native/tests"/filename).read_text().replace('"core." SLOT ".test"', f'"{name}"')
+    source = (ROOT/"sdk/runtime/native/tests"/filename).read_text().replace('"core." SLOT ".test"', f'"{name}"')
     if slot == "video-filter":
         source = (ROOT/"sdk/client/examples/levels.c").read_text().replace("core.video-filter.levels", name)
     file = tmp/(name+".so")

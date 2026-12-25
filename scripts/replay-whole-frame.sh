@@ -11,13 +11,13 @@ if [[ -z ${SOOKI_REPLAY_PLUGIN:-} ]]; then
     export SOOKI_REPLAY_PLUGIN="$scratch/plugin/core.vrr.so"
 fi
 for name in presentation-time commit-timing; do
-    xml="$repo/client/native/protocols/$name.xml"
-    if [[ $name == commit-timing ]]; then xml="$repo/client/native/protocols/commit-timing-v1.xml"; fi
+    xml="$repo/sdk/runtime/native/protocols/$name.xml"
+    if [[ $name == commit-timing ]]; then xml="$repo/sdk/runtime/native/protocols/commit-timing-v1.xml"; fi
     wayland-scanner client-header "$xml" "$scratch/$name-client.h"
     wayland-scanner private-code "$xml" "$scratch/$name.c"
 done
 read -r -a flags <<< "$(pkg-config --cflags sdl2 wayland-client)"
-cc -O2 -Wall -Wextra -Werror -I"$scratch" "${flags[@]}" -c client/native/tests/whole_frame_replay.c -o "$scratch/adapter.o"
+cc -O2 -Wall -Wextra -Werror -I"$scratch" "${flags[@]}" -c sdk/runtime/native/tests/whole_frame_replay.c -o "$scratch/adapter.o"
 cc -c "$scratch/presentation-time.c" -o "$scratch/presentation.o"
 cc -c "$scratch/commit-timing.c" -o "$scratch/timing.o"
 rustc --edition 2024 -O --cfg pacing scripts/replay-whole-frame.rs -o "$scratch/replay" \

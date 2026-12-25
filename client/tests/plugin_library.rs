@@ -159,7 +159,7 @@ fn official_library_lifecycle_survives_independent_cli_launches() {
         item(&fresh, "available", FILTER)["contract"],
         "post-process/luma-lut/1"
     );
-    assert_eq!(item(&fresh, "providers", "core.grayscale")["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(item(&fresh, "providers", "core.grayscale")["version"], streaming_client::RUNTIME_VERSION);
 
     let installed = install_filter(&c);
     let row = item(&installed, "installed", FILTER);
@@ -669,4 +669,32 @@ fn trusted_https_update_is_atomic_and_installed_plugins_work_offline() {
         item(&install_filter(&c), "installed", FILTER)["packageStatus"],
         "verified"
     );
+}
+
+#[test]
+#[cfg(any(windows, target_os = "linux"))]
+fn stream_accepts_a_signed_controller_map_and_rejects_a_second_mapping() {
+    use openssl::{pkey::PKey, sign::Signer};
+    let cli = Cli::fresh();
+    let home = cli.home.path();
+    let key = PKey::generate_ed25519().unwrap();
+    let module = b"moonlight7-module/1\ncontroller/face-map/1\nexample.swap\n\x01\x00\x03\x02";
+    let signature = Signer::new_without_digest(&key)
+        .unwrap()
+        .sign_oneshot_to_vec(module)
+        .unwrap();
+    fs::write(home.join("publisher.pem"), key.public_key_to_pem().unwrap()).unwrap();
+    fs::write(home.join("module.m7"), module).unwrap();
+    fs::write(home.join("module.sig"), signature).unwrap();
+
+    let endpoint = "127.0.0.1:9";
+    let map = "--pad-map=.";
+    let trust = "--plugin-key=publisher.pem";
+    assert!(cli.stream(endpoint, &[map, trust]).contains("no authenticated pairing profile"));
+    assert!(
+        cli.stream(endpoint, &[map, trust, "--pad=1,0,0,0"])
+            .contains("built-in face swap")
+    );
+    fs::write(home.join("module.m7"), &module[..module.len() - 1]).unwrap();
+    assert!(cli.stream(endpoint, &[map, trust]).contains("could not be verified"));
 }

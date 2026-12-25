@@ -58,7 +58,7 @@ Plugins own their settings declarations. The backend validates them in `plugins/
 
 ## Managed external plugins
 
-The launcher renders metadata, edits preferences, and owns navigation. A short-lived backend command is the authority for library changes; the QProcess bridge consumes bounded [structured snapshots and events](plugin-protocol.md), not CLI log text. The management modules live under `client/src/plugins/`:
+The launcher renders metadata, edits preferences, and owns navigation. A short-lived backend command is the authority for library changes; the QProcess bridge consumes bounded [structured snapshots and events](plugin-protocol.md), not CLI log text. The management modules live under `sdk/runtime/src/plugins/`:
 
 - `manifest`: versioned catalog entries, schema validation, configuration bindings, compatibility and capability conflicts. The compiled provider descriptions stay beside the provider implementations.
 - `repository`: HTTPS transport, bounded signed catalog admission, source trust and rotation, cached receipt validation. The offline official collection has a separate compile-time trust anchor.

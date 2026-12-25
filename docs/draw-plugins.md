@@ -2,7 +2,7 @@
 
 `video-draw/1` lets plugins add to the finished picture on the GPU. Zoom, split screen, menus, a local pointer and colour effects are all plugins on this contract. They can run at the same time without knowing about each other, and the host has no function for any of them.
 
-Drawing currently needs the linked DXGI renderer on Windows. Elsewhere the stream plays without draw plugins and logs a warning.
+Built-in drawing runs on Windows DXGI and Linux SDL OpenGL or PyroWave Vulkan. Use the [SDK examples](../sdk/client/examples/draw/README.md) for the matching backend. Software fallback plays without GPU layers. A replacement renderer owns its own composition.
 
 ## Pick what you need
 

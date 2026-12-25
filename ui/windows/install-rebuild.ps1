@@ -98,7 +98,7 @@ try {
     }
     Copy-Item -LiteralPath $sceneFiles -Destination $stageUiPlugins
     # Include the renderer source and the upstream GPL/MPL notices.
-    Copy-Item -LiteralPath (Join-Path $workspace 'client\native\dualsense') -Destination "$stage\LICENSE-DualSense" -Recurse
+    Copy-Item -LiteralPath (Join-Path $workspace 'sdk\runtime\native\dualsense') -Destination "$stage\LICENSE-DualSense" -Recurse
     Copy-Item $gui "$stage\UI\Moonlight7.exe" -Force
     foreach ($n in 'moonlight-7.exe','moonlight-7-ui-backend.exe') { Copy-Item $backend "$stage\$n" }
     $env:QT_QPA_PLATFORM='offscreen'; $env:QT_QUICK_BACKEND='software'; $env:PATH="$env:WINDIR\System32;$env:WINDIR"

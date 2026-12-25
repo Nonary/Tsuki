@@ -7,5 +7,5 @@ if (( $# < 2 )); then
 fi
 scratch=$(mktemp -d); trap 'rm -rf "$scratch"' EXIT
 "${CXX:-c++}" -std=c++17 -O2 -Wall -Wextra -Werror \
-    "$(dirname "$0")/../client/native/tests/tolerance_replay.cpp" -ldl -o "$scratch/replay"
+    "$(dirname "$0")/../sdk/runtime/native/tests/tolerance_replay.cpp" -ldl -o "$scratch/replay"
 "$scratch/replay" "$(realpath "$1")" "$(realpath "$2")" "${@:3}"

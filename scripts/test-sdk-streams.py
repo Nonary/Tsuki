@@ -27,7 +27,7 @@ def main():
                 dict(id=name, contract=f"{slot}/1", name="Test output")))
             subprocess.run(["cc", "-std=c11", "-shared", "-Wall", "-Wextra", "-Werror", "-fPIC",
                             "-Wl,-z,defs", "-I" + str(root / "include"), f'-DSLOT="{slot}"',
-                            "client/native/tests/data_output.c", "-o", lib / f"{name}.so"], check=True)
+                            "sdk/runtime/native/tests/data_output.c", "-o", lib / f"{name}.so"], check=True)
 
         def run(*args, wire=b"", fail=None, **extra):
             r = subprocess.run([exe, *args], cwd=root, env=dict(env, **extra), input=wire,

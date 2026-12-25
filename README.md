@@ -17,7 +17,7 @@ cd Tsuki
 
 After pulling changes in an existing checkout, run `git submodule update --init --recursive` to load the [Streaming SDK](https://github.com/Nonary/Streaming-SDK) revision pinned by this repository.
 
-The client uses the Rust crate, C provider headers and Qt Quick module in `sdk/client`. Include that directory when staging sources for an offline build.
+The [Tsuki entry point](client/src/main.rs) configures the [Streaming SDK runtime](sdk/runtime/README.md). The launcher stays in Tsuki. Stage the entire SDK when building offline. Run `cargo test --manifest-path sdk/runtime/Cargo.toml --workspace --locked` for backend tests.
 
 ## Build and run locally
 
@@ -36,7 +36,7 @@ See [command-line entry points](docs/cli.md) for assisted Windows commands and c
 | Project record | What it answers |
 | --- | --- |
 | [Architecture](docs/architecture.md) | Which parts of Vibeshine 3.0 carry over, who owns them and where the behavior is documented |
-| [Built-in PyroWave compatibility](client/streaming/README.md) | Host offers, supported profiles and packet handling |
+| [Built-in PyroWave compatibility](sdk/runtime/streaming/README.md) | Host offers, supported profiles and packet handling |
 | [Client fork feature catalog](docs/client-forks.md) | Original 76 cases and their SDK or engine requirements |
 | [Streaming protocols](docs/stream-providers.md) | Host and session providers, stream I/O and a standalone C example |
 | [Client SDK extensions](docs/sdk-extensions.md) | Provider-defined streams, package API examples and the 38-case implementation map |

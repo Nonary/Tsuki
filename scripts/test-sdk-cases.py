@@ -215,8 +215,8 @@ def exercise(root, server, service, offer, answers):
     for slot in ("session-hooks", "client-protocol"):
         (lib / f"{slot}.json").write_text(json.dumps(
             dict(id=f"core.{slot}.test", contract=f"{slot}/1", name="Sample")))
-    source = "client/native/tests/provider_extensions.c"
-    subprocess.run(["cc", "-shared", "-fPIC", "-Wl,-z,defs", "-Iclient/native",
+    source = "sdk/runtime/native/tests/provider_extensions.c"
+    subprocess.run(["cc", "-shared", "-fPIC", "-Wl,-z,defs", "-Isdk/client/include",
                     '-DSLOT="session-hooks"', source, "-o", lib / "core.session-hooks.test.so"], check=True)
     extension = declarations()
 
@@ -408,9 +408,9 @@ def exercise(root, server, service, offer, answers):
 
 
 def callbacks(root):
-    compiler = ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-Iclient/native"]
+    compiler = ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-Isdk/client/include"]
     harness = root / "callbacks"
-    subprocess.run([*compiler, "client/native/tests/sdk_callbacks.c", "-ldl", "-o", harness], check=True)
+    subprocess.run([*compiler, "sdk/runtime/native/tests/sdk_callbacks.c", "-ldl", "-o", harness], check=True)
     lib = root / "core-plugins"
     events = root / "events"
     for slot in ("session-hooks", "audio-output", "controller-source", "desktop-input", "video-filter"):
@@ -418,7 +418,7 @@ def callbacks(root):
         (lib / f"{slot}.json").write_text(json.dumps(
             dict(id=f"core.{slot}.test", contract=f"{slot}/1", name="Sample")))
         subprocess.run([*compiler, "-shared", "-fPIC", "-Wl,-z,defs", f'-DSLOT="{slot}"',
-                        f'-DRESULT="{events}"', "client/native/tests/provider_extensions.c",
+                        f'-DRESULT="{events}"', "sdk/runtime/native/tests/provider_extensions.c",
                         "-o", module], check=True)
         subprocess.run([harness, module], check=True)
         modes = {"video-filter": ["M7_TEST_REDRAW"], "controller-source": ["M7_TEST_NO_BATTERY", "M7_TEST_LEGACY_PAD"],
@@ -454,7 +454,7 @@ def callbacks(root):
             assert run.returncode == 0 and "package controller" in run.stdout, run.stdout
     # A capability without its promised entry point must never load.
     subprocess.run([*compiler, "-shared", "-fPIC", "-Wl,-z,defs", '-DSLOT="audio-output"',
-                    "-DOMIT_FEEDBACK", "client/native/tests/provider_extensions.c",
+                    "-DOMIT_FEEDBACK", "sdk/runtime/native/tests/provider_extensions.c",
                     "-o", lib / "core.audio-output.test.so"], check=True)
     check_loader("missing local feedback callback")
     seen = events.read_text().splitlines()

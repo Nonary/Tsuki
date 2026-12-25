@@ -22,7 +22,7 @@ struct FrameMeta {
     receive_us: u64,
 }
 #[allow(dead_code)]
-#[path = "../client/src/video/vulkan/deadline_swap.rs"]
+#[path = "../sdk/runtime/src/video/vulkan/deadline_swap.rs"]
 mod deadline_swap;
 use deadline_swap::DeadlineSwap;
 #[cfg(pacing)]

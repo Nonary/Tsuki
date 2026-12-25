@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-cp -R client/streaming "$tmp/library"
+cp -R sdk/runtime/streaming "$tmp/library"
 cp sdk/client/include/stream_compat.h "$tmp/library/include/"
 cd "$tmp/library"
 export CARGO_TARGET_DIR="$tmp/build"

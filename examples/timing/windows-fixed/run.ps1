@@ -8,7 +8,7 @@ $Package = (Resolve-Path $Package).Path
 $dll = (Resolve-Path (Join-Path $Package 'core-plugins\core.vrr.dll')).Path
 if (Test-Path $Results) { throw 'Choose a new results directory' }
 $null = New-Item -ItemType Directory $Results
-$native = (Resolve-Path "$PSScriptRoot\..\..\..\client\native").Path
+$native = (Resolve-Path "$PSScriptRoot\..\..\..\sdk\runtime\native").Path
 $originalPath = $env:Path
 Push-Location $Results
 try {
