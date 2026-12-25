@@ -31,7 +31,7 @@ target/debug/moonlight-7 fixture
 
 Use [Settings → Plugins](docs/plugins.md) to discover, install and manage signed extensions. Normal streaming needs no repository plugins. [Core providers](docs/core-plugins.md) let developers replace the streaming protocol, launcher, decoder, renderer, filters, pacing, input mapping, gamepads and audio output. [Try a replacement UI and native filter](examples/providers/README.md) using the same backend-owned settings pages.
 
-Tsuki uses the SDK’s [`streaming-plugins` manager](sdk/plugins) through `streaming-client`. Apps with their own player can use the manager directly. The [standalone C example](sdk/examples/plugin-only/README.md) keeps its transport, decoder and frame loop while the SDK handles plugin selection, settings and filtering.
+Tsuki uses the SDK’s [`streaming-plugins` manager](sdk/plugins) through `streaming-client`. Apps with their own player can [register existing implementations directly](sdk/plugins/README.md#let-plugins-call-or-replace-an-existing-implementation). The [standalone C example](sdk/examples/plugin-only/README.md) keeps its transport, decoder and frame loop while a packaged plugin wraps or replaces the viewer’s filter. Apps using the full player can register providers at startup with `Application::initialize_with_plugins`.
 
 See [command-line entry points](docs/cli.md) for assisted Windows commands and catalog output.
 
