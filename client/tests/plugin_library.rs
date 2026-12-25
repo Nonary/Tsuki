@@ -120,16 +120,19 @@ impl Cli {
         self.state_after(&["state"])
     }
 
-    fn store_path(&self) -> PathBuf {
+    fn data_root(&self) -> PathBuf {
         let home = self.home.path();
-        let base = if cfg!(windows) {
+        if cfg!(windows) {
             home.join("local")
         } else if cfg!(target_os = "macos") {
             home.join("Library/Application Support")
         } else {
             home.join("data")
-        };
-        base.join("moonlight-7/plugins/state.json")
+        }
+    }
+
+    fn store_path(&self) -> PathBuf {
+        self.data_root().join("moonlight-7/plugins/state.json")
     }
 
     fn stream(&self, endpoint: &str, extra: &[&str]) -> String {
@@ -155,6 +158,47 @@ fn item<'a>(state: &'a Value, list: &str, id: &str) -> &'a Value {
 }
 fn install_filter(c: &Cli) -> Value {
     c.state_after(&["install", COLLECTION, FILTER])
+}
+
+#[test]
+fn tsuki_and_a_plugin_only_manager_share_a_profile_and_revision_checks() {
+    // The library call has no player, launcher, process registration or SDL.
+    // Use the same profile as the staged Tsuki process and no native bindings.
+    let c = Cli::fresh();
+    let bundle = scratch();
+    let installed = install_filter(&c);
+    let manager = streaming_client::PluginManager::new(
+        "moonlight-7",
+        env!("CARGO_PKG_VERSION"),
+        streaming_client::ApplicationPaths {
+            private_data: Some(c.data_root()),
+            bundled_plugins: Some(bundle.path().to_owned()),
+        },
+    )
+    .unwrap();
+    let state = manager.state().unwrap();
+    assert!(rows(&state, "providers").is_empty());
+    assert_eq!(
+        item(&state, "installed", FILTER),
+        item(&installed, "installed", FILTER)
+    );
+    let enabled = manager.set_enabled(FILTER, true).unwrap();
+    let page_revision = page(&enabled, FILTER)["revision"].as_str().unwrap();
+    let edit = [("strength".to_string(), 21.into())].into_iter().collect();
+    manager.save_settings(FILTER, page_revision, &edit).unwrap();
+
+    let viewed = c.state();
+    let plugin = item(&viewed, "installed", FILTER);
+    assert_eq!(plugin["enabled"], true);
+    assert_eq!(plugin["config"]["strength"], 21);
+    let old = page(&viewed, FILTER)["revision"].as_str().unwrap();
+    c.state_after(&["configure", FILTER, r#"{"strength":42}"#]);
+    assert!(manager.save_settings(FILTER, old, &edit).is_err());
+    let latest = manager.state().unwrap();
+    assert_eq!(item(&latest, "installed", FILTER)["config"]["strength"], 42);
+    manager.set_enabled(FILTER, false).unwrap();
+    manager.uninstall(FILTER).unwrap();
+    assert!(rows(&c.state(), "installed").is_empty());
 }
 
 #[test]

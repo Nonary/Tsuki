@@ -196,6 +196,7 @@ calibration remain hardware qualification steps.
 ```sh
 cargo test --workspace --offline --locked
 cargo test --manifest-path sdk/runtime/Cargo.toml --workspace --offline --locked
+cargo test --manifest-path sdk/plugins/Cargo.toml --workspace --offline --locked
 bash scripts/check-stream-mode.sh
 python3 scripts/check-local-audio.py target/debug/moonlight-7
 QT_QPA_PLATFORM=offscreen qmltestrunner -import sdk/client/qml -input ui/windows/tests

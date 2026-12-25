@@ -98,7 +98,7 @@ The client protocol artifact declares transport grants. For example, put the fol
 }
 ```
 
-The [negotiator](../sdk/runtime/src/session/wire/negotiation.rs) matches one numeric DESCRIBE attribute, optionally masked. Set `member:true` for membership in a comma-separated decimal or hexadecimal list. The parser combines all lines of a list and rejects malformed members and repeated scalar offers. Optional `unless:{"offer":"x-other","value":12}` suppresses a channel if another list contains that value or is ambiguous. For an outgoing command advertised in authenticated metadata, `offer:"server.Entry"` alone gates a send-only channel on the ordered list. The client rechecks that list before sending. The provider encodes the selection and the peer must authorize it.
+The [negotiator](../sdk/plugins/src/negotiation.rs) matches one numeric DESCRIBE attribute, optionally masked. Set `member:true` for membership in a comma-separated decimal or hexadecimal list. The parser combines all lines of a list and rejects malformed members and repeated scalar offers. Optional `unless:{"offer":"x-other","value":12}` suppresses a channel if another list contains that value or is ambiguous. For an outgoing command advertised in authenticated metadata, `offer:"server.Entry"` alone gates a send-only channel on the ordered list. The client rechecks that list before sending. The provider encodes the selection and the peer must authorize it.
 
 Each file can declare at most 16 channels and 32 message bindings. Core reserves mandatory native types, attributes and feature bits. For a numeric offer, set `priority` from 0 through 255 (default 0). Higher numbers claim message IDs first. An eligible channel takes its IDs, variants, flags and answers together. If any ID is already claimed, the entire channel is skipped. Declarations with the same ID in different channels must use different priorities. Optional native bindings such as capture timing win ties at 0. An absent, excluded or invalid offer claims nothing.
 
@@ -138,11 +138,11 @@ The earlier audit found 20 complete paths, 17 partial paths and one blocked work
 * **Yes** means a provider can implement the catalog behavior on the indicated path with a compatible peer and platform. This is a feasibility judgment. It does not certify a plugin or an entire fork.
 * The [verification notes](#evidence-and-limits) distinguish observations of the built client from tests that supply synthetic callback inputs. A compatible host, platform and device remain prerequisites where indicated.
 
-Each [slot](../sdk/runtime/src/plugins/packaged.rs) selects one implementation. A distributor can coordinate modules in the same process. Two independent packages cannot both claim that slot. A replacement scene can call the [Qt bridge](../sdk/client/qt/client.h) before playback. Its one backend child is busy during playback. Connected calls and messages then belong to the [session worker](../sdk/runtime/src/session/wire.rs). A provider that wants a separate launcher to control its live module must arrange its own communication.
+The SDK’s [slot rules](../sdk/plugins/src/plugins/packaged.rs) determine which providers can run together. The [plugin manager](plugin-protocol.md) reports competing claims and records the user’s choice. A replacement scene can call the [Qt bridge](../sdk/client/qt/client.h) before playback. Its one backend child is busy during playback. Connected calls and messages then belong to the [session worker](../sdk/runtime/src/session/wire.rs). A provider that wants a separate launcher to control its live module must arrange its own communication.
 
 ### Library, launch and session selection
 
-[Original launch cases](client-forks.md#library-and-launch) · [Session cases](client-forks.md#pairing-and-sessions) · [Field validation](../sdk/runtime/src/plugins/client_protocol.rs) · [Selection and echo](../sdk/runtime/src/plugins/client_protocol/extensions.rs)
+[Original launch cases](client-forks.md#library-and-launch) · [Session cases](client-forks.md#pairing-and-sessions) · [Field validation](../sdk/plugins/src/plugins/client_protocol.rs) · [Selection and echo](../sdk/plugins/src/plugins/client_protocol/extensions.rs)
 
 | # | Case | Verdict | Public path and limits |
 | ---: | --- | --- | --- |
@@ -158,7 +158,7 @@ Each [slot](../sdk/runtime/src/plugins/packaged.rs) selects one implementation. 
 
 ### Paired services
 
-[Original cases](client-forks.md#paired-services) · [Route declarations and calls](../sdk/runtime/src/control/routes.rs) · [HTTPS response handling](../sdk/runtime/src/control.rs)
+[Original cases](client-forks.md#paired-services) · [Route declarations](../sdk/plugins/src/routes.rs) · [Paired calls](../sdk/runtime/src/control/routes.rs) · [HTTPS response handling](../sdk/runtime/src/control.rs)
 
 The paired client handles authentication and route grants. Use the separate streaming command for large entities. The session worker supplies the buffer capacity for a connected request, including JSON and hex. A timeout after a write leaves its outcome unknown. Recheck state before retrying.
 
@@ -175,7 +175,7 @@ The paired client handles authentication and route grants. Use the separate stre
 
 ### Stream negotiation and feedback
 
-[Original cases](client-forks.md#stream-negotiation-and-feedback) · [Offer and ID rules](../sdk/runtime/src/session/wire/negotiation.rs) · [Control transport](../sdk/runtime/src/session/extended/control.rs) · [Public observations](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/session_hooks.h)
+[Original cases](client-forks.md#stream-negotiation-and-feedback) · [Offer and ID rules](../sdk/plugins/src/negotiation.rs) · [Control transport](../sdk/runtime/src/session/extended/control.rs) · [Public observations](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/session_hooks.h)
 
 Incoming control and samples have separate capacity. A slow callback or connected HTTPS request can still exhaust a queue. A gap signals dropped input. Send results bypass these queues and confirm local acceptance only. The peer supplies any application-level acknowledgement.
 

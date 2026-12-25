@@ -1,5 +1,13 @@
 # Launcher ↔ plugin manager
 
+Tsuki uses the SDK’s `streaming-plugins` manager through `streaming-client`.
+Apps with their own streaming code can pass the command and arguments below
+directly to [`Manager::request`](../sdk/plugins/src/lib.rs) in Rust or
+[`m7_plugins_request`](../sdk/client/include/plugin_manager.h) in C.
+These calls return one result without CLI progress records. The
+[standalone viewer](../sdk/examples/plugin-only/README.md) shows how to apply
+the selection in an existing frame loop.
+
 The launcher starts its companion backend directly (argument vector, no shell):
 `moonlight-7 plugins manage COMMAND [ARG ...]`. Each invocation does **one**
 operation. The launcher associates events with that request's action and target;

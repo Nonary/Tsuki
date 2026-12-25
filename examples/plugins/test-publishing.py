@@ -12,7 +12,7 @@ import unittest
 
 EXAMPLES = Path(__file__).resolve().parent
 ROOT = EXAMPLES.parent.parent
-BUNDLE = ROOT / "sdk/runtime/assets/plugin-collection"
+BUNDLE = ROOT / "sdk/plugins/assets/plugin-collection"
 SPKI = bytes.fromhex("302a300506032b6570032100")
 
 

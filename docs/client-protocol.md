@@ -48,7 +48,7 @@ For a peer that requires a conditional quit, a package can add the following dec
 
 This makes the guard mandatory for **every** quit with this package. The normal host and app checks and any native paired-session guard still apply. The peer must compare the ID when executing the request. An ID cannot distinguish two successive runs of the same app.
 
-The [validator](../sdk/runtime/src/plugins/client_protocol.rs) reserves core request keys and transport attributes. A package can declare relative operations on the selected paired PC. The caller must name a declared operation. A declaration alone initiates no request. Pairing material, destinations, raw SDP and transport keys remain private. The [extended RTSP provider](../sdk/runtime/src/session/extended/rtsp.rs) writes these attributes for compatible sessions. The stock transport uses the unmodified common-c API.
+The [validator](../sdk/plugins/src/plugins/client_protocol.rs) reserves core request keys and transport attributes. A package can declare relative operations on the selected paired PC. The caller must name a declared operation. A declaration alone initiates no request. Pairing material, destinations, raw SDP and transport keys remain private. The [extended RTSP provider](../sdk/runtime/src/session/extended/rtsp.rs) writes these attributes for compatible sessions. The stock transport uses the unmodified common-c API.
 
 ## Fork checks
 
@@ -69,4 +69,4 @@ These are source comparisons and local fixture checks. Each row describes the pa
 
 ## Verification on Linux
 
-Run `cargo test --manifest-path sdk/runtime/Cargo.toml --workspace --locked --offline` for paired launch and resume, RTSP through ANNOUNCE, settings and input routing. Run the [paired fixture](../scripts/test-client-protocol.py) against a debug build and `python3 scripts/test-media-providers.py target/debug/moonlight-7` for native compatibility. These use local peers, dummy media or a recorded clip. They do not establish live playback, hardware timing or compatibility with every version of a fork.
+Run `cargo test --manifest-path sdk/plugins/Cargo.toml --locked --offline --lib -- client_protocol:: routes:: negotiation::` for package choices, field validation, routes and transport offers. Run `cargo test --manifest-path sdk/runtime/Cargo.toml --workspace --locked --offline` for paired launch and resume, RTSP through ANNOUNCE and input routing. Run the [paired fixture](../scripts/test-client-protocol.py) against a debug build and `python3 scripts/test-media-providers.py target/debug/moonlight-7` for native compatibility. These use local peers, dummy media or a recorded clip. They do not establish live playback, hardware timing or compatibility with every version of a fork.

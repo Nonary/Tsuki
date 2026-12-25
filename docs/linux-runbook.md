@@ -32,6 +32,7 @@ cargo build --workspace --locked --offline
 cargo check --workspace --all-targets --locked --offline
 cargo test --workspace --locked --offline
 cargo test --manifest-path sdk/runtime/Cargo.toml --workspace --locked --offline
+cargo test --manifest-path sdk/plugins/Cargo.toml --workspace --locked --offline
 cargo test --manifest-path sdk/client/Cargo.toml --locked --offline
 cargo clippy --workspace --all-targets --locked --offline -- -D warnings
 cargo run --locked --offline -- --help

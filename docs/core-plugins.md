@@ -132,7 +132,7 @@ invalidates open edit snapshots for that provider.
 | Client protocol | Declare settings in the [binding](../sdk/client/examples/providers/client-protocol.json). | Reference the keys in the [data file](../sdk/client/examples/providers/core.client-protocol.example.json). The backend validates fields, grants and operation scope. |
 | Native package module | `settings` array in its binding, as in [Luma levels](https://github.com/Nonary/Streaming-SDK/blob/main/client/examples/video-filter.json) | Read `info->settings` in `open`. Use [`m7_setting`](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/provider_settings.h) with a declared key. |
 | Qt scene | Same array in [`launcher-ui.json`](../examples/providers/launcher/launcher-ui.json) | Read the matching page in `backend.plugins.settingsPages` after a successful state read. Observe the next reply to apply changes immediately. |
-| Linked Rust provider | Pass a field builder to `builtin!` alongside the provider, as in [Grayscale](../sdk/runtime/src/video/layers.rs) | Use `Preferences::linked(Self::MODULE)` when creating the instance. |
+| Linked Rust provider | Pass a field builder to `builtin!` alongside the provider, as in [Grayscale](../sdk/runtime/src/video/layers.rs) | Call `prefs.linked(Self::MODULE)` on the session’s preferences when creating the instance. |
 | Managed repository operation | The signed manifest declares fields supported by its [operation contract](plugins.md). | The backend verifies the artifact and applies the settings when binding the operation. A new operation needs an implementation in the host. |
 
 The launcher never needs a plugin-specific editor. A scene can delegate to
@@ -144,8 +144,8 @@ scene removed. An independent frontend can use the
 Before adding a role, check whether a plugin could do the job with the existing ones. Name a new call after the resource the host owns, such as an image, a target or a device, not after the feature that needs it.
 
 To add a new media role, define its input, result, lifetime and failure behavior
-in the C header. Register the package slot in [`packaged.rs`](../sdk/runtime/src/plugins/packaged.rs)
-and the required callbacks and typed factory in [`native.rs`](../sdk/runtime/src/plugins/native.rs).
+in the C header. Register the package slot in [`packaged.rs`](../sdk/plugins/src/plugins/packaged.rs)
+and the required callbacks in the [shared loader](../sdk/plugins/src/native.rs) and the typed factory in the [player adapter](../sdk/runtime/src/plugins/native.rs).
 Keep the operation at its point of use, open the selected implementation on
 the owner thread and retain the linked path for packages without a binding.
 Decide in `Slot::sharing` how several providers of the role live together, and in `Slot::can_support` whether one can run behind another.

@@ -17,7 +17,7 @@ cd Tsuki
 
 After pulling changes in an existing checkout, run `git submodule update --init --recursive` to load the [Streaming SDK](https://github.com/Nonary/Streaming-SDK) revision pinned by this repository.
 
-The [Tsuki entry point](client/src/main.rs) configures the [Streaming SDK runtime](sdk/runtime/README.md). The launcher stays in Tsuki. Stage the entire SDK when building offline. Run `cargo test --manifest-path sdk/runtime/Cargo.toml --workspace --locked` for backend tests.
+The [Tsuki entry point](client/src/main.rs) configures the [Streaming SDK runtime](sdk/runtime/README.md). The launcher stays in Tsuki. Stage the entire SDK when building offline, including `sdk/plugins` and its bundled collection. Run `cargo test --manifest-path sdk/runtime/Cargo.toml --workspace --locked` for backend tests.
 
 ## Build and run locally
 
@@ -30,6 +30,8 @@ target/debug/moonlight-7 fixture
 ```
 
 Use [Settings → Plugins](docs/plugins.md) to discover, install and manage signed extensions. Normal streaming needs no repository plugins. [Core providers](docs/core-plugins.md) let developers replace the streaming protocol, launcher, decoder, renderer, filters, pacing, input mapping, gamepads and audio output. [Try a replacement UI and native filter](examples/providers/README.md) using the same backend-owned settings pages.
+
+Tsuki uses the SDK’s [`streaming-plugins` manager](sdk/plugins) through `streaming-client`. Apps with their own player can use the manager directly. The [standalone C example](sdk/examples/plugin-only/README.md) keeps its transport, decoder and frame loop while the SDK handles plugin selection, settings and filtering.
 
 See [command-line entry points](docs/cli.md) for assisted Windows commands and catalog output.
 
