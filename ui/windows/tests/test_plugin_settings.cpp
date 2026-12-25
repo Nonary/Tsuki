@@ -5,6 +5,8 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+using StreamingQt::LauncherPlugins;
+
 class PluginSettingsTest : public QObject {
   Q_OBJECT
 

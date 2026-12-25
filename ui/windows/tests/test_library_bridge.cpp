@@ -1,11 +1,15 @@
 // Unix fake-process fixture for the same Qt bridge used by the Windows
 // launcher.
-#include "../artwork.h"
+#include <qt/artwork.h>
 #include "../clientbridge.h"
 #include <QFile>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
+
+using StreamingQt::Artwork;
+using StreamingQt::LibrarySnapshot;
+using StreamingQt::LauncherPlugins;
 
 class LibraryBridgeTest : public QObject {
   Q_OBJECT
@@ -63,7 +67,7 @@ esac
   void providerPlayback() {
     const auto backend = qEnvironmentVariable("M7_TEST_STREAM_BACKEND");
     if (backend.isEmpty())
-      QSKIP("Run scripts/test-stream-providers.py with M7_TEST_STREAM_BRIDGE");
+      QSKIP("Run sdk/runtime/tests/test-stream-providers.py with M7_TEST_STREAM_BRIDGE");
     Client client(backend);
     const QString address = "example:room";
     QSignalSpy done(&client, &Client::done), snapshot(&client, &Client::snapshot),
@@ -638,7 +642,7 @@ esac
     page["settings"] = QJsonArray{spec};
     auto accepts = [&](QJsonArray pages, QString contract = "plugin-settings/1") {
       state["settings"] = QJsonObject{{"contract", contract}, {"pages", pages}};
-      return PluginWire::state(state);
+      return StreamingQt::PluginWire::state(state);
     };
     QVERIFY(accepts({page}));
     QVERIFY(!accepts({page, page}));
@@ -725,7 +729,7 @@ esac
     QCOMPARE(row["id"].toString(), id);
     QCOMPARE(row["enabled"].toBool(), false);
     const auto initialRevision = row["revision"].toString();
-    QVERIFY(PluginWire::fingerprint(initialRevision));
+    QVERIFY(StreamingQt::PluginWire::fingerprint(initialRevision));
     expectSuccess(plugins, "enable", {id});
     QCOMPARE(plugins.installed().first().toMap()["revision"].toString(),
              initialRevision);
@@ -735,7 +739,7 @@ esac
     expectSuccess(plugins, "save-settings", {id, edit["revision"], QVariantMap{{"strength", 42}}});
     const auto changedRevision =
         plugins.installed().first().toMap()["revision"].toString();
-    QVERIFY(PluginWire::fingerprint(changedRevision));
+    QVERIFY(StreamingQt::PluginWire::fingerprint(changedRevision));
     QVERIFY(changedRevision != initialRevision);
     LauncherPlugins nextLaunch(program);
     expectSuccess(nextLaunch, "state");

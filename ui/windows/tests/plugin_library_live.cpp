@@ -1,14 +1,16 @@
 // Run via scripts/test-plugin-library.sh. Main.qml and its plugin/input paths are
 // the shipping implementation. Only LAN discovery is replaced; do not contact PCs.
 #include "../LauncherApplication.h"
-#include "../LauncherPadDevices.h"
+#include <qt/paddevices.h>
 #include "../clientbridge.h"
-#include "../artwork.h"
+#include <qt/artwork.h>
 #include "../launcherpreferences.h"
-#include "../launcheruiprovider.h"
+#include <qt/launcherscene.h>
 #include "../launcherupdates.h"
 #include <QQmlContext>
 #include <QtQuickTest/quicktest.h>
+
+using StreamingQt::Artwork;
 
 class NoDiscovery : public QObject {
   Q_OBJECT
@@ -25,11 +27,11 @@ class Probe : public QObject {
   QString repositoryDir = qEnvironmentVariable("M7_FIXTURE_REPO");
   Client client{qEnvironmentVariable("M7_FIXTURE_BACKEND")};
   NoDiscovery discovery;
-  Artwork artwork;
+  Artwork artwork{qEnvironmentVariable("M7_FIXTURE_BACKEND")};
   QNetworkAccessManager network;
   LauncherUpdates updates{network, {}, "0.0.0", {}};
-  LauncherInput::PadDevices devices;
-  LauncherInput::PadRouter router;
+  StreamingQt::LauncherInput::PadDevices devices;
+  StreamingQt::LauncherInput::PadRouter router;
   SDL_JoystickID padId = 0;
   SDL_Joystick *joystick = nullptr;
 
@@ -58,7 +60,7 @@ public:
     SDL_INIT_INTERFACE(&desc);
     desc.name = "Moonlight library test controller";
     desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
-    desc.nbuttons = LauncherInput::Count;
+    desc.nbuttons = StreamingQt::LauncherInput::Count;
     padId = SDL_AttachVirtualJoystick(&desc);
     if (!padId) return false;
     char guid[33];
@@ -98,7 +100,7 @@ public slots:
 #ifdef Q_OS_WIN
     if (!directory.cd("UI")) qFatal("Missing UI directory in the Windows test package");
 #endif
-    const auto ui = loadLauncherUi(QDir(directory.filePath("core-plugins")));
+    const auto ui = StreamingQt::loadLauncherUi(QDir(directory.filePath("core-plugins")), launcherBackendPath());
     auto *prefs = new LauncherPreferences(*engine, ui.id);
     prefs->setParent(engine);
     prefs->setControllerFullscreen(false);

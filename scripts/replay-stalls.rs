@@ -1127,6 +1127,7 @@ fn main() {
                 busy,
                 history,
                 band,
+                pending_limit,
                 events,
                 repair: true,
                 ..Default::default()

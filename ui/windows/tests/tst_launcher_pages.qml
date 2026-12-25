@@ -641,18 +641,35 @@ TestCase {
         verify(backend.lastArgs.includes("--ultra-low-latency"));
         backend.done(true);
     }
+    function test_demo_decoder_policy() {
+        if (Qt.platform.os !== "linux" && Qt.platform.os !== "windows") return;
+        const backend = services.backend;
+        backend.profiles[""] = {decoder: "software", stats: true};
+        services.prefs.testMode = true;
+        shell.browse(shell.demoKey);
+        verify(shell.play("test-stream"));
+        compare(backend.command, "demo-video");
+        compare(backend.lastArgs.filter(arg => arg.startsWith("--decoder=")), ["--decoder=software"]);
+        verify(backend.lastArgs.includes("--stats"));
+        backend.done(true);
+    }
     function test_linux_presentation_data() {
-        return ["fullscreen", "borderless", "windowed"].map(mode => ({tag: mode, mode: mode}));
+        return [
+            {tag: "fullscreen", mode: "fullscreen", decoder: "hardware"},
+            {tag: "borderless", mode: "borderless", decoder: "software"},
+            {tag: "windowed", mode: "windowed", decoder: "auto"}
+        ];
     }
     function test_linux_presentation(data) {
         if (Qt.platform.os !== "linux") return;
         const ep = "192.0.2.65", backend = services.backend;
-        backend.profiles[ep] = {display: data.mode, stats: true, vrr: false, ultraLowLatency: false};
+        backend.profiles[ep] = {display: data.mode, decoder: data.decoder, stats: true, vrr: false, ultraLowLatency: false};
         shell.browse(ep);
         backend.snapshot("PC", [game("42", "Game", false)], "42");
         backend.done(true);
         verify(shell.play("42"));
         verify(backend.lastArgs.includes("--presentation=" + data.mode + ",1,0"));
+        compare(backend.lastArgs.filter(arg => arg.startsWith("--decoder=")), ["--decoder=" + data.decoder]);
         verify(backend.lastArgs.includes("--stats"));
         backend.done(true);
     }

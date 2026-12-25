@@ -1,6 +1,6 @@
 # Client architecture and source evidence
 
-The current [GameStream transport selection](stream-providers.md#choosing-a-gamestream-transport) uses the unchanged shared common-c revision `94c65fd`. The Qt gitlink below records the earlier comparison baseline.
+The current [GameStream transport selection](../sdk/runtime/stream-providers.md#choosing-a-gamestream-transport) uses the unchanged shared common-c revision `94c65fd`. The Qt gitlink below records the earlier comparison baseline.
 
 ## Source references
 
@@ -54,7 +54,7 @@ See [receiving-side plugin layers](video-layers.md) for the implemented Windows 
 
 The [package provider contracts](core-plugins.md) cover the Qt scene, Windows pacing, decoder, renderer, video filter, desktop mapper, controller source and audio output. `plugins/packaged.rs` resolves the configured bindings for both inventory and playback. `plugins/native.rs` validates C tables and owns module lifetimes. `video/providers.rs` composes the video path. The session owner keeps authorization, transport, queueing, cancellation and release order. Audio devices open in a child process.
 
-Plugins own their settings declarations. The backend validates them in `plugins/settings.rs`, reads effective values at provider startup and publishes [versioned pages](plugin-protocol.md#portable-plugin-settings). The stock scene, embedded host editor and [independent Python frontend](../examples/providers/settings.py) all consume the same edit snapshots. Only the companion writes preferences. A launcher replacement cannot turn a repository entry into executable code through this contract.
+Plugins own their settings declarations. The backend validates them in `plugins/settings.rs`, reads effective values at provider startup and publishes [versioned pages](plugin-protocol.md#portable-plugin-settings). The stock scene, embedded host editor and [independent Python frontend](../sdk/client/examples/providers/settings.py) all consume the same edit snapshots. Only the companion writes preferences. A launcher replacement cannot turn a repository entry into executable code through this contract.
 
 ## Managed external plugins
 

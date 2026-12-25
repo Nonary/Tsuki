@@ -4,7 +4,7 @@ The original review of **76 implementation cases from 29 client and library repo
 
 **Start with the feature, then identify the first decision a provider cannot make.** If it already gets the inputs and can produce the result, ship the provider. If two cases look identical through the SDK but need different outcomes, expose only the missing fact. If the client owns the effect, let it call the provider for a proposal and return the actual outcome. The provider owns its wire names, policy, state, counters, history and UI.
 
-For example, a virtual display toggle needs **no SDK change**. The [example package](../examples/providers/core.client-protocol.example.json) already sends an optional choice when two fresh capabilities permit it. A picker populated from the host needs a paired read and a way to bind one choice to this launch. Neither case needs a display manager in the client SDK.
+For example, a virtual display toggle needs **no SDK change**. The [example package](../sdk/client/examples/providers/core.client-protocol.example.json) already sends an optional choice when two fresh capabilities permit it. A picker populated from the host needs a paired read and a way to bind one choice to this launch. Neither case needs a display manager in the client SDK.
 
 [Extension points](#extension-points-by-operation) · [Library and launch](#library-and-launch) · [Pairing and sessions](#pairing-and-sessions) · [Paired services](#paired-services) · [Stream negotiation and feedback](#stream-negotiation-and-feedback) · [Picture and sound](#picture-and-sound) · [Input](#input) · [Extension tests](#extension-tests) · [Evidence](#evidence)
 
@@ -28,7 +28,7 @@ For example, Vibeshine's Workshop provider declares HTTP routes, negotiated mess
 
 For Moonlight, that gives three practical choices.
 
-* **Extend a declaration.** Two plugins that interpret the same host flag differently can share the [library snapshot](../ui/windows/library.h). Let each declare which public fields it needs and interpret them in its own scene.
+* **Extend a declaration.** Two plugins that interpret the same host flag differently can share the [library snapshot](../sdk/client/qt/library.h). Let each declare which public fields it needs and interpret them in its own scene.
 * **Reuse a service.** A monitor picker and a session browser can declare different reads on the same [paired client](../sdk/runtime/src/control.rs). Share operation names, bounds and grants with negotiated control routes where useful. Keep HTTP replies and live message delivery with their respective transports.
 * **Extend a typed operation.** An eight-transition chord only needs more room in the [existing report batch](../sdk/runtime/src/desktop/provider.rs). A delayed release needs a focused wake on the same mapper. Both reuse the existing report validation. Neither requires a new plugin slot.
 
@@ -81,14 +81,14 @@ Reuse existing access. Pacing feedback and audio samples remain available to the
 
 ## Library and launch
 
-The [launcher bridge](../ui/windows/clientbridge.h) supplies [library snapshots](../ui/windows/library.h) and supported commands. [Client protocol](client-protocol.md) is one package-selected **data** binding. It reads shared settings once per invocation. It cannot execute a policy callback. A custom scene can keep private state and pass supported stream options without editing the stock scene.
+The [launcher bridge](../sdk/client/qt/client.h) supplies [library snapshots](../sdk/client/qt/library.h) and supported commands. [Client protocol](client-protocol.md) is one package-selected **data** binding. It reads shared settings once per invocation. It cannot execute a policy callback. A custom scene can keep private state and pass supported stream options without editing the stock scene.
 
 | Behavior and client evidence | Verdict | Minimum needed and who owns it |
 | --- | --- | --- |
 | [Nonary Qt shelf][shelf] and [Nightjar ordering][order] | Fits | Use `launcher-ui/1`, covers, app IDs and recents. Keep sort keys, favorites, local history, themes and controller navigation in the scene. Scope app IDs by library identity. |
 | [Nova refresh and backoff][refresh] | Fits | Schedule `refresh-library` while idle and diff snapshots in the scene. One bridge child runs at a time. This covers refresh of the standard library. |
 | [Athena store ID and shortcut flag][athena] and [Pyrolight multiple sources][sources] | Fits | Declare `app_fields`, preserve repeated strings and leading zeroes, then group or badge in the scene. Keep the normal launch ID. |
-| [alantian Qt cover invalidation][art] | Fits | Bind `artwork_revision`. Let the existing [cache](../ui/windows/artwork.h) discard late downloads. The provider chooses the revision field. |
+| [alantian Qt cover invalidation][art] | Fits | Bind `artwork_revision`. Let the existing [cache](../sdk/client/qt/artwork.h) discard late downloads. The provider chooses the revision field. |
 | [VipleStream VR catalog][vr] and [Eclipse co-op pane][coop] | Fits | An optional `applist` query selects rows at browse and launch preflight. Project tags such as VR kind with `app_fields`. A tile says nothing about stereo rendering or concurrent streams. |
 | [Nightjar game presets][profiles] | Fits | Choose supported codec, mode, pacing and bitrate arguments per app before `stream`. Keep inheritance and formulas in the scene. Respect [codec bounds](../sdk/runtime/src/session.rs). |
 | [Artemis display request][display], [Athena buffering hint][hints] and [Android 3D gamma preference][gamma] | Fits | Bind optional boolean, integer or token settings to `launch` and separately to `resume` where applicable. Use `requires` for positive boolean fields. Omit “auto” and preserve an explicit zero. |
@@ -132,7 +132,7 @@ A package cannot currently issue an authenticated request of its own. The [paire
 | [YunSeoJeong virtual mode change][resolution] | Extend | A paired write returns the host's decision. Keep width, height and rate choices in the provider. If the encoded size also changes, require renegotiation or a new stream. |
 | [Nightjar stream diagnosis and reversible trial][doctor] | Extend | Read a scoped snapshot, request a permitted change and retain the returned trial ID for undo. The provider owns diagnosis. The peer must validate the same stream and own reversal. |
 | [Nightjar remote clip and record controls][dvr] | Extend | A paired command and status read suffice for the out-of-stream UI when the peer records. No local frame access. In-stream control requires a negotiated message if the peer expects it. |
-| [Vibelight PyroWave bandwidth check][probe] | Fits | Reuse the [calibration bridge](../ui/windows/calibrationbridge.h) for the supported probe and budget. An alternate UI can select a recommendation. This does not give a provider raw probe packets. |
+| [Vibelight PyroWave bandwidth check][probe] | Fits | Reuse the [calibration bridge](../sdk/client/qt/calibrationbridge.h) for the supported probe and budget. An alternate UI can select a recommendation. This does not give a provider raw probe packets. |
 | [Nightjar USB forwarding][usb] | Engine | USB needs exclusive device access and a sustained, cancellable duplex transport. A successful HTTP upgrade only establishes the connection. |
 | [Moonlight Web peer connection][web-rtc] | Engine | Browser connections need their own negotiation, transport and lifecycle. Prefer a separate adapter or frontend if the desktop viewer is unnecessary. |
 

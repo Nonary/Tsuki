@@ -1,5 +1,7 @@
-#include "../discovery.h"
+#include <qt/discovery.h>
 #include <QtTest>
+
+using StreamingQt::Discovery;
 
 class DiscoveryTest : public QObject {
   Q_OBJECT

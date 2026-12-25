@@ -60,14 +60,17 @@ elif [[ ${1:-} == --self-test ]]; then
         fps=${profile%:*}
         awk -v fps="$fps" -v hz="${profile#*:}" -f scripts/whole-frame-duration.awk >"$scratch/duration"
         SOOKI_REPLAY_FPS=$fps "$scratch/replay" <"$scratch/duration" | check_timing >"$scratch/long"
-        # Every 40th picture is a projection. Its two adjacent source pairs
-        # lack valid original handoffs. The remaining 38/40 of a 300 s window
-        # must be on time.
+        # evaluated_us measures elapsed score history in both cases. For
+        # fixed-rate input the ordinary pair fraction measures original
+        # coverage. Each projection excludes both adjacent handoffs.
         awk -F, -v fps="$fps" 'NR>1 && ($3!=fps*301 || $33<300000000 ||
             $5!=(NR==2 ? 0 : int((fps*301+20)/40))) {exit 1}
             NR>1 && ($18!=1000000 || $25!=1000000) {exit 1}
-            NR==2 && ($19<299800000 || $19>300100000) {exit 1}
-            NR==3 && ($19<284500000 || $19>285500000) {exit 1}
+            NR>1 && ($19<299800000 || $19>300100000) {exit 1}
+            NR==3 {
+                original_us=$19*$12/$3
+                if (original_us<284500000 || original_us>285500000) exit 1
+            }
             END {if (NR!=3) exit 1}' "$scratch/long"
         # Ordinary VRR must not chase constant GPU/compositor latency or
         # silently start the FSR clock when the Vulkan worker is enabled.

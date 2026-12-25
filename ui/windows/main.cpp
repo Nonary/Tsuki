@@ -1,12 +1,12 @@
-#include "artwork.h"
+#include <qt/artwork.h>
 #include "clientbridge.h"
 #include "clirequest.h"
-#include "discovery.h"
-#include "LauncherPadDevices.h"
+#include <qt/discovery.h>
+#include <qt/paddevices.h>
 #include "LauncherApplication.h"
 #include "launcherpreferences.h"
 #include "launcherupdates.h"
-#include "launcheruiprovider.h"
+#include <qt/launcherscene.h>
 #include "pluginsettingshost.h"
 #include <QGuiApplication>
 #include <QIcon>
@@ -21,13 +21,17 @@
 #include <QWindow>
 #include <memory>
 
+using StreamingQt::Artwork;
+using StreamingQt::Discovery;
+using StreamingQt::LauncherPlugins;
+
 #ifndef MOONLIGHT7_UPDATE_REPO
 #define MOONLIGHT7_UPDATE_REPO ""
 #endif
 
 static int runLauncher(LauncherApplication &a, Client &c) {
-  LauncherInput::PadDevices devices;
-  LauncherInput::PadRouter router;
+  StreamingQt::LauncherInput::PadDevices devices;
+  StreamingQt::LauncherInput::PadRouter router;
   QTimer pad;
 
   QObject::connect(&pad, &QTimer::timeout, [&] {
@@ -38,7 +42,7 @@ static int runLauncher(LauncherApplication &a, Client &c) {
                          !a.launcher->property("sessionOwnsInput").toBool();
     if (!enabled)
       devices.suspend();
-    const auto samples = enabled ? devices.samples() : QVector<LauncherInput::Sample>{};
+    const auto samples = enabled ? devices.samples() : QVector<StreamingQt::LauncherInput::Sample>{};
     // Suspending polling (e.g. during playback) isn't a disconnect.
     if (enabled && window->property("gamepadConnected").toBool() != !samples.isEmpty())
       window->setProperty("gamepadConnected", !samples.isEmpty());
@@ -75,7 +79,7 @@ int main(int argc, char **argv) {
     for (auto scope : {QSettings::UserScope, QSettings::SystemScope})
       QSettings::setPath(QSettings::IniFormat, scope, smokeProfile->path());
   }
-  Discovery discovery;
+  Discovery discovery(launcherBackendPath());
   Client c;
   if (smoke)
     c.setAutoDiscovery(false);
@@ -150,12 +154,12 @@ int main(int argc, char **argv) {
     return 2;
   }
   const auto uiDirectory = QDir(QCoreApplication::applicationDirPath() + "/core-plugins");
-  const auto ui = loadLauncherUi(uiDirectory);
+  const auto ui = StreamingQt::loadLauncherUi(uiDirectory, launcherBackendPath());
   if (ui.scene.isEmpty()) {
     qCritical().noquote() << "Missing or incompatible launcher-ui/1 provider in" << uiDirectory.path();
     return 1;
   }
-  Artwork artwork;
+  Artwork artwork(launcherBackendPath());
   QNetworkAccessManager releaseNetwork;
   QQmlApplicationEngine e;
   e.rootContext()->setContextProperty("artwork", &artwork);

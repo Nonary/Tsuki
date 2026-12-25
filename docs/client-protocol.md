@@ -1,12 +1,12 @@
 # Client protocol providers
 
-To replace discovery, authentication and streaming together, see [streaming protocols](stream-providers.md).
+To replace discovery, authentication and streaming together, see [streaming protocols](../sdk/runtime/stream-providers.md).
 
 Use the optional `client-protocol/1` [package slot](core-plugins.md) when a paired GameStream host understands additional fields on an existing operation. The package supplies the field names and preference schema. The GameStream providers retain pairing, the selected PC, app, action, transport and connection lifetime. A repository plugin cannot install this binding.
 
 ## Packaging
 
-Place [client-protocol.json](../examples/providers/client-protocol.json) and [core.client-protocol.example.json](../examples/providers/core.client-protocol.example.json) in `core-plugins/` beside the backend. Use your own provider ID for distribution. The artifact filename must be the ID followed by `.json`. The limits are 64 KiB for the binding and 16 KiB for the data file. The [example commands](../examples/providers/README.md#add-paired-host-preferences) use a disposable package.
+Place [client-protocol.json](../sdk/client/examples/providers/client-protocol.json) and [core.client-protocol.example.json](../sdk/client/examples/providers/core.client-protocol.example.json) in `core-plugins/` beside the backend. Use your own provider ID for distribution. The artifact filename must be the ID followed by `.json`. The limits are 64 KiB for the binding and 16 KiB for the data file. The [example commands](../examples/providers/README.md#add-paired-host-preferences) use a disposable package.
 
 The binding uses ordinary [portable settings](plugin-protocol.md#portable-plugin-settings). The example requests no additional outgoing fields until the user changes a preference. Settings apply across PCs. Each invocation reads the binding and preferences once. Removing the binding restores stock behavior on the next invocation. A malformed explicit selection fails the dependent operation before sending it.
 

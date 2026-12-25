@@ -27,7 +27,7 @@ Install the [SDK runtime prerequisites](../sdk/runtime/README.md#run-without-an-
 
 ```sh
 cd Tsuki
-cargo fmt --all -- --check
+cargo fmt --package moonlight-7 -- --check
 cargo build --workspace --locked --offline
 cargo check --workspace --all-targets --locked --offline
 cargo test --workspace --locked --offline
@@ -51,10 +51,16 @@ rm -rf "$fixture_dir"
 
 Expect 60 H.264 access units, 60 decoded frames, 60 SDL presents, at least two luma transitions, and a released window/decoder. Run the same command with the `SDL_VIDEODRIVER` assignment removed on a responsive authorized Linux desktop to view the moving pattern. The dummy driver exercises software presentation without a physical window.
 
+For a real paired loopback stream, run `bash scripts/check-live-video.sh`.
+It passes Tsuki's backend and storage identity to the [SDK harness](../sdk/runtime/tests/check-live-video.sh).
+The harness uses a temporary profile and private virtual displays. See
+[SDK validation](../sdk/runtime/README.md#verify-on-linux) for optional audio,
+resume and VA-API recovery checks.
+
 ## Compare PyroWave decoding on Steam Deck
 
-Set `MOONLIGHT_QT` to the absolute path of a Moonlight Qt checkout with its
-PyroWave sources. From the Tsuki root, build the reference and candidate
+Use the [bundled SDK sources](../sdk/runtime/vendor/README.md). From the
+Tsuki root, build the reference and candidate
 with the same Qt, Vulkan and SDL2 toolchains. Install GNU patch, glslc and
 glslangValidator before running these commands.
 
@@ -65,7 +71,7 @@ for build in reference candidate; do
     mkdir -p "$build"
     (
         cd "$build" &&
-        qmake6 ../sdk/modules/client/pyro/linux.pro MOONLIGHT_QT="$MOONLIGHT_QT" PYRO_DECK_SHADERS="$shaders" &&
+        qmake6 ../sdk/modules/client/pyro/linux.pro PYRO_DECK_SHADERS="$shaders" &&
         make test_present
     ) || exit 1
 done

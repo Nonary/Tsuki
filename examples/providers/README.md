@@ -19,8 +19,8 @@ cc -std=c11 -shared -fPIC -O2 -Isdk/client/include sdk/client/examples/levels.c 
     -o "$pkg/core-plugins/core.video-filter.levels.so"
 cp sdk/client/examples/video-filter.json "$pkg/core-plugins/"
 "$pkg/moonlight-7" plugins check-media
-python3 examples/providers/settings.py "$pkg/moonlight-7"
-python3 examples/providers/settings.py "$pkg/moonlight-7" core.video-filter.levels \
+python3 sdk/client/examples/providers/settings.py "$pkg/moonlight-7"
+python3 sdk/client/examples/providers/settings.py "$pkg/moonlight-7" core.video-filter.levels \
     --set direction=Darker --set strength=9
 SDL_VIDEODRIVER=dummy "$pkg/moonlight-7" video-fixture sdk/runtime/assets/sweep-720p.h264au
 ```
@@ -51,11 +51,11 @@ The [pacing example](https://github.com/Nonary/Streaming-SDK/blob/main/client/ex
 
 ## Add paired host preferences
 
-Copy the [binding](client-protocol.json) and [declarations](core.client-protocol.example.json) into the same disposable package. The [client protocol guide](../../docs/client-protocol.md) explains each setting and the paired operations it affects.
+Copy the [binding](../../sdk/client/examples/providers/client-protocol.json) and [declarations](../../sdk/client/examples/providers/core.client-protocol.example.json) into the same disposable package. The [client protocol guide](../../docs/client-protocol.md) explains each setting and the paired operations it affects.
 
 ```sh
-cp examples/providers/{client-protocol,core.client-protocol.example}.json "$pkg/core-plugins/"
-python3 examples/providers/settings.py "$pkg/moonlight-7" core.client-protocol.example
+cp sdk/client/examples/providers/{client-protocol,core.client-protocol.example}.json "$pkg/core-plugins/"
+python3 sdk/client/examples/providers/settings.py "$pkg/moonlight-7" core.client-protocol.example
 python3 scripts/test-client-protocol.py --backend "$pkg/moonlight-7"
 ```
 
@@ -82,7 +82,7 @@ The first invocation works before a launcher scene exists. The second uses [Main
 
 A Qt scene can call `backend.plugins.showSettings()` for all pages or pass a plugin ID to focus one. To draw your own controls, request `backend.plugins.run("state", [])`, wait for `changed` with `!busy && ok`, then use `settingsPages`. Send the original page revision and full override map with `run("save-settings", [page.id, page.revision, JSON.stringify(overrides)])`. Serialize requests while the bridge is busy. Treat all labels as plain text.
 
-A different toolkit can implement the [same protocol](../../docs/plugin-protocol.md#portable-plugin-settings) directly. [settings.py](settings.py) uses only the Python standard library. A frontend that starts streams directly must also opt into installed repository operations with `--managed-plugins`. The Qt host already does this for launcher streams.
+A different toolkit can implement the [same protocol](../../docs/plugin-protocol.md#portable-plugin-settings) directly. [settings.py](../../sdk/client/examples/providers/settings.py) uses only the Python standard library. A frontend that starts streams directly must also opt into installed repository operations with `--managed-plugins`. The Qt host already does this for launcher streams.
 
 ## Exercise the boundaries
 

@@ -4,6 +4,8 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+using StreamingQt::CalibrationBridge;
+
 // Fake process output exercises only the trust/lifetime/persistence boundary.
 // Rust tests separately exercise the real transport and counters.
 class CalibrationTest : public QObject {

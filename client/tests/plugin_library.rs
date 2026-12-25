@@ -23,6 +23,18 @@ fn scratch() -> TempDir {
     builder.prefix("m7-library-").tempdir().unwrap()
 }
 
+// Each portable test needs a different executable path, never different
+// executable bytes. A hard link avoids opening a writer that another
+// concurrent fork can briefly inherit and cause ETXTBSY on Linux.
+fn stage_backend(path: &Path) {
+    #[cfg(unix)]
+    if fs::hard_link(BIN, path).is_ok() {
+        return;
+    }
+    // The temporary directory can be on a different filesystem.
+    fs::copy(BIN, path).unwrap();
+}
+
 struct Cli {
     home: TempDir,
     exe: PathBuf,
@@ -159,7 +171,10 @@ fn official_library_lifecycle_survives_independent_cli_launches() {
         item(&fresh, "available", FILTER)["contract"],
         "post-process/luma-lut/1"
     );
-    assert_eq!(item(&fresh, "providers", "core.grayscale")["version"], streaming_client::RUNTIME_VERSION);
+    assert_eq!(
+        item(&fresh, "providers", "core.grayscale")["version"],
+        streaming_client::RUNTIME_VERSION
+    );
 
     let installed = install_filter(&c);
     let row = item(&installed, "installed", FILTER);
@@ -220,7 +235,7 @@ fn settings_survive_ui_swaps_and_reject_cross_owner_or_stale_writes() {
     let mut c = Cli::fresh();
     let package = scratch();
     c.exe = package.path().join(Path::new(BIN).file_name().unwrap());
-    fs::copy(BIN, &c.exe).unwrap();
+    stage_backend(&c.exe);
     fs::write(package.path().join("portable.dat"), "").unwrap();
     let root = package.path().join("core-plugins");
     let scenes = if cfg!(windows) {
@@ -331,7 +346,7 @@ fn portable_protocol_settings_require_a_valid_package_and_survive_replacement() 
     let mut c = Cli::fresh();
     let package = scratch();
     c.exe = package.path().join(Path::new(BIN).file_name().unwrap());
-    fs::copy(BIN, &c.exe).unwrap();
+    stage_backend(&c.exe);
     fs::write(package.path().join("portable.dat"), "").unwrap();
     let dir = package.path().join("core-plugins");
     fs::create_dir(&dir).unwrap();
@@ -387,15 +402,23 @@ fn only_plugins_that_want_the_same_thing_need_a_choice() {
     let mut c = Cli::fresh();
     let package = scratch();
     c.exe = package.path().join(Path::new(BIN).file_name().unwrap());
-    fs::copy(BIN, &c.exe).unwrap();
+    stage_backend(&c.exe);
     fs::write(package.path().join("portable.dat"), "").unwrap();
     let dir = package.path().join("core-plugins");
     fs::create_dir(&dir).unwrap();
     let add = |slot: &str, name: &str, version: &str, more: Value| {
         let id = format!("core.{slot}.{name}");
-        fs::write(dir.join(format!("{id}{}", std::env::consts::DLL_SUFFIX)), "x").unwrap();
-        let mut binding = json!({"id": id, "name": name, "version": version, "contract": format!("{slot}/1")});
-        binding.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        fs::write(
+            dir.join(format!("{id}{}", std::env::consts::DLL_SUFFIX)),
+            "x",
+        )
+        .unwrap();
+        let mut binding =
+            json!({"id": id, "name": name, "version": version, "contract": format!("{slot}/1")});
+        binding
+            .as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
         fs::write(dir.join(format!("{slot}.{name}.json")), binding.to_string()).unwrap();
         id
     };
@@ -403,20 +426,43 @@ fn only_plugins_that_want_the_same_thing_need_a_choice() {
     // Any number of overlays, a zoom, a split screen and a key: no question.
     add("video-draw", "menu", "1.0.0", json!({}));
     add("video-draw", "cursor", "1.0.0", json!({}));
-    let zoom = add("video-draw", "zoom", "1.0.0", json!({"claims": ["picture.view"]}));
-    add("video-draw", "split", "1.0.0", json!({"claims": ["picture.place"]}));
-    add("desktop-input", "menu", "1.0.0", json!({"claims": ["input.key.F8"]}));
+    let zoom = add(
+        "video-draw",
+        "zoom",
+        "1.0.0",
+        json!({"claims": ["picture.view"]}),
+    );
+    add(
+        "video-draw",
+        "split",
+        "1.0.0",
+        json!({"claims": ["picture.place"]}),
+    );
+    add(
+        "desktop-input",
+        "menu",
+        "1.0.0",
+        json!({"claims": ["input.key.F8"]}),
+    );
     add("desktop-input", "watch", "1.0.0", json!({"claims": []}));
     assert_eq!(choices(&c), Vec::<Value>::new());
 
     // A second zoom clashes with the first over that alone.
-    let lens = add("video-draw", "lens", "1.0.0", json!({"claims": ["picture.view"]}));
+    let lens = add(
+        "video-draw",
+        "lens",
+        "1.0.0",
+        json!({"claims": ["picture.view"]}),
+    );
     let asked = choices(&c);
     assert_eq!(asked.len(), 1);
     assert_eq!(asked[0]["claim"], "picture.view");
     assert_eq!(asked[0]["needed"], true);
     assert_eq!(asked[0]["active"], json!([]));
-    assert_eq!(asked[0]["options"], json!([{"id": lens, "runs": [lens]}, {"id": zoom, "runs": [zoom]}]));
+    assert_eq!(
+        asked[0]["options"],
+        json!([{"id": lens, "runs": [lens]}, {"id": zoom, "runs": [zoom]}])
+    );
     // Only an answer to that question is accepted.
     for (claim, pick, code) in [
         ("picture.view", "core.video-draw.menu", "stale_settings"),
@@ -432,11 +478,21 @@ fn only_plugins_that_want_the_same_thing_need_a_choice() {
 
     // An update of the new one that supports the old one ends the question,
     // whatever the user picked. The old one stays as it is.
-    add("video-draw", "lens", "1.1.0", json!({"claims": ["picture.view"], "supports": {(zoom.clone()): ">=1.0, <2"}}));
+    add(
+        "video-draw",
+        "lens",
+        "1.1.0",
+        json!({"claims": ["picture.view"], "supports": {(zoom.clone()): ">=1.0, <2"}}),
+    );
     assert_eq!(choices(&c), Vec::<Value>::new());
     // The old one moves past the versions it was made for. The answer from
     // before still holds.
-    add("video-draw", "zoom", "2.0.0", json!({"claims": ["picture.view"]}));
+    add(
+        "video-draw",
+        "zoom",
+        "2.0.0",
+        json!({"claims": ["picture.view"]}),
+    );
     assert_eq!(choices(&c)[0]["needed"], false);
     assert_eq!(choices(&c)[0]["active"], json!([zoom]));
 }
@@ -447,7 +503,7 @@ fn settings_follow_the_selected_binding_and_require_explicit_schema_repair() {
     let mut c = Cli::fresh();
     let package = scratch();
     c.exe = package.path().join(Path::new(BIN).file_name().unwrap());
-    fs::copy(BIN, &c.exe).unwrap();
+    stage_backend(&c.exe);
     let dir = package.path().join("core-plugins");
     fs::create_dir(&dir).unwrap();
     let provider = "core.video-filter.test";
@@ -504,7 +560,7 @@ fn portable_backend_and_enabled_package_move_together() {
         dir.mode(0o700);
     }
     dir.recursive(false).create(&original).unwrap();
-    fs::copy(BIN, original.join(name)).unwrap();
+    stage_backend(&original.join(name));
     fs::write(original.join("portable.dat"), "").unwrap();
     let mut c = Cli::fresh();
     c.exe = original.join(name);
@@ -690,11 +746,17 @@ fn stream_accepts_a_signed_controller_map_and_rejects_a_second_mapping() {
     let endpoint = "127.0.0.1:9";
     let map = "--pad-map=.";
     let trust = "--plugin-key=publisher.pem";
-    assert!(cli.stream(endpoint, &[map, trust]).contains("no authenticated pairing profile"));
+    assert!(
+        cli.stream(endpoint, &[map, trust])
+            .contains("no authenticated pairing profile")
+    );
     assert!(
         cli.stream(endpoint, &[map, trust, "--pad=1,0,0,0"])
             .contains("built-in face swap")
     );
     fs::write(home.join("module.m7"), &module[..module.len() - 1]).unwrap();
-    assert!(cli.stream(endpoint, &[map, trust]).contains("could not be verified"));
+    assert!(
+        cli.stream(endpoint, &[map, trust])
+            .contains("could not be verified")
+    );
 }

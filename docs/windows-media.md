@@ -67,8 +67,8 @@ using those textures. Older DLLs, incompatible mappings, and operations that
 need CPU pixels keep the ordinary buffered path.
 
 On Windows, build `sdk\modules\client\pyro\build.cmd` and run
-`sdk\modules\client\pyro\test-renderer.cmd` before publishing. The build expects
-the Qt 93c43e74 static library and framing objects. The test uses an independent
+`sdk\modules\client\pyro\test-renderer.cmd` before publishing. The [SDK build](../sdk/runtime/README.md#verify-on-windows)
+compiles the pinned codec and framing directly with x64 MSVC and Qt 6 qmake. The test uses an independent
 encoder to exercise all four profiles, check negotiated sample values and plane
 sizes, drop detail and critical packets, and verify recovery on a complete
 frame. It requires Vulkan but no pairing or display window.

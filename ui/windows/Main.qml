@@ -545,11 +545,11 @@ ApplicationWindow {
             note = qsTr("FSR Frame Smoothing is still saving. Start the stream once it finishes.");
             return false;
         }
+        const presentation = Qt.platform.os === "linux" ? presentRows.sdlPresentation : "--presentation=" + presentRows.request;
+        const videoArgs = [presentation, "--vrr=" + videoSettings.request, "--decoder=" + (decodeChoice.currentValue || "auto")];
         if (demoSelected) {
             if (id !== "test-stream" || !launcherPreferences.testMode) return false;
-            const args = Qt.platform.os === "windows" ? ["--presentation=" + presentRows.request,
-                "--vrr=" + videoSettings.request, "--decoder=" + (decodeChoice.currentValue || "auto")] : [];
-            if (Qt.platform.os === "linux") args.push(presentRows.sdlPresentation, "--vrr=" + videoSettings.request);
+            const args = Qt.platform.os === "windows" || Qt.platform.os === "linux" ? videoArgs : [];
             if (presentRows.requestUltraLowLatency) args.push("--ultra-low-latency");
             if (stats.checked) args.push("--stats");
             task = "demo-video";
@@ -569,15 +569,9 @@ ApplicationWindow {
         // snapshot from before a CLI edit) must never gate an unrelated stream.
         let args = [id, resume ? "--resume" : "--launch",
             "--mode=" + modeRows.streamWidth + "x" + modeRows.streamHeight + "x" + modeRows.fps,
-            "--bitrate=" + rate.value];
-        if (Qt.platform.os === "linux") {
-            args.push(presentRows.sdlPresentation, "--vrr=" + videoSettings.request);
-            if (repairSettings.available)
-                args.push("--repair-tolerance-us=" + repairSettings.toleranceUs);
-        } else {
-            args.push("--presentation=" + presentRows.request, "--decoder=" + (decodeChoice.currentValue || "auto"),
-                "--vrr=" + videoSettings.request);
-        }
+            "--bitrate=" + rate.value, ...videoArgs];
+        if (Qt.platform.os === "linux" && repairSettings.available)
+            args.push("--repair-tolerance-us=" + repairSettings.toleranceUs);
         if (presentRows.requestUltraLowLatency)
             args.push("--ultra-low-latency");
         if (rate.pyro && pace.value)

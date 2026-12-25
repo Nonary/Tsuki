@@ -7,8 +7,8 @@ Each **slot** is a versioned operation. A distributor selects its implementation
 | Contract | Binding in `core-plugins/` | ID family | Default when absent |
 | --- | --- | --- | --- |
 | `launcher-ui/1` | `launcher-ui.json` | `core.launcher-ui` | Normal Qt startup fails. The standalone settings window still works. |
-| [`host-provider/1`](stream-providers.md) | `host-provider.json` | `core.host-provider` | Linked GameStream discovery, pairing, library and authorization |
-| [`session-provider/1`](stream-providers.md) | `session-provider.json` | `core.session-provider` | Linked GameStream negotiation and transport |
+| [`host-provider/1`](../sdk/runtime/stream-providers.md) | `host-provider.json` | `core.host-provider` | Linked GameStream discovery, pairing, library and authorization |
+| [`session-provider/1`](../sdk/runtime/stream-providers.md) | `session-provider.json` | `core.session-provider` | Linked GameStream negotiation and transport |
 | [`client-protocol/1`](client-protocol.md) | `client-protocol.json` | `core.client-protocol` | Standard paired requests, library rows and stream negotiation |
 | [`session-hooks/1`](sdk-extensions.md#stream-callbacks) | `session-hooks.json` | `core.session-hooks` | No extension worker or extra observations |
 | `video-pacing/1` | `video-pacing.json` | `core.vrr` | Standard presentation without policy pacing |
@@ -25,7 +25,7 @@ Each **slot** is a versioned operation. A distributor selects its implementation
 
 All but three of these contracts can hold [several plugins](#run-several-plugins-together).
 
-Select both streaming providers together. The viewer lends the session provider [`stream-io/1`](stream-providers.md#stream-io) during callbacks. It needs no binding. The `client-protocol/1` and `session-hooks/1` extensions apply to GameStream.
+Select both streaming providers together. The viewer lends the session provider [`stream-io/1`](../sdk/runtime/stream-providers.md#stream-io) during callbacks. It needs no binding. The `client-protocol/1` and `session-hooks/1` extensions apply to GameStream.
 
 The launcher reads `core-plugins/` beside the Qt executable. The other slots live beside the backend. On Windows the launcher directory is `UI/` under the package root. The launcher artifact uses `.rcc`, client protocol uses `.json`, pacing uses `.dll`, and native media providers use the platform extension `.dll`, `.so` or `.dylib`. Use the exact ID as the filename stem, with no `lib` prefix.
 
@@ -129,7 +129,7 @@ invalidates open edit snapshots for that provider.
 
 | Owner | Where to declare fields | How to consume effective values |
 | --- | --- | --- |
-| Client protocol | Declare settings in the [binding](../examples/providers/client-protocol.json). | Reference the keys in the [data file](../examples/providers/core.client-protocol.example.json). The backend validates fields, grants and operation scope. |
+| Client protocol | Declare settings in the [binding](../sdk/client/examples/providers/client-protocol.json). | Reference the keys in the [data file](../sdk/client/examples/providers/core.client-protocol.example.json). The backend validates fields, grants and operation scope. |
 | Native package module | `settings` array in its binding, as in [Luma levels](https://github.com/Nonary/Streaming-SDK/blob/main/client/examples/video-filter.json) | Read `info->settings` in `open`. Use [`m7_setting`](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/provider_settings.h) with a declared key. |
 | Qt scene | Same array in [`launcher-ui.json`](../examples/providers/launcher/launcher-ui.json) | Read the matching page in `backend.plugins.settingsPages` after a successful state read. Observe the next reply to apply changes immediately. |
 | Linked Rust provider | Pass a field builder to `builtin!` alongside the provider, as in [Grayscale](../sdk/runtime/src/video/layers.rs) | Use `Preferences::linked(Self::MODULE)` when creating the instance. |

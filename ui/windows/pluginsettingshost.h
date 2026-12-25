@@ -1,6 +1,6 @@
 #pragma once
 
-#include "launcherplugins.h"
+#include <qt/launcherplugins.h>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QWindow>
@@ -10,11 +10,11 @@
 // this one, or omit the plugin manager altogether.
 class PluginSettingsHost {
   QQmlEngine &engine;
-  LauncherPlugins &manager;
+  StreamingQt::LauncherPlugins &manager;
   std::unique_ptr<QWindow> window;
 
 public:
-  PluginSettingsHost(QQmlEngine &engine, LauncherPlugins &manager)
+  PluginSettingsHost(QQmlEngine &engine, StreamingQt::LauncherPlugins &manager)
       : engine(engine), manager(manager) {}
 
   QWindow *open(QWindow *parent, const QString &owner) {

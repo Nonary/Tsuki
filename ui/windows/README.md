@@ -6,7 +6,7 @@ Tsuki uses a single minimal dark interface with [Inter](assets/Inter-OFL.txt) an
 * **Library** shows the selected title, host, stream settings and **Play** or **Resume**. Press **Ctrl+F** to filter a multi-game library by words in the title. Press **Esc** to clear the filter and return to the previous selection. **Menu** or **X** opens details.
 * **Settings** has a searchable desktop layout and a larger controller layout. With a controller attached, use a controller or touch to open the larger form. **Ctrl+F** searches desktop settings. The footer follows the controller family and face button mapping.
 
-Tsuki uses the adjacent Rust backend. Switching hosts clears the library. Only an authenticated response supplies app IDs. Qt preferences never store pairing PINs or keys. The existing Moonlight 7 executable names, Windows package directory, desktop shortcut path and settings IDs stay in place for compatibility.
+Tsuki uses the [SDK Qt adapter](../../sdk/client/qt/README.md) with its Rust backend. Keep `sdk/client/qt` and `sdk/client/qml` beside the app source when copying build inputs. On Linux, the launcher opens `moonlight-7` in its own directory. On Windows, `UI\Moonlight7.exe` opens `moonlight-7-ui-backend.exe` in the package root. Switching hosts clears the library. Only an authenticated response supplies app IDs. Qt preferences never store pairing PINs or keys. The existing Moonlight 7 executable names, Windows package directory, desktop shortcut path and settings IDs stay in place for compatibility.
 
 Enable **Settings → Diagnostics → Test mode** to add an already-paired **Demo PC**
 to the PCs page. **Demo PC → Test Stream → Play** opens the real viewer for ten
@@ -177,14 +177,14 @@ budget is an observed passing rate under a bounded test, not a link speed or
 playback guarantee. Packet pace is measured separately from the displayed image
 budget, at the rate/pace pair used in the probe.
 
-Rebuild the adjacent `moonlight7-pyro.dll` with `sdk/modules/client/pyro/build.cmd`.
-The benchmark encodes a generated workload, then times the playback provider's
-Vulkan parser/decode/readback path; it does not time rendering, scanout or host
-encoding. The HDR column requires active HDR on the default Windows viewer
-monitor. The [Linux Vulkan build](../../docs/linux-runbook.md#pyrowave-on-linux)
-plays 8-bit and 10-bit PyroWave streams in 4:2:0 and 4:4:4 with optional
-FSR Frame Smoothing. HDR requires a compatible 10-bit HDR10 surface.
-The calibration benchmark still requires Windows.
+On Windows, build the adjacent `moonlight7-pyro.dll` with
+`sdk/modules/client/pyro/build.cmd`. The [Linux Vulkan build](../../docs/linux-runbook.md#compare-pyrowave-decoding-on-steam-deck)
+uses the linked SDK decoder. Both can benchmark generated SDR workloads in
+4:2:0 and 4:4:4. The benchmark measures Vulkan parsing, decoding and readback.
+Rendering, scanout and host encoding fall outside that measurement. The HDR
+column requires confirmed active HDR on the default Windows viewer monitor.
+Linux can play 10-bit HDR10 video on compatible surfaces and tone map to SDR.
+
 Selecting a measured cell explicitly saves size, FPS, codec/chroma, HDR, manual
 wire bitrate (including overhead) and packet pace as one endpoint-profile
 update. Testing, Back, Cancel, and stale results do not save. Windows DLL

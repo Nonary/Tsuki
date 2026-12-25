@@ -51,7 +51,7 @@ and edit revision. Save the complete override object as a single JSON argument.
 Use `{}` to reset that owner. A stale revision requires a fresh read. Saving a
 page leaves enablement and running sessions unchanged. See the
 [portable settings protocol](plugin-protocol.md#portable-plugin-settings) and
-[Python example](../examples/providers/settings.py). The media check loads
+[Python example](../sdk/client/examples/providers/settings.py). The media check loads
 the selected package libraries for an ABI check without opening any devices.
 
 ## Offline verification

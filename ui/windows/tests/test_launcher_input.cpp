@@ -1,10 +1,10 @@
 #include "../LauncherApplication.h"
-#include "../LauncherPadDevices.h"
+#include <qt/paddevices.h>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QtQuickTest/quicktest.h>
 
-using namespace LauncherInput;
+using namespace StreamingQt::LauncherInput;
 
 class FakeDevices : public QObject {
   Q_OBJECT
@@ -42,6 +42,19 @@ public:
 
   Q_INVOKABLE bool sdlVirtualPad() {
 #ifdef LAUNCHER_SDL_GAMEPAD
+    // An existing SDL owner must get its event preference back on handoff.
+    if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD))
+      return false;
+    SDL_SetGamepadEventsEnabled(true);
+    bool restored = false;
+    {
+      PadDevices nested;
+      nested.releaseForPlayback();
+      restored = SDL_GamepadEventsEnabled();
+    }
+    SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
+    if (!restored)
+      return false;
     PadDevices devices;
     for (int session = 0; session < 2; ++session) {
       devices.releaseForPlayback();
