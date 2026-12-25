@@ -10,6 +10,14 @@ fixture=$(dirname "$0")/../../client/assets/sweep-720p.h264au
     awk '{ print } /video totals: access units 60, decoded 60, submitted 60/ { ok=1 } END { exit !ok }'
 if [[ $(uname) == Linux ]]; then
     "$bin/moonlight-7" plugins check-pacing --require-timing-proposals
+    "$bin/Moonlight7" --smoke-test
+    "$bin/Moonlight7" --test-plugin-settings
+else
+    # macOS has no system timeout command. Bound each GUI process separately.
+    python3 - "$bin/Moonlight7" <<'PYTHON'
+import subprocess
+import sys
+for mode in ("--smoke-test", "--test-plugin-settings"):
+    subprocess.run([sys.argv[1], mode], timeout=60, check=True)
+PYTHON
 fi
-"$bin/Moonlight7" --smoke-test
-"$bin/Moonlight7" --test-plugin-settings

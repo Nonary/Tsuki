@@ -69,6 +69,11 @@ plutil -replace NSBonjourServices -json '["_nvstream._tcp"]' "$plist"
     done
     macdeployqt "$app" -qmldir="$PWD/ui/windows" -executable="$bin/moonlight-7"
 )
+# Keep the native Cocoa backend for users. Hosted Intel runners can block
+# on a desktop dialog, so package the same offscreen backend used pre-deploy.
+platforms="$app/Contents/PlugIns/platforms"
+test -f "$platforms/libqcocoa.dylib"
+cp "$(qmake -query QT_INSTALL_PLUGINS)/platforms/libqoffscreen.dylib" "$platforms/"
 # Fail if either entry point or a shipped library still resolves to the build host.
 find "$app" -type f \( -name '*.dylib' -o -name '*.so' -o -perm -111 \) -print0 |
 while IFS= read -r -d '' item; do
@@ -88,8 +93,7 @@ for exe in Moonlight7 moonlight-7; do
     lipo "$bin/$exe" -verify_arch "$(uname -m)"
 done
 unset QT_PLUGIN_PATH QML2_IMPORT_PATH QML_IMPORT_PATH DYLD_LIBRARY_PATH DYLD_FRAMEWORK_PATH
-# Exercise the bundled Cocoa plugin on the hosted runner's desktop.
-QT_QPA_PLATFORM=cocoa bash packaging/ci/smoke.sh "$bin"
+QT_QPA_PLATFORM=offscreen bash packaging/ci/smoke.sh "$bin"
 ln -s /Applications build/dmg/Applications
 image="dist/Tsuki-macOS-$arch-$VERSION.dmg"
 hdiutil create -volname Tsuki -srcfolder build/dmg -format UDZO "$image"
