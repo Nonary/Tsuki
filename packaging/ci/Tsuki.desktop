@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Tsuki
+Exec=Moonlight7
+Icon=io.github.Nonary.Sooki
+Categories=Game;Network;
+Terminal=false

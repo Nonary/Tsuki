@@ -236,11 +236,9 @@ Reduced motion removes the page fade and shelf highlight movement.
 About opens the setup guide and community in the browser. Update checks are
 manual; Advanced controls whether they include prereleases and nightlies. A
 release build can set `MOONLIGHT7_UPDATE_REPO=owner/repository` in the build
-environment before invoking qmake (or `build.cmd`). Point it at a public GitHub
-repository publishing **Moonlight 7** releases, not Moonlight Qt. The checker
-accepts newer SemVer release tags (optional `v`, no `+` build metadata) with
-an uploaded `Moonlight7-Windows-<x64|x86|arm64>-<version>.zip` for the build's
-architecture. Without a configured source, private builds make no request
+environment before invoking qmake (or `build.cmd`). The [release builds](../../docs/releases.md) use
+`Nonary/Tsuki`. The checker looks for a newer SemVer tag (optional `v`) with a
+completed download for this architecture and platform. Without a configured source, private builds make no request
 and report that no source is configured. Download opens the release page; it
 does not install, save, or dismiss an update. Dismiss suppresses that version
 for this feed and architecture; a newer release can still be offered.

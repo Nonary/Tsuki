@@ -574,7 +574,7 @@ ApplicationWindow {
             args.push(presentRows.sdlPresentation, "--vrr=" + videoSettings.request);
             if (repairSettings.available)
                 args.push("--repair-tolerance-us=" + repairSettings.toleranceUs);
-        } else {
+        } else if (Qt.platform.os === "windows") {
             args.push("--presentation=" + presentRows.request, "--decoder=" + (decodeChoice.currentValue || "auto"),
                 "--vrr=" + videoSettings.request);
         }

@@ -19,6 +19,9 @@ unix {
     CONFIG += link_pkgconfig
     PKGCONFIG += sdl3
     DEFINES += LAUNCHER_SDL_GAMEPAD
+} else:!isEmpty(MDNS_PREFIX) {
+    INCLUDEPATH += $$quote($$MDNS_PREFIX/include) $$quote($$MDNS_PREFIX/include/qmdnsengine)
+    LIBS += $$quote($$MDNS_PREFIX/lib/qmdnsengine.lib)
 } else {
 MDNS = $$clean_path($$(USERPROFILE)/sources/moonlight-qt/qmdnsengine)
 INCLUDEPATH += $$MDNS/qmdnsengine/src/include $$MDNS

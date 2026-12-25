@@ -11,7 +11,7 @@ ColumnLayout {
     property bool pacing: false
     property bool vrr: false
     property bool ultraLowLatency: false
-    readonly property bool requestUltraLowLatency: vsync && ultraLowLatency
+    readonly property bool requestUltraLowLatency: (Qt.platform.os === "windows" || Qt.platform.os === "linux") && vsync && ultraLowLatency
     readonly property bool adaptive: vrr || requestUltraLowLatency
     readonly property string effectiveMode: adaptive ? "borderless" : savedMode
     // SDL uses desktop fullscreen for both adaptive and fullscreen playback.

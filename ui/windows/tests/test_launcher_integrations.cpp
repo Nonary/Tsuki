@@ -62,6 +62,14 @@ public:
 static QJsonObject release(QString version, bool pre = false,
                            QString arch = "x64", QString state = "uploaded",
                            bool draft = false) {
+#ifdef Q_OS_MACOS
+  const auto name = QString("Tsuki-macOS-%1-%2.dmg").arg(arch, version);
+#elif defined(Q_OS_LINUX)
+  const auto name = QString("Tsuki-Linux-%1-%2.%3").arg(
+      arch, version, qEnvironmentVariableIsSet("FLATPAK_ID") ? "flatpak" : "AppImage");
+#else
+  const auto name = QString("Tsuki-Windows-%1-%2-portable.zip").arg(arch, version);
+#endif
   return {{"draft", draft},
           {"prerelease", pre},
           {"tag_name", "v" + version},
@@ -69,8 +77,7 @@ static QJsonObject release(QString version, bool pre = false,
            QJsonArray{QJsonObject{
                {"state", state},
                {"size", 10},
-               {"name",
-                QString("Moonlight7-Windows-%1-%2.zip").arg(arch, version)}}}}};
+               {"name", name}}}}};
 }
 
 class LauncherIntegrations : public QObject {

@@ -1,0 +1,176 @@
+name: Desktop packages
+
+on:
+  pull_request:
+  push:
+    branches: [main, 'ci/**']
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Leave blank to test. On main, enter X.Y.Z to build and publish vX.Y.Z.'
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - id: version
+        env:
+          REQUESTED: ${{ github.event.release.tag_name || inputs.version }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && -n "$REQUESTED" && "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "::error::Publish only from main. Leave version blank for a test."
+            exit 1
+          fi
+          version=$(python3 packaging/ci/version.py "$REQUESTED")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  package:
+    needs: prepare
+    name: ${{ matrix.package }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {package: AppImage, os: ubuntu-24.04}
+          - {package: Flatpak, os: ubuntu-26.04}
+          - {package: Windows, os: windows-2025}
+          - {package: macOS-arm64, os: macos-26}
+          - {package: macOS-x64, os: macos-26-intel}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          submodules: true
+          persist-credentials: false
+      - name: Prepare matching application, SDK and setup sources
+        shell: bash
+        run: |
+          py=python3
+          if [[ "$RUNNER_OS" == "Windows" ]]; then py=python; fi
+          "$py" packaging/ci/version.py "$VERSION"
+          "$py" packaging/ci/sources.py
+      - name: Fetch locked Rust dependencies
+        if: runner.os != 'Windows'
+        run: |
+          cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
+
+      - name: Install KDE SDK and runtime
+        if: matrix.package == 'Flatpak'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak ostree
+          flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub org.kde.Sdk//6.11 org.kde.Platform//6.11
+      - name: Build and import Flatpak
+        if: matrix.package == 'Flatpak'
+        run: bash packaging/ci/flatpak.sh
+
+      - name: Set up UCRT64
+        if: runner.os == 'Windows'
+        id: msys
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-openssl mingw-w64-ucrt-x86_64-opus
+            mingw-w64-ucrt-x86_64-sdl2-compat mingw-w64-ucrt-x86_64-ffmpeg
+      - name: Compile Windows backend and media providers
+        if: runner.os == 'Windows'
+        shell: powershell
+        env:
+          MSYS_DIR: ${{ steps.msys.outputs.msys2-location }}
+        run: ./packaging/ci/windows-backend.ps1 -Msys $env:MSYS_DIR
+      - name: Set up x64 MSVC
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
+
+      - name: Install Qt
+        if: matrix.package != 'Flatpak'
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
+        with:
+          version: '6.10.3'
+          cache: true
+      - name: Build and check setup and portable ZIP
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./packaging/ci/windows.ps1
+      - name: Build and check macOS disk image
+        if: runner.os == 'macOS'
+        run: |
+          brew install ninja pkgconf ffmpeg sdl2 sdl3 opus openssl@3
+          bash packaging/ci/macos.sh
+      - name: Build and test Linux client and AppImage
+        if: matrix.package == 'AppImage'
+        run: |
+          bash packaging/ci/linux-deps.sh
+          bash packaging/ci/build-unix.sh
+          bash packaging/ci/check-linux.sh
+          bash packaging/ci/appimage.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: package-${{ matrix.package }}
+          path: dist/*
+          compression-level: 0
+          if-no-files-found: error
+
+  verify:
+    needs: [prepare, package]
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: dist
+      - run: bash packaging/ci/verify.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: checksums
+          path: dist/SHA256SUMS
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.version != '' && github.ref == 'refs/heads/main')
+    needs: [prepare, verify]
+    runs-on: ubuntu-24.04
+    concurrency: release-${{ needs.prepare.outputs.version }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Attach verified files to this exact release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_ID: ${{ github.event.release.id }}
+        run: bash packaging/ci/publish.sh

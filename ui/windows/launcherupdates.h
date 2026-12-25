@@ -179,8 +179,14 @@ private:
           (!notifyPrereleases() &&
            (parsed.size() > 3 || release.value("prerelease").toBool())))
         continue;
-      const auto assetName =
-          QString("Moonlight7-Windows-%1-%2.zip").arg(arch, version);
+#ifdef Q_OS_MACOS
+      const auto assetName = QString("Tsuki-macOS-%1-%2.dmg").arg(arch, version);
+#elif defined(Q_OS_LINUX)
+      const auto assetName = QString("Tsuki-Linux-%1-%2.%3").arg(
+          arch, version, qEnvironmentVariableIsSet("FLATPAK_ID") ? "flatpak" : "AppImage");
+#else
+      const auto assetName = QString("Tsuki-Windows-%1-%2-portable.zip").arg(arch, version);
+#endif
       for (const auto &entry : release.value("assets").toArray()) {
         const auto asset = entry.toObject();
         if (asset.value("name").toString() == assetName &&

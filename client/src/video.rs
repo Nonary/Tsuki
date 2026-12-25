@@ -1046,7 +1046,7 @@ impl Output {
         let sdl = sdl2::init()?;
         let video = sdl.video()?;
         let driver = video.current_video_driver();
-        if !fixture && !matches!(driver, "wayland" | "x11" | "windows") {
+        if !fixture && !matches!(driver, "wayland" | "x11" | "windows" | "cocoa") {
             return Err("live stream requires a native desktop window".into());
         }
         let title = if fixture {
