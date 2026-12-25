@@ -52,6 +52,9 @@ ln -s ../Resources/core-plugins "$bin/core-plugins"
 plist="$app/Contents/Info.plist"
 plutil -replace CFBundleIdentifier -string io.github.Nonary.Tsuki "$plist"
 plutil -replace CFBundleDisplayName -string Tsuki "$plist"
+plutil -replace CFBundleName -string Tsuki "$plist"
+plutil -replace CFBundleShortVersionString -string "$VERSION" "$plist"
+plutil -replace CFBundleVersion -string "$VERSION" "$plist"
 plutil -replace NSLocalNetworkUsageDescription -string 'Discover and connect to your streaming PC.' "$plist"
 plutil -replace NSBonjourServices -json '["_nvstream._tcp"]' "$plist"
 # Qt Quick pulls in QtSql. Keep SQLite, but omit optional database drivers
@@ -78,6 +81,12 @@ while IFS= read -r -d '' item; do
 done
 codesign --force --deep --sign - "$app"
 codesign --verify --deep --strict "$app"
+for key in CFBundleShortVersionString CFBundleVersion; do
+    [[ $(plutil -extract "$key" raw -o - "$plist") == "$VERSION" ]]
+done
+for exe in Moonlight7 moonlight-7; do
+    lipo "$bin/$exe" -verify_arch "$(uname -m)"
+done
 unset QT_PLUGIN_PATH QML2_IMPORT_PATH QML_IMPORT_PATH DYLD_LIBRARY_PATH DYLD_FRAMEWORK_PATH
 # Exercise the bundled Cocoa plugin on the hosted runner's desktop.
 QT_QPA_PLATFORM=cocoa bash packaging/ci/smoke.sh "$bin"
