@@ -15,7 +15,7 @@ cmake --install build/mdns
     cd build/ui
     set -- MDNS_PREFIX="$root/build/prefix" VERSION="$VERSION"
     if [[ $(uname) == Darwin ]]; then
-        set -- "$@" "QMAKE_APPLE_DEVICE_ARCHS=$(uname -m)"
+        set -- "$@" "QMAKE_APPLE_DEVICE_ARCHS=$(uname -m)" "QMAKE_MACOSX_DEPLOYMENT_TARGET=$MACOSX_DEPLOYMENT_TARGET"
         # Xcode's Clang requires the ARM intrinsic declaration before Qt's qyieldcpu.h.
         if [[ $(uname -m) == arm64 ]]; then
             set -- "$@" "QMAKE_CXXFLAGS+=-include arm_acle.h"
@@ -26,6 +26,8 @@ cmake --install build/mdns
 )
 if [[ $(uname) == Darwin ]]; then
     bin=build/ui/Moonlight7.app/Contents/MacOS
+    mkdir -p "$bin/../Frameworks"
+    cp deps/mac/lib/lib{SDL2,SDL3,avcodec.62,avutil.60,swscale.9,ssl.3,crypto.3,opus.0}.dylib "$bin/../Frameworks/"
 else
     bin=build/stage/bin
     mkdir -p "$bin" build/pyro
@@ -46,5 +48,9 @@ else
 fi
 cargo build --locked --offline --release -j "$jobs" --bin moonlight-7
 install -m755 target/release/moonlight-7 "$bin/"
-python3 packaging/ci/notices.py "$bin/licenses"
+if [[ $(uname) == Darwin ]]; then
+    python3 packaging/ci/notices.py "$bin/../Resources/licenses"
+else
+    python3 packaging/ci/notices.py "$bin/licenses"
+fi
 bash packaging/ci/smoke.sh "$bin"

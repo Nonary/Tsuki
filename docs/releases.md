@@ -21,7 +21,7 @@ To write release notes yourself, you can instead publish a GitHub Release on a m
 | Linux x86-64 | `Tsuki-Linux-x64-X.Y.Z.AppImage` | Make the file executable and run it. |
 | Linux x86-64 and Steam Deck | `Tsuki-Linux-x64-X.Y.Z.flatpak` | Use `flatpak install --user ./Tsuki-Linux-x64-X.Y.Z.flatpak`. It keeps the existing `io.github.Nonary.Sooki` identity and uses KDE 6.11. |
 
-The Windows ZIP and Setup use the same checked payload with the app-local Visual C++ runtime. The Linux packages include the PyroWave decoder, VRR and frame repair. macOS uses the SDL and FFmpeg playback path. The workflow uses ad hoc signing on macOS and does not notarize or Authenticode-sign the builds. Review the [component licensing notes](architecture.md) before public distribution.
+The Windows ZIP and Setup use the same checked payload with the app-local Visual C++ runtime. The Linux packages include the PyroWave decoder, VRR and frame repair. macOS 13 and later use the SDL and FFmpeg playback path. The workflow uses ad hoc signing on macOS and does not notarize or Authenticode-sign the builds. Review the [component licensing notes](architecture.md) before public distribution.
 
 ## Verification and recovery
 

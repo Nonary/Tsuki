@@ -2,7 +2,7 @@
 TEMPLATE = lib
 TARGET = moonlight7-pyro
 CONFIG -= qt debug_and_release
-CONFIG += release dll c++17 warn_off
+CONFIG += release dll c++17 warn_off skip_target_version_ext
 QMAKE_CXXFLAGS += /MP
 ROOT = $$clean_path($$PWD/../..)
 CODEC = $$ROOT/deps/qt/pyrowave

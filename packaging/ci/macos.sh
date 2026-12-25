@@ -5,10 +5,36 @@ case "$(uname -m)" in
     x86_64) arch=x64 ;;
     *) exit 1 ;;
 esac
-export OPENSSL_DIR="$(brew --prefix openssl@3)"
-export PKG_CONFIG_PATH="$OPENSSL_DIR/lib/pkgconfig:$(brew --prefix)/lib/pkgconfig"
-export CMAKE_PREFIX_PATH="$OPENSSL_DIR:${CMAKE_PREFIX_PATH:-}"
-export MACOSX_DEPLOYMENT_TARGET="$(sw_vers -productVersion | cut -d. -f1).0"
+# Both runners use the same universal media libraries as the pinned Qt client.
+# These dylibs target macOS 13 and are already relocatable inside Contents/Frameworks.
+curl -fsSL --retry 3 https://github.com/moonlight-stream/moonlight-qt-deps/releases/download/v8/macOS-universal.zip -o deps/mac.zip
+echo 'a671b212d7fa7b73eaa7be2b8f50e69009f2a6c9fcc14439910682a6e56a6501  deps/mac.zip' | shasum -a 256 -c -
+unzip -q deps/mac.zip -d deps/mac
+prefix=$PWD/deps/mac
+export OPENSSL_DIR="$prefix" OPENSSL_ROOT_DIR="$prefix" MACOSX_DEPLOYMENT_TARGET=13.0
+export PKG_CONFIG_PATH="$prefix/lib/pkgconfig"
+export RUSTFLAGS="-C link-arg=-Wl,-rpath,@executable_path/../Frameworks"
+mkdir -p "$PKG_CONFIG_PATH"
+for lib in avcodec.62 avutil.60 swscale.9 ssl.3 crypto.3 opus.0; do
+    ln -s "lib$lib.dylib" "$prefix/lib/lib${lib%.*}.dylib"
+done
+# The dependency archive contains headers and libraries without .pc files.
+pc() {
+    cat > "$PKG_CONFIG_PATH/$1.pc" <<PC
+Name: $1
+Description: Moonlight macOS $1
+Version: $2
+Cflags: -I$prefix/include -I$prefix/include/SDL2
+Libs: -L$prefix/lib $3
+PC
+}
+pc sdl2 2.32.70 -lSDL2
+pc sdl3 3.4.12 -lSDL3
+pc libavcodec 62.28.101 -lavcodec
+pc libavutil 60.26.101 -lavutil
+pc libswscale 9.5.101 -lswscale
+pc openssl 3.6.3 '-lssl -lcrypto'
+pc opus 1 -lopus
 bash packaging/ci/build-unix.sh
 mkdir -p build/dmg dist
 app="$PWD/build/dmg/Tsuki.app"
@@ -19,7 +45,7 @@ plutil -replace CFBundleIdentifier -string io.github.Nonary.Tsuki "$plist"
 plutil -replace CFBundleDisplayName -string Tsuki "$plist"
 plutil -replace NSLocalNetworkUsageDescription -string 'Discover and connect to your streaming PC.' "$plist"
 plutil -replace NSBonjourServices -json '["_nvstream._tcp"]' "$plist"
-macdeployqt "$app" -qmldir="$PWD/ui/windows" -executable="$bin/moonlight-7" -no-codesign
+macdeployqt "$app" -qmldir="$PWD/ui/windows" -executable="$bin/moonlight-7"
 # Fail if either entry point or a shipped library still resolves to the build host.
 find "$app" -type f \( -name '*.dylib' -o -name '*.so' -o -perm -111 \) -print0 |
 while IFS= read -r -d '' item; do
@@ -33,7 +59,8 @@ done
 codesign --force --deep --sign - "$app"
 codesign --verify --deep --strict "$app"
 unset QT_PLUGIN_PATH QML2_IMPORT_PATH QML_IMPORT_PATH DYLD_LIBRARY_PATH DYLD_FRAMEWORK_PATH
-bash packaging/ci/smoke.sh "$bin"
+# Exercise the bundled Cocoa plugin on the hosted runner's desktop.
+QT_QPA_PLATFORM=cocoa bash packaging/ci/smoke.sh "$bin"
 ln -s /Applications build/dmg/Applications
 image="dist/Tsuki-macOS-$arch-$VERSION.dmg"
 hdiutil create -volname Tsuki -srcfolder build/dmg -format UDZO "$image"

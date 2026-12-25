@@ -116,9 +116,7 @@ jobs:
         run: ./packaging/ci/windows.ps1
       - name: Build and check macOS disk image
         if: runner.os == 'macOS'
-        run: |
-          brew install ninja pkgconf ffmpeg sdl2 sdl3 opus openssl@3
-          bash packaging/ci/macos.sh
+        run: bash packaging/ci/macos.sh
       - name: Build and test Linux client and AppImage
         if: matrix.package == 'AppImage'
         run: |
