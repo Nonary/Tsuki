@@ -194,6 +194,12 @@ def test(root, peer):
     assert run("ui-status-v1", ADDRESS) == "paired " + NAME.encode().hex()
     assert json.loads(run("ui-library-v3", ADDRESS))["apps"][0]["id"] == APP
     assert APP in run("list-apps", ADDRESS)
+    # A saved choice from a different provider must never turn into ordinary
+    # playback, even after this provider has paired and listed the same app.
+    previous = list(peer.ops)
+    run(*args, "--app-action=core.review:listen:0:" + NAME.encode().hex(),
+        fail="does not support library actions")
+    assert peer.ops == previous, peer.ops
     run(*args[:-1], "--library-host=616263", fail="failed authorize")
     assert "enter" not in peer.ops
     peer.mode = "decline"

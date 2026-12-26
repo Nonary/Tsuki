@@ -57,6 +57,12 @@ pub(crate) fn is_gamestream_not_found(error: &(dyn std::error::Error + Send + Sy
     error.downcast_ref::<HostStatus>().is_some_and(|s| s.source == "GameStream" && s.code == 404)
 }
 
+pub(crate) fn is_gamestream_busy(error: &(dyn std::error::Error + Send + Sync + 'static)) -> bool {
+    error
+        .downcast_ref::<HostStatus>()
+        .is_some_and(|s| s.source == "GameStream" && s.code == 409)
+}
+
 struct PinPrompt {
     pin: String,
     shown: Cell<bool>,
@@ -177,6 +183,7 @@ impl Endpoint {
 }
 
 pub struct Server {
+    pub(crate) features: Vec<crate::plugins::recommendations::Feature>,
     pub fields: Option<Vec<u8>>,
     pub run: Option<String>,
     pub name: String,
@@ -232,6 +239,7 @@ impl Server {
 
     fn from_root(root: Node<'_, '_>) -> Result<Self> {
         Ok(Self {
+            features: Vec::new(),
             fields: None,
             run: None,
             name: field(root, "hostname")?.into(),
@@ -302,10 +310,30 @@ impl Server {
 }
 
 pub struct App {
+    pub stable_key: Option<String>,
     pub identity: Option<String>,
     pub id: u32,
     pub title: String,
     pub details: Option<Vec<u8>>,
+}
+
+fn stable_key(node: Node<'_, '_>) -> Option<String> {
+    let mut keys = node.children().filter(|n| n.has_tag_name("VibeshineAppKey"));
+    let key = keys.next()?;
+    let value = key.text()?;
+    if keys.next().is_some() || key.children().count() != 1 || key.attributes().len() != 0 {
+        return None;
+    }
+    let desktop = field(node, "ID").ok()? == "1";
+    let valid = if desktop {
+        value == "00"
+    } else {
+        value.starts_with("01")
+            && (4..=512).contains(&value.len())
+            && value.len() % 2 == 0
+            && value.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    };
+    valid.then(|| value.to_owned())
 }
 
 pub struct Launch {
@@ -594,6 +622,10 @@ impl Paired {
         )
     }
 
+    pub(crate) fn check_target(&self, stop: &Cancellation) -> Result<Server> {
+        self.server_with(Some(stop), |server, _| Ok(server))
+    }
+
     pub fn server(&self) -> Result<Server> {
         self.server_with(None, |server, _| Ok(server))
     }
@@ -612,6 +644,8 @@ impl Paired {
         if server.id != self.host_id || !server.paired {
             return Err("authenticated host identity or pairing status changed".into());
         }
+        let mut server = server;
+        server.features = crate::plugins::recommendations::features(root).unwrap_or_default();
         read(server, root)
     }
 
@@ -721,18 +755,31 @@ impl Paired {
     pub fn apps(&self, query: &str, projection: Option<&Protocol>) -> Result<Vec<App>> {
         let xml = self.secure("applist", query, TIMEOUT, None)?;
         let doc = document(&xml)?;
-        doc.root_element()
+        let mut apps = doc.root_element()
             .children()
             .filter(|n| n.has_tag_name("App"))
             .map(|node| {
                 Ok(App {
+                    stable_key: stable_key(node),
                     identity: projection.and_then(|p| p.app_identity(node)),
                     id: field(node, "ID")?.parse()?,
                     title: field(node, "AppTitle")?.into(),
                     details: projection.and_then(|p| p.details(node)),
                 })
             })
-            .collect()
+            .collect::<Result<Vec<_>>>()?;
+        // Preserve the ordinary catalog but never select an ambiguous identity
+        // across two libraries, even when the numeric projections differ.
+        let mut counts = std::collections::BTreeMap::new();
+        for key in apps.iter().filter_map(|app| app.stable_key.clone()) {
+            *counts.entry(key).or_insert(0usize) += 1;
+        }
+        for app in &mut apps {
+            if app.stable_key.as_ref().is_some_and(|key| counts[key] != 1) {
+                app.stable_key = None;
+            }
+        }
+        Ok(apps)
     }
 
     pub fn quit_session(
@@ -784,6 +831,7 @@ impl Paired {
         protocol: &Protocol,
         app: u32,
         action: SessionAction,
+        target: Option<&crate::plugins::actions::Target>,
         native_query: &str,
         public_fields: &str,
         audio: crate::session::AudioRoute,
@@ -812,6 +860,15 @@ impl Paired {
             hdr_mode = u8::from(hdr)
         );
         let (command, result, mut query) = action.request(app, query);
+        let path = target.map(|t| t.path(action.is_resume())).transpose()?;
+        let command = path.as_deref().unwrap_or(command);
+        if let Some(key) = target.and_then(|t| t.app_key.as_ref()) {
+            query.push_str("&targetAppKey=");
+            query.push_str(key);
+        }
+        if cancellation.stopped() {
+            return Err("Launch cancelled".into());
+        }
         if !public_fields.is_empty() {
             query.push('&');
             query.push_str(public_fields);

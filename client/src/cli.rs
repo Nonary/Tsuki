@@ -52,6 +52,7 @@ mod tests {
         write_apps(
             &mut out,
             &[App {
+                stable_key: None,
                 id: u32::MAX,
                 details: None,
                 identity: None,

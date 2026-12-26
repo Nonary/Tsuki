@@ -189,6 +189,9 @@ fn run() -> control::Result<()> {
                     {
                         options.invocation = Some(hex::decode(&flag[13..])?);
                     }
+                    _ if options.action.is_none() && flag.starts_with("--app-action=") => {
+                        options.action = Some(flag[13..].to_owned());
+                    }
                     "--launcher-pipe" if !launcher_pipe => launcher_pipe = true,
                     _ if cfg!(any(windows, target_os = "linux"))
                         && options.presentation.is_none()

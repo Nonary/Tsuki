@@ -9,6 +9,23 @@ pub(crate) struct Peer {
 }
 
 impl Peer {
+    // The HTTP port identifies the test profile. Each fixture binds a fresh,
+    // ephemeral TLS port and generates its own client and server identities.
+    pub(crate) fn installed(endpoint: Endpoint, id: &str) -> Result<Self> {
+        let (peer, mut paired) = Self::paired()?;
+        paired.host_id = id.into();
+        paired.endpoint = endpoint;
+        paired.save(profile(endpoint)?)?;
+        Ok(peer)
+    }
+
+    pub(crate) fn assert_idle(&self) {
+        assert_eq!(
+            self.listener.accept().unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+    }
+
     pub(crate) fn paired() -> Result<(Self, Paired)> {
         let listener = TcpListener::bind("127.0.0.1:0")?;
         listener.set_nonblocking(true)?;
@@ -154,6 +171,7 @@ fn paired_launch_and_resume_use_only_current_public_fields() -> Result<()> {
                 profile,
                 42,
                 action,
+                None,
                 "&corever=1",
                 &fields,
                 audio,
@@ -227,5 +245,27 @@ fn paired_preparation_is_released_once_after_cancelled_start() -> Result<()> {
         peer.listener.accept().unwrap_err().kind(),
         io::ErrorKind::WouldBlock
     );
+    Ok(())
+}
+
+#[test]
+fn ambiguous_or_malformed_library_keys_only_disable_cross_library_actions() -> Result<()> {
+    let (peer, host) = Peer::paired()?;
+    let xml = r#"<App><ID>1</ID><AppTitle>Desktop</AppTitle><VibeshineAppKey>00</VibeshineAppKey></App>
+        <App><ID>2</ID><AppTitle>A</AppTitle><VibeshineAppKey>0161</VibeshineAppKey></App>
+        <App><ID>3</ID><AppTitle>B</AppTitle><VibeshineAppKey>0161</VibeshineAppKey></App>
+        <App><ID>4</ID><AppTitle>C</AppTitle><VibeshineAppKey>00</VibeshineAppKey></App>
+        <App><ID>5</ID><AppTitle>D</AppTitle><VibeshineAppKey>012</VibeshineAppKey></App>
+        <App><ID>6</ID><AppTitle>E</AppTitle><VibeshineAppKey>0162</VibeshineAppKey></App>"#;
+    let apps = thread::scope(|scope| {
+        let reply = scope.spawn(|| peer.reply("applist", xml));
+        let apps = host.apps("", None);
+        reply.join().unwrap().unwrap();
+        apps
+    })?;
+    assert_eq!(apps.len(), 6);
+    assert_eq!(apps[0].stable_key.as_deref(), Some("00"));
+    assert!(apps[1..5].iter().all(|app| app.stable_key.is_none()));
+    assert_eq!(apps[5].stable_key.as_deref(), Some("0162"));
     Ok(())
 }

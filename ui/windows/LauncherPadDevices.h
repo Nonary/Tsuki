@@ -6,7 +6,7 @@
 #endif
 #ifdef Q_OS_WIN
 #include <windows.h>
-#include <Xinput.h>
+#include <xinput.h>
 #endif
 
 namespace LauncherInput {

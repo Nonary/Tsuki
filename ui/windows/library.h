@@ -12,7 +12,7 @@
 // it.
 struct LibrarySnapshot {
   QString identity, name;
-  QVariantList games;
+  QVariantList games, actions;
   bool idle = false;
   QVariantMap info, providerFields;
   QStringList overflow;
@@ -150,6 +150,32 @@ struct LibrarySnapshot {
                        QString::fromUtf8(QByteArray::fromHex(meta[i + 5])));
     }
 
+    if (!lines.isEmpty() && lines.first().startsWith("actions-v1 ")) {
+      const auto parts = fields(lines.takeFirst());
+      if (meta.value(9) != "1" || parts.size() != 2 || parts[1].size() > 65536 ||
+          !validHex(parts[1])) return false;
+      const auto doc = QJsonDocument::fromJson(QByteArray::fromHex(parts[1]));
+      if (!doc.isArray() || doc.array().size() > 32) return false;
+      static const QRegularExpression token(R"(\A[a-z0-9._-]{1,64}\z)");
+      static const QRegularExpression selection(
+          R"(\A[a-z0-9._-]{1,64}:[a-z0-9._-]{1,64}:[0-9]{1,5}:(?:[0-9a-f]{2}){1,256}\z)");
+      QSet<QString> seen;
+      for (const auto &item : doc.array()) {
+        const auto row = item.toObject();
+        const auto client = row["client"].toString();
+        const auto request = row["request"].toString();
+        if (!token.match(client).hasMatch() || row["message"].toString().size() > 512 ||
+            row["label"].toString().size() > 128 || row["preferenceLabel"].toString().size() > 128)
+          return false;
+        if (!request.isEmpty()) {
+          if (!selection.match(request).hasMatch() || !request.startsWith(client + ":") ||
+              seen.contains(request) || row["label"].toString().isEmpty() ||
+              !row["remote"].isBool() || (row["primary"].toBool() && row["remote"].toBool())) return false;
+          seen.insert(request);
+        }
+        next.actions.append(row.toVariantMap());
+      }
+    }
     if (!lines.isEmpty() && lines.first().startsWith("fields ")) {
       const auto extra = fields(lines.takeFirst());
       QVariantMap row;
@@ -183,6 +209,12 @@ struct LibrarySnapshot {
   }
   QString key(QString field) const {
     return "library/v1/" + identity + "/" + field;
+  }
+  QVariantMap action(const QString &request) const {
+    if (!request.isEmpty())
+      for (const auto &row : actions)
+        if (row.toMap().value("request").toString() == request) return row.toMap();
+    return {};
   }
   QStringList recents() const {
     return QSettings().value(key("recent")).toStringList();

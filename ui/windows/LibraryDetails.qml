@@ -18,6 +18,8 @@ NavigableDialog {
     required property bool hdr
     property bool demo: false
     signal quitSessionRequested()
+    property var localActions: []
+    signal actionRequested(var action)
     signal playRequested()
     signal directRequested()
     signal hideRequested()
@@ -37,7 +39,9 @@ NavigableDialog {
     readonly property string cover: game ? game.boxart || "" : ""
 
     function step(item, delta) {
-        const rows = [play, quitSession, direct, hide, settings, sleep].filter(row => row.visible && row.enabled);
+        const extra = [];
+        for (let i = 0; i < actionRows.count; ++i) extra.push(actionRows.itemAt(i));
+        const rows = [play].concat(extra, [quitSession, direct, hide, settings, sleep]).filter(row => row && row.visible && row.enabled);
         const index = rows.indexOf(item) + delta;
         if (index < 0) close();
         else if (index < rows.length) rows[index].forceActiveFocus();
@@ -116,6 +120,22 @@ NavigableDialog {
                     text: details.game && details.game.running ? qsTr("Resume") : qsTr("Play")
                     enabled: !!details.game
                     onClicked: details.playRequested()
+                }
+                ConsoleText {
+                    width: parent.width; role: "secondary"; textFormat: Text.PlainText
+                    wrapMode: Text.Wrap; visible: !!text
+                    text: details.localActions.map(a => a.message).filter(Boolean).join("\n")
+                }
+                Repeater {
+                    id: actionRows
+                    model: details.localActions.filter(a => a.request || a.configure)
+                    delegate: ActionRow {
+                        required property var modelData
+                        objectName: "libraryAction-" + modelData.client
+                        iconName: modelData.configure ? "tune" : "play"
+                        text: modelData.configure ? qsTr("Settings for %1").arg(modelData.client) : modelData.label
+                        onClicked: details.actionRequested(modelData)
+                    }
                 }
                 ActionRow {
                     id: quitSession

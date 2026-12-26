@@ -7,6 +7,9 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QHostAddress>
+#include <QLockFile>
+#include <QCryptographicHash>
+#include <memory>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QStandardPaths>
@@ -36,6 +39,15 @@ class Client : public QObject {
   QString task;
   QByteArray output, stderrTail;
   LibrarySnapshot library;
+  std::unique_ptr<QLockFile> viewing;
+  std::unique_ptr<QLockFile> viewerMarker() const {
+    const auto base = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    if (base.isEmpty() || !QDir().mkpath(base)) return {};
+    const auto key = QCryptographicHash::hash(library.identity.toUtf8(), QCryptographicHash::Sha256).toHex();
+    auto file = std::make_unique<QLockFile>(base + "/viewer-" + QString::fromLatin1(key) + ".lock");
+    file->setStaleLockTime(0);
+    return file->tryLock() ? std::move(file) : nullptr;
+  }
   QString endpointOfLibrary, launching;
   bool connected = false, exitRequested = false;
   bool restoring = false, cancelled = false;
@@ -213,6 +225,7 @@ public:
             [this] { readError(); });
     connect(&child, &QProcess::errorOccurred, this, [this](auto e) {
       if (e == QProcess::FailedToStart) {
+        viewing.reset();
         if (logsVideo()) checkLog(streamLog.finish("failed to start: " + child.errorString().toUtf8()));
         emit message(child.errorString());
         emit done(false);
@@ -262,6 +275,7 @@ public:
           if (cancelled && task == "pair")
             emit message(
                 tr("Stopped waiting for pairing. Do not enter the old PIN."));
+          viewing.reset();
           if (task == "stream") setActivePlugins({});
           emit done(ok);
         });
@@ -386,6 +400,33 @@ public:
       QSettings().setValue(library.key("hidden"), ids);
       return;
     }
+  }
+  Q_INVOKABLE QVariantMap libraryActions() const {
+    if (library.identity.isEmpty()) return {};
+    const auto stored = QSettings().value(library.key("defaultAction"));
+    const auto saved = stored.toMap();
+    const auto request = saved.value("request").toString();
+    const auto key = saved.value("preference").toString();
+    // A provider can keep an explicit action while withdrawing its default.
+    const bool unavailable = stored.isValid() &&
+        (request.isEmpty() || key.isEmpty() ||
+         library.action(request).value("preference").toString() != key);
+    return {{"rows", library.actions}, {"saved", request}, {"unavailable", unavailable},
+            {"viewing", !library.actions.isEmpty() && !viewerMarker()}};
+  }
+  Q_INVOKABLE bool saveAction(const QString &request) {
+    if (library.identity.isEmpty()) return false;
+    QSettings settings;
+    const auto path = library.key("defaultAction");
+    if (request.isEmpty()) {
+      settings.remove(path);
+    } else {
+      const auto key = library.action(request).value("preference").toString();
+      if (key.isEmpty()) return false;
+      settings.setValue(path, QVariantMap{{"request", request}, {"preference", key}});
+    }
+    settings.sync();
+    return settings.status() == QSettings::NoError;
   }
   Q_INVOKABLE QString libraryIdentity() const { return library.identity; }
   Q_INVOKABLE QStringList recentIds() const { return library.recents(); }
@@ -568,7 +609,12 @@ public:
       if (invocation.contains("run")) return false;
       for (const auto &arg : args)
         if (arg.startsWith("--invocation=")) return false;
-      if (!library.runStamp.isEmpty() && args.first() == library.info.value("game").toString())
+      const auto choices = args.filter(QRegularExpression("^--app-action="));
+      const auto action = library.action(choices.value(0).mid(13));
+      if (!choices.isEmpty() && (choices.size() != 1 || action.isEmpty())) return false;
+      const bool remote = action.value("remote").toBool();
+      if (remote && !invocation.isEmpty()) return false;
+      if (!remote && !library.runStamp.isEmpty() && args.first() == library.info.value("game").toString())
         invocation["run"] = library.runStamp;
       if (!invocation.isEmpty()) {
         auto data = QJsonDocument::fromVariant(invocation).toJson(QJsonDocument::Compact).toHex();
@@ -577,6 +623,7 @@ public:
       }
       logWarning = false;
       checkLog(streamLog.start());
+      if (!library.actions.isEmpty()) viewing = viewerMarker();
       launching = args.first();
       connected = false;
       exitRequested = false;
@@ -593,6 +640,13 @@ public:
     QSettings().setValue("endpoint", endpoint);
     const auto command = cmd == "pair" ? QStringLiteral("ui-pair-v1")
         : cmd == "refresh-library" ? QStringLiteral("ui-library-v3") : cmd;
+    if (command == "ui-library-v3") {
+      auto environment = QProcessEnvironment::systemEnvironment();
+      environment.insert("TSUKI_LIBRARY_FEATURES", "1");
+      child.setProcessEnvironment(environment);
+    } else {
+      child.setProcessEnvironment(QProcessEnvironment(QProcessEnvironment::InheritFromParent));
+    }
     child.start(executable, QStringList{command, endpoint} + args);
     return true;
   }

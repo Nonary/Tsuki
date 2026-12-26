@@ -90,6 +90,7 @@ fn public_query(key: &str) -> bool {
                 | "appid"
                 | "appuuid"
                 | "pairedsessionapp"
+                | "pairedseatv1" | "targetappkey"
                 | "mode"
                 | "hdrmode"
                 | "additionalstates"
@@ -633,6 +634,7 @@ mod tests {
             "RIKEYID",
             "uniqueid",
             "PairedSessionApp",
+            "PairedSeatV1",
             "uuid",
             "corever",
             "mode",

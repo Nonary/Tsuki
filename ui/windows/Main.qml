@@ -537,7 +537,16 @@ ApplicationWindow {
                             : qsTr("Try %1 FPS.").arg(rate);
         return [session, reason, advice].filter(Boolean).join(" ");
     }
-    function play(id) {
+    property var libraryMenu: ({})
+    readonly property var localActions: hostName && !demoSelected ? (libraryMenu.rows || []) : []
+    readonly property string savedAction: hostName && !demoSelected ? (libraryMenu.saved || "") : ""
+    readonly property bool missingDefault: !!hostName && !demoSelected &&
+        (!!libraryMenu.unavailable || (!!savedAction && !localActions.some(a => a.request === savedAction && a.preference)))
+    function saveAction(request) {
+        if (!backend.saveAction(request)) note = qsTr("Could not save this host preference.");
+        libraryMenu = backend.libraryActions();
+    }
+    function play(id, choice) {
         let row = apps.indexOfApp(id);
         if (task || row < 0)
             return false;
@@ -563,13 +572,26 @@ ApplicationWindow {
             hide();
             return true;
         }
+        const primary = localActions.filter(a => a.primary && !a.remote && a.request);
+        if (!choice && !missingDefault && !savedAction && primary.length > 1) {
+            note = qsTr("Choose one launch action in the game’s options.");
+            return false;
+        }
+        const requested = choice || savedAction || (primary.length ? primary[0].request : "");
+        const selected = localActions.find(a => a.request === requested);
+        if ((!choice && missingDefault) || (requested && !selected)) {
+            note = qsTr("This host’s saved action is unavailable. Reopen the library or clear it in Host settings.");
+            return false;
+        }
         const resume = apps.get(row).running;
         // The stream process resolves its own atomic snapshot and checks exclusive
         // filter/map slots before connecting. A catalog download (or stale UI
         // snapshot from before a CLI edit) must never gate an unrelated stream.
-        let args = [id, resume ? "--resume" : "--launch",
+        let args = [id,
             "--mode=" + modeRows.streamWidth + "x" + modeRows.streamHeight + "x" + modeRows.fps,
             "--bitrate=" + rate.value];
+        if (requested) args.push("--app-action=" + requested);
+        if (!selected || !selected.remote) args.splice(1, 0, resume ? "--resume" : "--launch");
         if (Qt.platform.os === "linux") {
             args.push(presentRows.sdlPresentation, "--vrr=" + videoSettings.request);
             if (repairSettings.available)
@@ -875,6 +897,7 @@ ApplicationWindow {
                 pcs.setProperty(i, "identity", backend.libraryIdentity());
             }
             win.libraryGone = false;
+            win.libraryMenu = backend.libraryActions ? backend.libraryActions() : {};
             win.hostName = name || win.endpoint;
             if (!refresh) artwork.reset(win.endpoint, backend.libraryIdentity());
             artwork.setRevisions(games);
@@ -926,7 +949,7 @@ ApplicationWindow {
                     return;
                 }
                 win.focusPage();
-                if (ok && win.allowDirectLaunch && win.directId && backend.idleLibrary())
+                if (ok && !win.libraryMenu.viewing && win.allowDirectLaunch && win.directId && backend.idleLibrary())
                     win.play(win.directId);
             }
             if (cmd === "refresh-library") {
@@ -1882,6 +1905,28 @@ ApplicationWindow {
                             text: qsTr("Optimize game settings for streaming")
                             checked: true
                             onToggled: win.saveVideo()
+                        }
+                        Repeater {
+                            model: win.localActions.filter(a => a.preference && a.request)
+                            delegate: ConsoleCheckBox {
+                                required property var modelData
+                                settingsNavigation: settingsPage
+                                visible: win.category === 3
+                                Layout.fillWidth: true
+                                text: modelData.preferenceLabel
+                                description: qsTr("Applies only to %1. Choose another action in the game’s options to override once.").arg(win.hostName)
+                                checked: !win.missingDefault && win.savedAction === modelData.request
+                                onToggled: win.saveAction(checked ? modelData.request : "")
+                            }
+                        }
+                        ConsoleCheckBox {
+                            settingsNavigation: settingsPage
+                            visible: win.category === 3 && win.missingDefault
+                            Layout.fillWidth: true
+                            text: qsTr("Saved launch action unavailable")
+                            description: qsTr("Turn this off to allow ordinary Play on this host.")
+                            checked: win.missingDefault
+                            onToggled: if (!checked) win.saveAction("")
                         }
                         InputSettings {
                             settingsNavigation: settingsPage
@@ -2959,6 +3004,12 @@ ApplicationWindow {
         streamWidth: modeRows.streamWidth; streamHeight: modeRows.streamHeight; fps: modeRows.fps
         kbps: rate.value; hdr: pq.enabled && pq.checked
         property bool settingsAfterClose: false
+        localActions: win.localActions
+        onActionRequested: action => {
+            close();
+            if (action.configure) backend.plugins.showSettings(action.client);
+            else win.play(win.detailId, action.request);
+        }
         onPlayRequested: { close(); win.play(win.detailId); }
         onDirectRequested: {
             backend.setDirect(win.directId === win.detailId ? "" : win.detailId);

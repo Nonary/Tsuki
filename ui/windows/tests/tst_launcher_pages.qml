@@ -1079,6 +1079,77 @@ TestCase {
         tryCompare(quit, "visible", false);
         compare(backend.requests, 5);
     }
+    function test_saved_action_and_primary_dispatch_data() {
+        return [
+            {tag: "saved destination", saved: true, explicitLocal: false, conflict: false},
+            {tag: "one-time local override", saved: true, explicitLocal: true, conflict: false},
+            {tag: "single local primary", saved: false, explicitLocal: false, conflict: false},
+            {tag: "conflicting primaries", saved: false, explicitLocal: false, conflict: true}
+        ];
+    }
+    function test_saved_action_and_primary_dispatch(data) {
+        const backend = services.backend;
+        shell.browse("192.0.2.63");
+        backend.snapshot("Studio", [game("42", "Retained game", true)], "42");
+        backend.done(true);
+        const local = "core.render:preview:0:61";
+        const remote = "core.render:batch:48120:62";
+        const rows = [
+            {client: "core.render", request: local, remote: false, primary: true},
+            {client: "core.render", request: remote, remote: true, preference: "core.render.batch"}
+        ];
+        if (data.conflict)
+            rows.push({client: "core.review", request: "core.review:listen:0:61", remote: false, primary: true});
+        shell.libraryMenu = {saved: data.saved ? remote : "", rows, unavailable: false};
+        const before = backend.requests;
+        const started = shell.play("42", data.explicitLocal ? local : "");
+        if (data.conflict) {
+            verify(!started);
+            compare(backend.requests, before);
+            return;
+        }
+        verify(started);
+        compare(backend.requests, before + 1);
+        const useRemote = data.saved && !data.explicitLocal;
+        const selected = backend.lastArgs.filter(arg => arg.startsWith("--app-action="));
+        compare(selected, ["--app-action=" + (useRemote ? remote : local)]);
+        compare(backend.lastArgs.includes("--resume"), !useRemote);
+        verify(!backend.lastArgs.includes("--launch"));
+        compare(shell.savedAction, data.saved ? remote : "");
+        backend.done(false);
+    }
+    function test_independent_action_and_missing_default() {
+        const backend = services.backend;
+        shell.browse("192.0.2.63");
+        backend.snapshot("Studio", [game("42", "Retained game", true)], "42");
+        backend.done(true);
+        const request = "core.render:batch:48120:62";
+        shell.libraryMenu = {saved: request, rows: []};
+        verify(!shell.play("42"));
+        verify(backend.command !== "stream");
+        const row = {client:"core.render", label:"Render", request, remote:true};
+        shell.libraryMenu = {saved: request, rows: [row]};
+        verify(shell.missingDefault);
+        verify(!shell.play("42"));
+        shell.libraryMenu = {saved: request, unavailable: true,
+                             rows: [Object.assign({}, row, {preference:"core.render.revised"})]};
+        verify(!shell.play("42"));
+        verify(backend.command !== "stream");
+        // An explicit choice remains available even if the default was withdrawn.
+        waitForPolish(control("footerOptions").parent);
+        click(control("footerOptions"));
+        tryCompare(control("gameDetails"), "opened", true);
+        compare(control("gameDetails").localActions.length, 1);
+        control("gamePlayButton").forceActiveFocus();
+        keyClick(Qt.Key_Down);
+        tryCompare(shell.activeFocusItem, "objectName", "libraryAction-core.render");
+        keyClick(Qt.Key_Return);
+        compare(backend.command, "stream");
+        verify(backend.lastArgs.includes("--app-action=" + request));
+        verify(!backend.lastArgs.includes("--resume"));
+        verify(!backend.lastArgs.includes("--launch"));
+        backend.done(false);
+    }
     function test_resume_without_paired_session_extension() {
         const backend = services.backend;
         shell.browse("192.0.2.63");

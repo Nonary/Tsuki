@@ -1,4 +1,6 @@
 mod gamestream;
+#[cfg(test)]
+mod paired_actions;
 pub(crate) mod extended;
 pub(crate) mod provider;
 #[cfg(test)]
@@ -92,6 +94,8 @@ pub struct Options {
     pub layout: moonlight_7::timing_feed::StatsLayout,
     pub timing_file: Option<std::path::PathBuf>,
     pub trace_dir: Option<std::path::PathBuf>,
+    pub action: Option<String>,
+    pub focused: bool,
     pub library_host: Option<String>,
     pub resume_requested: Option<bool>,
     pub verify_rgb: bool,
@@ -225,6 +229,9 @@ pub fn stream(
             println!("[rgb] Verifying three rotating bars at 36%, 50%, 64% x and 52% y");
         }
         let mut output_guard = session.open_outputs(&options);
+        if options.focused && output_guard.as_ref().is_some_and(|o| o.host_fallback()) {
+            return Err("Local audio is unavailable. This action cannot switch to host speakers.".into());
+        }
         // Keep the launcher in front until the transport is connected. Only
         // a real preflight warning gets the reference 3.5s reading interval.
         if reveal_on_connect {

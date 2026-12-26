@@ -296,6 +296,91 @@ esac
     QVariantMap app;
     QVERIFY(!LibrarySnapshot::metadata(data, app));
   }
+  void linkedLibraryActions() {
+    LibrarySnapshot snap;
+    const auto row = QByteArray(R"({"client":"core.render","request":"core.render:batch:0:61","label":"Render","remote":false,"preference":"core.render.batch"})");
+    const auto parse = [&](QByteArray rows) {
+      return LibrarySnapshot::parse("host 61 5043 1\nmeta 0 47984 1 0     1\nactions-v1 " +
+          ("[" + rows + "]").toHex() + "\n3 0 41\n", snap);
+    };
+    QVERIFY(parse(row));
+    QCOMPARE(snap.action("core.render:batch:0:61").value("label").toString(), QString("Render"));
+    QVERIFY(snap.action("other").isEmpty());
+    QVERIFY(!parse(row + "," + row));
+    QVERIFY(!parse(QByteArray(row).replace("batch", "../bad")));
+    QCOMPARE(snap.actions.size(), 1);
+  }
+  void actionPreferenceFollowsAuthenticatedLibrary() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    QCoreApplication::setOrganizationName("Moonlight7Test");
+    QCoreApplication::setApplicationName("linked-actions");
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, tmp.path());
+    const auto exe = tmp.filePath("backend");
+    QVERIFY(write(exe, R"SH(#!/bin/sh
+case "$1" in
+  ui-library-v3) [ "$TSUKI_LIBRARY_FEATURES" = 1 ] && cat "$0.reply";;
+  stream) printf '%s\n' "$@" > "$0.args";;
+  *) exit 1;;
+esac
+)SH", true));
+    Client client(exe);
+    QSignalSpy done(&client, &Client::done);
+    const QString ep = "192.0.2.1";
+    const QString request = "core.render:batch:47990:6363";
+    const QString option = "--app-action=" + request;
+    const auto run = [&](QString cmd, QStringList args = {}) {
+      done.clear();
+      return client.run(cmd, ep, args) && done.wait(3000) && done.first().first().toBool();
+    };
+    const auto load = [&](QByteArray id, bool offered, bool refresh = false,
+                          QByteArray preference = "core.render.batch") {
+      QByteArray reply = "host " + id + " 5043 1\nmeta 0 47984 1 0     1\n";
+      if (offered) {
+        QByteArray rows = R"([{"client":"core.render","request":"core.render:batch:47990:6363","label":"Render","remote":true,"preference":"core.render.batch"},{"client":"core.render","request":"core.render:preview:0:6161","label":"Preview","remote":false}])";
+        rows.replace("core.render.batch", preference);
+        reply += "actions-v1 " + rows.toHex() + "\n";
+      }
+      return write(exe + ".reply", reply + "3 0 41\n") &&
+          run(refresh ? "refresh-library" : "ui-library-v3");
+    };
+    const auto saved = [&] { return client.libraryActions().value("saved").toString(); };
+    QVERIFY(!client.saveAction(request));
+    QVERIFY(load("6161", true));
+    QVERIFY(!client.saveAction("core.render:preview:0:6161"));
+    QVERIFY(!client.saveAction("core.render:unknown:0:6161"));
+    QVERIFY(client.saveAction(request));
+    QCOMPARE(saved(), request);
+    QVERIFY(!client.run("stream", ep, {"3", option, option}));
+    QVERIFY(!client.runWithFields("stream", ep, {"3", option}, {{"secret", "local"}}));
+    QVERIFY(!QFile::exists(exe + ".args"));
+    QVERIFY(run("stream", {"3", option}));
+    QFile args(exe + ".args");
+    QVERIFY(args.open(QIODevice::ReadOnly));
+    QVERIFY(args.readAll().contains("\n3\n" + option.toUtf8() + "\n--library-host=6161\n"));
+    // The same address can serve a different authenticated host.
+    QVERIFY(load("6262", false));
+    QVERIFY(saved().isEmpty());
+    QVERIFY(!client.run("stream", ep, {"3", option}));
+    QVERIFY(load("6161", true));
+    QCOMPARE(saved(), request);
+    QVERIFY(!client.libraryActions().value("unavailable").toBool());
+    QVERIFY(load("6161", true, true, "core.render.revised"));
+    QVERIFY(client.libraryActions().value("unavailable").toBool());
+    QVERIFY(load("6161", true, true, ""));
+    QVERIFY(client.libraryActions().value("unavailable").toBool());
+    QVERIFY(!client.saveAction(request));
+    QVERIFY(load("6161", false, true));
+    QVERIFY(client.libraryActions().value("unavailable").toBool());
+    QCOMPARE(saved(), request);
+    QVERIFY(client.libraryActions().value("rows").toList().isEmpty());
+    QVERIFY(!client.run("stream", ep, {"3", option}));
+    QVERIFY(!client.saveAction(request));
+    QVERIFY(client.saveAction(""));
+    QVERIFY(saved().isEmpty());
+    QVERIFY(!client.libraryActions().value("unavailable").toBool());
+  }
   void pairedSessionControlIsExplicit() {
     LibrarySnapshot snap;
     QVERIFY(LibrarySnapshot::parse("host 61 5043 0\nmeta 3 47984 1 0     1\n3 1 41\n", snap));

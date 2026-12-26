@@ -10,6 +10,17 @@ pub(crate) mod native;
 pub(crate) mod packaged;
 pub mod protocol;
 pub mod repository;
+pub(crate) mod actions;
+mod multiseat;
+pub(crate) mod recommendations;
+
+// The linked registry is the only place that names implementations.
+const ACTIONS: &[(Descriptor, tsuki_sdk::actions::Describe)] = &[
+    (multiseat::Multiseat::MODULE, multiseat::Multiseat::describe),
+    #[cfg(test)]
+    (review::Review::MODULE, review::DESCRIBE),
+];
+
 mod revision;
 mod settings;
 pub use revision::ActivePlugin;
@@ -54,8 +65,19 @@ macro_rules! builtin {
 }
 pub(crate) use builtin;
 
+#[cfg(test)]
+mod review {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../sdk/examples/render/client.rs"
+    ));
+    pub(super) struct Review;
+    super::builtin!(Review, "review", "Review the mix", "review/2");
+}
+
 fn compiled() -> impl Iterator<Item = Descriptor> {
-    crate::video::CORE_MODULES.iter().copied().chain([
+    let actions = ACTIONS.iter().map(|(descriptor, _)| *descriptor);
+    crate::video::CORE_MODULES.iter().copied().chain(actions).chain([
         crate::desktop::Capture::MODULE,
         crate::local_audio::Worker::MODULE,
         crate::session::TRANSPORT_MODULE,
