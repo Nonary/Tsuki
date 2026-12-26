@@ -4,19 +4,22 @@
 
 The viewer detects SDL2-mapped gamepads before launch and starts
 sending their state only after the native transport connects. It announces
-SDL's Xbox, PlayStation (including DualShock and DualSense), or Nintendo
-(Switch Pro and Joy-Con) family. On Windows, XInput fallback is Xbox; unrecognized SDL
-controllers use the protocol's unknown type unless the forced Xbox slot is in use.
-PlayStation and Nintendo pads take priority over a built-in Xbox-style pad;
-DualSense has first priority. Only player one is forwarded. The protocol
-reports a family, not an exact model, so the host chooses the virtual device.
-Standard buttons, sticks and analog triggers are forwarded. When SDL exposes
-player one's PlayStation touch surface, the viewer advertises touchpad support
-and forwards the physical click and up to two finger contacts. Finger contacts
-require the host to advertise controller touch support. The host must expose a
-compatible virtual pad (not Xbox) for the game to receive touchpad input.
-Connect the pad before starting or resuming the viewer. This is not raw USB
-passthrough. When the host requests it, the viewer enables supported gyro and
+the Xbox, PlayStation, Nintendo or Steam family. On Windows, XInput fallback
+uses Xbox. Unrecognized SDL pads use the protocol's unknown type unless
+a forced Xbox slot is in use. DualSense has highest priority, followed by
+other PlayStation, Nintendo and Steam pads, then built-in Xbox-style pads.
+The default SDL source selects player one. The host chooses the virtual
+model for that family. For Mac hosts see the
+[SDK profile table](../sdk/modules/usbip/README.md#choose-the-virtual-controller).
+Ordinary controller translation requires no USB export on the client.
+
+Buttons, sticks, analog triggers and SDL-mapped paddles and Misc1 are
+forwarded. Guide stays local. The viewer can send a touchpad click even
+when SDL provides no finger contacts. PlayStation pads support a touch
+surface with up to two contacts. Steam pads can expose two independent
+surfaces. Contacts require controller touch support on the host and a
+compatible virtual pad. Connect the pad before starting or resuming the viewer.
+When the host requests it, the viewer enables supported gyro and
 accelerometer sensors, reporting the same units as M6. Battery reporting uses
 M6's coarse SDL2 levels, not an exact charge percentage.
 

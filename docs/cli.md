@@ -36,6 +36,10 @@ and `stream IP[:PORT] APP-ID` do not require a launcher.
 
 ## Forward a USB device
 
+For [gamepad translation](windows-media.md#gamepad-input-on-linux-and-windows),
+leave `TSUKI_USBIP_DEVICE` unset. The Mac host creates the virtual controller
+through its bundled receiver. The following option forwards a physical device.
+
 For a paired host with USB/IP enabled, start a local USB/IP exporter for one
 device. Set `TSUKI_USBIP_DEVICE` for the Tsuki process using the
 [SDK format](../sdk/runtime/README.md#forward-a-selected-usb-device). For example,
