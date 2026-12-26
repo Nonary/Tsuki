@@ -34,6 +34,28 @@ independent identity check on either platform, use `pair IP[:PORT] HOST-ID
 SHA256-FINGERPRINT` with values verified on the host. This explicit form
 and `stream IP[:PORT] APP-ID` do not require a launcher.
 
+## Forward a USB device
+
+For a paired host with USB/IP enabled, start a local USB/IP exporter for one
+device. Set `TSUKI_USBIP_DEVICE` for the Tsuki process using the
+[SDK format](../sdk/runtime/README.md#forward-a-selected-usb-device). For example,
+with the exporter on `127.0.0.1:3240`, bus `1-2.3` and USB IDs `054c:0ce6`:
+
+```sh
+TSUKI_USBIP_DEVICE=192.0.2.3:47989,3240,1-2.3,054c:0ce6 moonlight-7 stream 192.0.2.3:47989 1 --pad=0,0,0,0
+```
+
+Use the paired host's GameStream HTTP address and port. The selection applies
+to each matching stream while the variable is set. Only forward devices you
+want that host to control. For a gamepad, give the exporter exclusive access
+before starting Tsuki. The second `--pad` field disables the forced virtual
+controller when set to zero. Windows normally enables it. The client still routes
+controllers visible to SDL. Leave the variable unset to disable forwarding.
+
+## Check DualSense waveform delivery
+
+Connect a DualSense before starting a stream for automatic playback on a supported client. For a test without a gamepad, set `TSUKI_HAPTICS_PROBE=1` only for the Tsuki process. This selects the [SDK synthetic controller](../sdk/runtime/README.md#receive-dualsense-waveform-haptics) in place of physical gamepads. Trigger a waveform effect on the host. Tsuki prints `[input] haptics probe` counts on the first nonzero packet and at shutdown. A nonzero count verifies sample delivery to the client. Leave the variable unset for normal gamepad input and playback.
+
 ## Plugin settings
 
 Open the host editor with `Moonlight7 --plugin-settings [PLUGIN-ID]` or
