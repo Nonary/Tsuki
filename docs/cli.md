@@ -54,7 +54,7 @@ controllers visible to SDL. Leave the variable unset to disable forwarding.
 
 ## Check DualSense waveform delivery
 
-Connect a DualSense before starting a stream for automatic playback on a supported client. For a test without a gamepad, set `TSUKI_HAPTICS_PROBE=1` only for the Tsuki process. This selects the [SDK synthetic controller](../sdk/runtime/README.md#receive-dualsense-waveform-haptics) in place of physical gamepads. Trigger a waveform effect on the host. Tsuki prints `[input] haptics probe` counts on the first nonzero packet and at shutdown. A nonzero count verifies sample delivery to the client. Leave the variable unset for normal gamepad input and playback.
+Connect a DualSense before starting a stream for automatic playback on a supported client. For a test without a gamepad, set `TSUKI_HAPTICS_PROBE=1` only for the Tsuki process. This selects the [SDK synthetic controller](../sdk/runtime/README.md#receive-dualsense-waveform-haptics) in place of physical gamepads. Trigger a waveform effect on the host. Tsuki prints `[input] haptics probe` counts on the first nonzero packet and at shutdown. The report includes left and right active frames, simultaneous frames and the first active side. For a macOS host, use the [CoreAudio channel check](../sdk/modules/host/input-devices/macos/hal/README.md#connect-and-verify) during the stream. Leave the variable unset for normal gamepad input and playback.
 
 ## Plugin settings
 
