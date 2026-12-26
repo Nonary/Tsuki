@@ -56,7 +56,16 @@ class Publishing(unittest.TestCase):
         self.script("make-collection.py", modules)
         pin = re.search(r'const OFFICIAL_KEY: &str = "([0-9a-f]{64})"', (BUNDLE / "embedded.rs").read_text())
         self.assertIsNotNone(pin, "release must have an independently compiled public key")
-        self.check_site(BUNDLE, bytes.fromhex(pin[1]), modules, modules / "catalog.json", 1)
+        # Reconstruct the original metadata of the immutable schema-1
+        # release. New publications use URL maps and omit the old field.
+        generated = json.loads((modules / "catalog.json").read_bytes())
+        for plugin in generated["plugins"]:
+            self.assertEqual(plugin["dependencies"], {})
+            self.assertNotIn("conflicts", plugin)
+            plugin.update(dependencies=[], conflicts=[])
+        original = self.work / "original-catalog.json"
+        original.write_text(json.dumps(generated))
+        self.check_site(BUNDLE, bytes.fromhex(pin[1]), modules, original, 1)
         for plugin_id in ("moonlight.shadow-lift", "moonlight.evening"):
             data = (modules / plugin_id / "module.m7").read_bytes().split(b"\n", 3)[3]
             for bits, samples in ((8, list(data[:256])), (10, list(struct.unpack("<1024H", data[256:])))):

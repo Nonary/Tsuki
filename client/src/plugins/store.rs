@@ -175,19 +175,18 @@ impl State {
             let mut issue = manifest::relationship_detail(m, &others)?;
             if issue.code == "dependency"
                 && let Some(id) = m
-                    .dependencies
-                    .iter()
-                    .find(|dep| !others.iter().any(|p| p.id == **dep))
+                    .links.required().map(|(key,_)|key)
+                    .find(|dep| !others.iter().any(|p| p.identifies(dep)))
             {
-                let (verb, name) = if let Some(p) = self.installed.get(id) {
-                    ("Enable", &p.manifest.name)
+                let (verb, name) = if let Some(p) = self.installed.values().find(|p|p.manifest.identifies(id)) {
+                    ("Enable", p.manifest.name.as_str())
                 } else {
                     let known = self
                         .repositories
                         .values()
                         .flat_map(|s| &s.catalog.plugins)
-                        .find(|p| &p.id == id);
-                    ("Install and enable", known.map(|p| &p.name).unwrap_or(id))
+                        .find(|p| p.identifies(id));
+                    ("Install and enable", known.map(|p| p.name.as_str()).unwrap_or(id))
                 };
                 issue.message = format!("{verb} {name} first; {} requires it.", m.name);
             }
@@ -286,7 +285,7 @@ impl State {
     fn dependent_on(&self, id: &str) -> bool {
         self.installed.iter().any(|(other, p)| {
             p.enabled
-                && p.manifest.dependencies.iter().any(|dep| dep == id)
+                && p.manifest.links.required().any(|(dep,_)|dep==id || self.installed.get(id).is_some_and(|target|target.manifest.identifies(dep)))
                 && self.checked(other, p).is_ok()
         })
     }

@@ -27,7 +27,7 @@ SDL_VIDEODRIVER=dummy "$pkg/moonlight-7" video-fixture client/assets/sweep-720p.
 
 Set `--set enabled=false` and run the fixture again. The canonical decoder hash stays the same. The renderer input should now match that hash. Use `--reset` to remove this provider's overrides. Each change takes effect on the next open.
 
-The [binding](https://github.com/Nonary/Streaming-SDK/blob/main/client/examples/video-filter.json) declares three controls. The [C implementation](https://github.com/Nonary/Streaming-SDK/blob/main/client/examples/levels.c) reads their effective values in `open` using [provider_settings.h](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/provider_settings.h). To make a new filter, change the ID consistently in the binding, table and filename. Keep `video-filter/1` as the contract. Rename the binding to `video-filter.<name>.json` to install it beside other filters. The user picks one, unless yours [supports](../../docs/core-plugins.md#support-another-plugin) the other. See [provider lifetimes and ABI](../../docs/core-plugins.md).
+The [binding](https://github.com/Nonary/Streaming-SDK/blob/main/client/examples/video-filter.json) declares three controls. The [C implementation](https://github.com/Nonary/Streaming-SDK/blob/main/client/examples/levels.c) reads their effective values in `open` using [provider_settings.h](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/provider_settings.h). To make a new filter, change the ID consistently in the binding, table and filename. Keep `video-filter/1` as the contract. Rename the binding to `video-filter.<name>.json` to install it beside other filters. The user picks one unless both [opt into stacking](../../docs/core-plugins.md#stack-an-operation). See [provider lifetimes and ABI](../../docs/core-plugins.md).
 
 ## Draw on the picture
 
@@ -35,7 +35,7 @@ The [draw examples](https://github.com/Nonary/Streaming-SDK/tree/main/client/exa
 
 ## Work with another plugin
 
-The [pacing example](https://github.com/Nonary/Streaming-SDK/blob/main/client/examples/pacing/cushion.c) shows each picture a little later than `core.vrr` would. It names `core.vrr` in its [binding](https://github.com/Nonary/Streaming-SDK/blob/main/client/examples/pacing/video-pacing.cushion.json) and calls it, so both run and `core.vrr` needs no change. `scripts/test-pacing-adapter.sh` runs the pair. See [how support works](../../docs/core-plugins.md#support-another-plugin).
+The [pacing example](https://github.com/Nonary/Streaming-SDK/blob/main/client/examples/pacing/cushion.c) shows each picture a little later than `core.vrr` would. The package must opt both providers into [stacking](../../docs/core-plugins.md#stack-an-operation). Stock VRR stays exclusive.
 
 ## Add paired host preferences
 

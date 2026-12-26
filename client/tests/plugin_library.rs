@@ -403,7 +403,7 @@ fn only_plugins_that_want_the_same_thing_need_a_choice() {
     // Any number of overlays, a zoom, a split screen and a key: no question.
     add("video-draw", "menu", "1.0.0", json!({}));
     add("video-draw", "cursor", "1.0.0", json!({}));
-    let zoom = add("video-draw", "zoom", "1.0.0", json!({"claims": ["picture.view"]}));
+    let zoom = add("video-draw", "zoom", "1.0.0", json!({"source":"https://github.com/example/zoom","claims": ["picture.view"]}));
     add("video-draw", "split", "1.0.0", json!({"claims": ["picture.place"]}));
     add("desktop-input", "menu", "1.0.0", json!({"claims": ["input.key.F8"]}));
     add("desktop-input", "watch", "1.0.0", json!({"claims": []}));
@@ -430,13 +430,13 @@ fn only_plugins_that_want_the_same_thing_need_a_choice() {
     assert_eq!(answered["choices"][0]["needed"], false);
     assert_eq!(answered["choices"][0]["active"], json!([zoom]));
 
-    // An update of the new one that supports the old one ends the question,
+    // The lens now yields the view to a compatible zoom,
     // whatever the user picked. The old one stays as it is.
-    add("video-draw", "lens", "1.1.0", json!({"claims": ["picture.view"], "supports": {(zoom.clone()): ">=1.0, <2"}}));
+    add("video-draw", "lens", "1.1.0", json!({"claims": ["picture.view"], "optionalDependencies": {"https://github.com/example/zoom": ">=1.0, <2"}, "yieldTo":{"picture.view":"https://github.com/example/zoom"}}));
     assert_eq!(choices(&c), Vec::<Value>::new());
     // The old one moves past the versions it was made for. The answer from
     // before still holds.
-    add("video-draw", "zoom", "2.0.0", json!({"claims": ["picture.view"]}));
+    add("video-draw", "zoom", "2.0.0", json!({"source":"https://github.com/example/zoom","claims": ["picture.view"]}));
     assert_eq!(choices(&c)[0]["needed"], false);
     assert_eq!(choices(&c)[0]["active"], json!([zoom]));
 }

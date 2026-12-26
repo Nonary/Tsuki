@@ -798,7 +798,7 @@ mod tests {
                 "transport":{"units":true,"poll_ms":2,"channels":[{"offer":"x-a","value":1,"messages":message(6000)}]}}})),
             ("b", json!({"extensions":{"transport":{"samples":true,"poll_ms":2,
                 "channels":[{"offer":"x-b","value":1,"messages":message(6001)}]}}})),
-        ], &[], &[], &[])?;
+        ], &[], &[])?;
         protocol.bind(serde_json::from_value(json!({
             "prepare":{"operation":"hold","write":true}, "release":{"operation":"free","write":true}}))?)?;
         let protocol = Arc::new(protocol);

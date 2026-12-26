@@ -4,12 +4,19 @@
 //! Community catalogs and plugin storage never authorize native code.
 use super::{
     Descriptor, bounded_file,
-    claims::{self, Claimant, Lead, Settled, Supports},
+    claims::{self, Claimant, Lead, Settled, Mode, Declaration},
     client_protocol::Bindings,
+    dependencies::{self, Links},
     manifest::{self, Config, Setting},
     settings, store,
 };
 use crate::control::Result;
+mod resolution;
+mod lock;
+pub(crate) use lock::release_lock;
+pub(super) use resolution::{plan, report, Row};
+pub(crate) use resolution::Import;
+
 use serde::Deserialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -70,7 +77,7 @@ pub(crate) enum Sharing {
     Shared,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub(crate) struct Provider {
     #[serde(flatten)]
     pub descriptor: Descriptor<String>,
@@ -80,12 +87,22 @@ pub(crate) struct Provider {
     /// plugin can then share state between, say, its input and drawing halves.
     #[serde(default)]
     library: Option<String>,
-    /// Plugins this one was made to work with when both want the same thing.
-    #[serde(default, deserialize_with = "claims::versions")]
-    supports: Supports,
-    /// Absent means the contract's default, see `Slot::claims`.
+    #[serde(flatten)]
+    pub(super) links: Links,
+    #[serde(default, deserialize_with = "dependencies::unique")]
+    pub(super) provides: BTreeMap<String, String>,
+    #[serde(default, rename = "yieldTo", deserialize_with = "dependencies::unique")]
+    yield_to: BTreeMap<String, String>,
     #[serde(default)]
-    claims: Option<Vec<String>>,
+    claims: Option<Declaration>,
+    #[serde(skip)]
+    modes: BTreeMap<String, Mode>,
+    #[serde(skip)]
+    resolved: resolution::Resolution,
+    #[serde(default, rename = "supports", deserialize_with = "removed")]
+    _old_support: (),
+    #[serde(default, rename = "conflicts", deserialize_with = "removed")]
+    _old_conflict: (),
     /// Bound by `<slot>.json` itself.
     #[serde(skip)]
     incumbent: bool,
@@ -238,6 +255,10 @@ pub(crate) fn module_command(action: &str, id: &str) -> Result<()> {
     if list { Ok(()) } else { Err("no matching built-in or package binding".into()) }
 }
 
+fn removed<'de, D: serde::Deserializer<'de>>(_: D) -> std::result::Result<(), D::Error> {
+    Err(serde::de::Error::custom("use dependencies and claims"))
+}
+
 impl Slot {
     const HOST: &[Self] = &[
         Self::LauncherUi,
@@ -296,10 +317,10 @@ impl Slot {
     }
 
     /// Contracts where running one plugin behind another makes sense.
-    pub fn can_support(self) -> bool {
+    pub fn can_stack(self) -> bool {
         #[cfg(any(windows, target_os = "linux", test))]
         if self == Self::Pacing { return true; }
-        matches!(self, Self::VideoFilter | Self::VideoDraw | Self::Desktop | Self::ClientProtocol)
+        matches!(self, Self::VideoFilter | Self::VideoDraw | Self::Desktop)
     }
 
     /// One that fails here is dropped with a warning and the rest carry on.
@@ -432,11 +453,31 @@ impl Slot {
 
     #[cfg(test)]
     pub fn arranged(self, root: &Path, picks: &[(&str, &str)]) -> Result<Arranged> {
-        let found = self.resolve_all(root)?.into_iter().map(|provider| {
-            let provider = provider?;
-            Ok(Selection { config: provider.page(&Default::default())?.config, provider, next: vec![] })
-        }).collect::<Result<Vec<_>>>()?;
-        Ok(settle(self, found, &picks.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()))
+        let picks = picks
+            .iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect();
+        let mut providers = self.resolve_all(root)?.into_iter().collect::<Result<Vec<_>>>()?;
+        if providers
+            .iter()
+            .any(|p| p.links.source.is_some() || p.links.all().next().is_some())
+        {
+            for slot in Self::HOST.iter().chain(Self::MEDIA).filter(|s| **s != self) {
+                providers.extend(slot.resolve_all(root)?.into_iter().flatten());
+            }
+        }
+        let found = plan(&providers, &Default::default(), &picks)
+            .into_iter()
+            .filter(|p| p.slot == Some(self) && !p.resolved.disabled)
+            .map(|provider| {
+                Ok(Selection {
+                    config: provider.page(&Default::default())?.config,
+                    provider,
+                    next: vec![],
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        resolved_slot(self, found, &picks)
     }
 
     /// Absence selects the linked default. A broken explicit selection must
@@ -509,24 +550,62 @@ impl Slot {
             || d.id.len() > 64
             || !valid_slot_id(&d.id, family)
             || !name.is_empty() && d.id != format!("{family}.{name}")
-            || p.library.as_ref().is_some_and(|id| ext != std::env::consts::DLL_EXTENSION
-                || !Self::MEDIA.contains(&self) || !valid_core_id(id))
+            || p.library.as_ref().is_some_and(|id| {
+                ext != std::env::consts::DLL_EXTENSION || !Self::MEDIA.contains(&self) || !valid_core_id(id)
+            })
             || !settings::supported(&p.settings)
         {
             return Err(format!("incompatible {slot} provider or settings").into());
         }
-        if !p.supports.is_empty()
-            && (!self.can_support() || p.supports.len() > MAX_PROVIDERS
-                || p.supports.keys().any(|id| *id == d.id || !valid_slot_id(id, family)))
+        if !p.links.valid(&d.id, false)
+            || p.provides.len() > 16
+            || p.provides.iter().any(|(k, v)| {
+                k.is_empty()
+                    || k.len() > 64
+                    || !k
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b".-_".contains(&b))
+                    || v.len() > 128
+                    || semver::Version::parse(v).is_err()
+            })
+            || (!p.provides.is_empty() && p.links.source.is_none())
+            || (self == Self::LauncherUi || self == Self::ClientProtocol)
+                && (!p.provides.is_empty() || p.links.all().next().is_some())
         {
-            return Err(format!("{} cannot support those plugins for {slot}", d.id).into());
+            return Err(format!("invalid dependencies or exports for {}", d.id).into());
         }
-        if let Some(claims) = &mut p.claims {
-            for claim in claims.iter_mut() {
-                *claim = self.claim(claim).ok_or_else(|| format!("{} claims unknown {claim}", d.id))?;
+        let declared = match &p.claims {
+            None => self
+                .default_claims()
+                .into_iter()
+                .map(|k| (k, Mode::Exclusive))
+                .collect(),
+            Some(Declaration::Names(names)) => names
+                .iter()
+                .map(|k| (k.clone(), Mode::Exclusive))
+                .collect::<Vec<_>>(),
+            Some(Declaration::Modes(m)) => m.iter().map(|(k, v)| (k.clone(), *v)).collect(),
+        };
+        if declared.len() > 32 || (self.sharing() == Sharing::Exclusive && declared.len() != 1) {
+            return Err(format!("invalid claims for {}", d.id).into());
+        }
+        for (key, mode) in declared {
+            let claim = if self.sharing() == Sharing::Exclusive
+                && key == slot
+                && !matches!(p.claims, Some(Declaration::Names(_)))
+            {
+                key
+            } else {
+                self.claim(&key)
+                    .ok_or_else(|| format!("{} claims unknown {key}", d.id))?
+            };
+            if (mode == Mode::Stackable && !self.can_stack()) || p.modes.insert(claim, mode).is_some() {
+                return Err(format!("invalid or repeated claim for {}", d.id).into());
             }
-            if claims.iter().collect::<BTreeSet<_>>().len() != claims.len() || claims.len() > 32 {
-                return Err(format!("{} repeats a claim", d.id).into());
+        }
+        for (claim, src) in &p.yield_to {
+            if !p.modes.contains_key(claim) || !p.links.all().any(|(url, _, _)| url == src) {
+                return Err(format!("invalid conditional claim {claim} for {}", d.id).into());
             }
         }
         p.incumbent = name.is_empty();
@@ -534,6 +613,9 @@ impl Slot {
             .version
             .take()
             .filter(|v| v.len() <= 128 && semver::Version::parse(v).is_ok());
+        if p.links.source.is_some() && d.version.is_none() {
+            return Err(format!("{} needs a release version", d.id).into());
+        }
         d.packaged = true;
         p.slot = Some(self);
         p.path = root.join(format!("{}.{ext}", p.library.as_ref().unwrap_or(&d.id)));
@@ -562,7 +644,8 @@ impl Provider {
             },
             settings: m.fields.map(|make| make()).unwrap_or_default(),
             library: None,
-            supports: Supports::new(),
+            links: Default::default(), provides: Default::default(), yield_to:Default::default(),
+            modes: Default::default(), resolved: Default::default(), _old_support: (), _old_conflict: (),
             claims: None,
             incumbent: false,
             slot: None,
@@ -583,22 +666,34 @@ impl Provider {
         &self.path
     }
 
-    pub(super) fn claimant(&self) -> Claimant<'_> {
+    pub(super) fn claimant(&self, claim: &str) -> Claimant<'_> {
         Claimant {
             id: &self.descriptor.id,
-            version: self.descriptor.version.as_deref(),
-            supports: &self.supports,
+            stackable: self.modes.get(claim) == Some(&Mode::Stackable),
+            dependencies: &self.resolved.ids,
+            incompatible: &self.resolved.incompatible,
             incumbent: self.incumbent,
         }
     }
 
     /// What it wants to control alone, unless its own switch is off.
     pub(super) fn claims(&self, off: bool) -> Vec<String> {
-        match (self.slot, &self.claims) {
-            (Some(slot), None) if !off => slot.default_claims(),
-            (Some(_), Some(claims)) if !off => claims.clone(),
-            _ => vec![],
+        if off {
+            return Vec::new();
         }
+        self.modes
+            .keys()
+            .filter(|c| !self.resolved.yielded.contains_key(*c))
+            .cloned()
+            .collect()
+    }
+
+    pub fn imports(&self) -> &[Import] {
+        &self.resolved.imports
+    }
+
+    pub fn declared_claims(&self) -> Vec<String> {
+        self.modes.keys().cloned().collect()
     }
 
     /// `off` in the binding's own settings. A plain filter reads that itself.
@@ -615,7 +710,7 @@ fn wanted<'a>(all: impl Iterator<Item = (&'a Provider, Vec<String>)>) -> BTreeMa
     let mut map = BTreeMap::<String, Vec<_>>::new();
     for (provider, claims) in all {
         for claim in claims {
-            map.entry(claim).or_default().push(provider.claimant());
+            map.entry(claim.clone()).or_default().push(provider.claimant(&claim));
         }
     }
     map
@@ -671,17 +766,29 @@ fn decide<'a>(slot: Slot, mut all: Vec<(&'a Provider, Vec<String>)>, picks: &Pic
 
 /// Questions for the user. Empty unless plugins really want the same thing and
 /// their authors have not settled it.
-pub(super) fn choices(providers: &[Provider], prefs: &store::CoreSettings, picks: &Picks) -> Vec<claims::Choice> {
+pub(super) fn choices(
+    providers: &[Provider],
+    prefs: &store::CoreSettings,
+    picks: &Picks,
+) -> Vec<claims::Choice> {
+    let providers = plan(providers, prefs, picks);
     let mut found = Vec::new();
     for slot in Slot::HOST.iter().chain(Slot::MEDIA) {
-        let all = providers.iter().filter(|p| p.slot == Some(*slot)).map(|p| {
-            let off = p.page(prefs).is_ok_and(|page| p.off(&page.config));
-            (p, p.claims(off))
-        }).collect();
-        found.extend(decide(*slot, all, picks).questions.into_iter()
-            .filter_map(|(claim, who)| claims::choice(&claim, &who, picks.get(&claim).map(String::as_str))));
+        let all = providers
+            .iter()
+            .filter(|p| p.slot == Some(*slot) && p.resolved.available())
+            .map(|p| (p, p.claims(false)))
+            .collect();
+        found.extend(
+            decide(*slot, all, picks)
+                .questions
+                .into_iter()
+                .filter_map(|(claim, who)| {
+                    claims::choice(&claim, &who, picks.get(&claim).map(String::as_str))
+                }),
+        );
     }
-    found.extend(super::client_protocol::choices(providers, picks));
+    found.extend(super::client_protocol::choices(&providers, picks));
     found
 }
 
@@ -732,7 +839,7 @@ pub(super) fn inventory() -> Vec<Provider> {
 /// One immutable copy of the preferences for the current invocation, shared
 /// across factories. Load lazily so a stock CLI launch needs no plugin store.
 #[derive(Default)]
-pub(crate) struct Preferences(Option<store::CoreSettings>, Option<Picks>);
+pub(crate) struct Preferences(Option<store::CoreSettings>, Option<Picks>, Option<Vec<Provider>>, bool);
 
 impl Preferences {
     fn config(&mut self, provider: &Provider) -> Result<Config> {
@@ -766,12 +873,19 @@ impl Preferences {
 
     /// The one plugin of a slot that cannot have others behind it.
     pub fn select(&mut self, slot: Slot) -> Result<Option<Selection>> {
-        debug_assert!(slot.sharing() != Sharing::Shared && !slot.can_support());
+        debug_assert!(slot.sharing() != Sharing::Shared && !slot.can_stack());
         Ok(self.arrange(slot)?.plugins.pop())
     }
 
     /// Everything that runs for a slot.
     pub fn arrange(&mut self, slot: Slot) -> Result<Arranged> {
+        if !self.3 {
+            let lock=Slot::Desktop.directory()?.join("plugins.lock.json");
+            if lock.try_exists()? {
+                lock::verify(&inventory(),&bounded_file(&lock, 512*1024)?)?;
+            }
+            self.3=true;
+        }
         let mut found = Vec::new();
         for provider in slot.all_beside_backend()? {
             let addon = provider.as_ref().is_ok_and(|p| !p.incumbent);
@@ -793,8 +907,55 @@ impl Preferences {
         let overlay = matches!(slot, Slot::VideoDraw | Slot::VideoSource);
         found.retain(|s| !s.off() || s.provider.incumbent && on == 0 && !overlay);
         let none = Picks::new();
-        Ok(settle(slot, found, if on > 1 { self.picks()? } else { &none }))
+        let needs_plan = found
+            .iter()
+            .any(|s| s.provider.links.source.is_some() || s.provider.links.all().next().is_some());
+        if needs_plan {
+            if self.2.is_none() {
+                if self.0.is_none() {
+                    self.0 = Some(store::read_core()?);
+                }
+                self.picks()?;
+                self.2 = Some(plan(
+                    &inventory(),
+                    self.0.as_ref().unwrap(),
+                    self.1.as_ref().unwrap(),
+                ));
+            }
+            for selection in &mut found {
+                let resolved = self
+                    .2
+                    .as_ref()
+                    .unwrap()
+                    .iter()
+                    .find(|p| p.id() == selection.provider.id())
+                    .ok_or("plugin bindings changed during selection")?;
+                selection.provider.resolved = resolved.resolved.clone();
+            }
+        }
+        resolved_slot(slot, found, if on > 1 { self.picks()? } else { &none })
     }
+}
+
+fn resolved_slot(slot: Slot, mut found: Vec<Selection>, picks: &Picks) -> Result<Arranged> {
+    for s in &found {
+        if let Some(problem) = &s.provider.resolved.problem {
+            if !slot.is_extra() || s.provider.incumbent && slot.sharing() != Sharing::Shared {
+                return Err(problem.clone().into());
+            }
+            crate::incident::warn(
+                "plugin.dependency",
+                "Plugin unavailable",
+                problem,
+                "Continuing without this plugin",
+            );
+        }
+    }
+    found.retain(|s| {
+        s.provider.resolved.problem.is_none()
+            && (slot.sharing() != Sharing::Exclusive || !s.provider.claims(false).is_empty())
+    });
+    Ok(settle(slot, found, picks))
 }
 
 /// Decide each claim and put every plugin before the ones it runs.
@@ -842,7 +1003,7 @@ fn settle(slot: Slot, mut found: Vec<Selection>, picks: &Picks) -> Arranged {
 pub(crate) struct Selection {
     pub provider: Provider,
     pub config: Config,
-    /// Plugins it supports and runs itself.
+    /// Next callbacks in explicitly stackable operations.
     pub next: Vec<String>,
 }
 impl Selection {
@@ -969,13 +1130,13 @@ mod tests {
     }
 
     #[test]
-    fn claims_and_support_are_checked_against_the_contract() {
+    fn claims_and_sources_are_checked_against_the_contract() {
         let p = Package::new();
         let check = |file: &str, more: serde_json::Value| {
             p.add(file, more);
             let (slot, name) = file.split_once('.').unwrap();
             Slot::HOST.iter().chain(Slot::MEDIA).find(|s| s.layout().0 == slot).unwrap()
-                .read(p.0.path(), name).map(|p| p.unwrap().claims)
+                .read(p.0.path(), name).map(|p| Some(p.unwrap().declared_claims()))
         };
         use serde_json::json;
         assert_eq!(check("video-draw.a", json!({"claims":["picture.view","picture.place"]})).unwrap().unwrap().len(), 2);
@@ -989,38 +1150,86 @@ mod tests {
             ("desktop-input.a", json!({"claims":["input.key.Nonsense"]})),
             ("video-filter.a", json!({"claims":["video-filter"]})),
             ("video-filter.a", json!({"supports":{"core.video-filter.a":"*"}})),
-            ("video-filter.a", json!({"supports":{"core.video-draw.b":"*"}})),
-            ("video-filter.a", json!({"supports":{"core.video-filter.b":"latest"}})),
+            ("video-filter.a", json!({"conflicts":[]})),
+            ("video-filter.a", json!({"dependencies":{"https://github.com/org/dep":"latest"}})),
             // Nothing to share there.
-            ("video-render.a", json!({"supports":{"core.video-render.b":"*"}})),
-            ("video-source.a", json!({"supports":{"core.video-source.b":"*"}})),
+            ("video-render.a", json!({"claims":{"video-render":"stackable"}})),
+            ("video-source.a", json!({"dependencies":{"core.video-source.b":"*"}})),
         ] {
             assert!(check(file, bad.clone()).is_err(), "{file} {bad}");
         }
     }
 
     #[test]
-    fn an_add_on_goes_in_front_of_what_it_supports_without_a_question() {
+    fn dependencies_do_not_override_an_exclusive_owner() {
         use serde_json::json;
         let p = Package::new();
-        p.add("video-pacing", json!({}));
-        assert_eq!(p.arranged(Slot::Pacing, &[]).0, ["vrr"]);
-        p.add("video-pacing.steady", json!({"supports":{"core.vrr":">=1.9, <2"}}));
-        let (order, chain) = p.arranged(Slot::Pacing, &[]);
-        assert_eq!((order, &chain["video-pacing"]), (vec!["steady".into(), "vrr".into()], &vec!["steady".to_string(), "vrr".into()]));
-        assert!(p.questions(Slot::Pacing, &[]).is_empty());
-        // The supported plugin moved on. Until the user decides, nothing changes.
-        p.add("video-pacing", json!({"version":"2.0.0"}));
+        let url="https://github.com/Example/VRR";
+        p.add("video-pacing", json!({"source":url}));
+        p.add("video-pacing.steady", json!({"optionalDependencies":{url:">=1.9, <2"},"claims":{"video-pacing":"stackable"}}));
         assert_eq!(p.arranged(Slot::Pacing, &[]).0, ["vrr"]);
         assert_eq!(p.questions(Slot::Pacing, &[]), [("video-pacing".into(), true, vec!["core.vrr".into()])]);
+        p.add("video-pacing",json!({"source":url,"claims":{"video-pacing":"stackable"}}));
+        let (order, chain) = p.arranged(Slot::Pacing, &[]);
+        assert_eq!(order,["steady","vrr"]);
+        assert_eq!(chain["video-pacing"],["steady","vrr"]);
+        assert!(p.questions(Slot::Pacing,&[]).is_empty());
+        p.add("video-pacing.steady",json!({"optionalDependencies":{url:"^1"},"yieldTo":{"video-pacing":url}}));
+        assert_eq!(p.arranged(Slot::Pacing, &[]).0, ["vrr"]);
+        assert!(p.questions(Slot::Pacing, &[]).is_empty());
+        p.add("video-pacing", json!({"source":url,"version":"2.0.0"}));
+        assert_eq!(p.questions(Slot::Pacing, &[]).len(),1);
         let pick = [("video-pacing", "core.vrr.steady")];
         assert_eq!(p.arranged(Slot::Pacing, &pick).0, ["steady"]);
         assert_eq!(p.questions(Slot::Pacing, &pick), [("video-pacing".into(), false, vec!["core.vrr.steady".into()])]);
-        // Contracts without support still ask instead of guessing.
+        // A renderer never runs twice.
         p.add("video-render.a", json!({}));
         p.add("video-render.b", json!({}));
         assert!(p.arranged(Slot::Renderer, &[]).0.is_empty());
         assert_eq!(p.arranged(Slot::Renderer, &[("video-render", "core.video-render.b")]).0, ["b"]);
+    }
+
+    #[test]
+    fn a_release_lock_covers_identity_and_artifact() -> Result<()> {
+        let p = Package::new();
+        p.add(
+            "video-filter",
+            serde_json::json!({"source":"https://github.com/test/filter","commit":"1".repeat(40)}),
+        );
+        let all = vec![Slot::VideoFilter.resolve(p.0.path())?.unwrap()];
+        let bytes = serde_json::to_vec(&lock::generate(&all, None, None)?)?;
+        lock::verify(&all, &bytes)?;
+        assert!(lock::verify(&[], &bytes).is_err());
+        assert!(lock::verify(&all, b"{}").is_err());
+        fs::write(all[0].path(), b"changed")?;
+        assert!(lock::verify(&all, &bytes).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn a_plugin_cannot_displace_its_required_provider() -> Result<()> {
+        let tmp = Package::new();
+        let url = "https://github.com/example/owner";
+        tmp.add("video-pacing", serde_json::json!({"source":url}));
+        tmp.add(
+            "video-pacing.other",
+            serde_json::json!({"dependencies":{url:"^1"}}),
+        );
+        tmp.add(
+            "desktop-input.keys",
+            serde_json::json!({"optionalDependencies":{"https://github.com/other/tool":"^2"}}),
+        );
+        let mut providers = Slot::Pacing
+            .resolve_all(tmp.0.path())?
+            .into_iter()
+            .collect::<Result<Vec<_>>>()?;
+        providers.extend(Slot::Desktop.resolve_all(tmp.0.path())?.into_iter().flatten());
+        let picks = Picks::from([("video-pacing".into(), "core.vrr.other".into())]);
+        let result = plan(&providers, &Default::default(), &picks);
+        for p in result {
+            assert_eq!(p.resolved.available(), p.id() != "core.vrr.other", "{}", p.id());
+        }
+        Ok(())
     }
 
     /// The examples as a user would install them, all at once.
@@ -1054,9 +1263,10 @@ mod tests {
         use serde_json::json;
         let p = Package::new();
         // A remapper of all input, and two that each improve half of it.
-        p.add("desktop-input", json!({}));
-        p.add("desktop-input.keys", json!({"claims":["input.keys"],"supports":{"core.desktop-input":"*"}}));
-        p.add("desktop-input.mouse", json!({"claims":["input.mouse"],"supports":{"core.desktop-input":"*"}}));
+        p.add("desktop-input", json!({"source":"https://github.com/example/input",
+            "claims":{"input.keys":"stackable","input.mouse":"stackable","input.touch":"exclusive"}}));
+        p.add("desktop-input.keys", json!({"claims":{"input.keys":"stackable"},"optionalDependencies":{"https://github.com/example/input":"*"}}));
+        p.add("desktop-input.mouse", json!({"claims":{"input.mouse":"stackable"},"optionalDependencies":{"https://github.com/example/input":"*"}}));
         p.add("desktop-input.watch", json!({"claims":[]}));
         p.add("desktop-input.hot", json!({"claims":["input.key.F8"]}));
         let (order, chain) = p.arranged(Slot::Desktop, &[]);
@@ -1093,14 +1303,13 @@ mod tests {
         assert_eq!(order, ["menu", "split", "zoom"]);
         assert_eq!(p.questions(Slot::VideoDraw, &pick).iter().filter(|q| q.1).count(), 0);
 
-        // Contradicting picks over two claims still give a usable order.
+        // A dependency cycle never silently changes which input is forwarded.
         let p = Package::new();
         for (a, b) in [("a", "b"), ("b", "a")] {
-            p.add(&format!("desktop-input.{a}"), json!({"supports":{format!("core.desktop-input.{b}"):"*"}}));
+            p.add(&format!("desktop-input.{a}"), json!({"source":format!("https://github.com/example/{a}"),
+                "dependencies":{format!("https://github.com/example/{b}"):"*"}}));
         }
-        let (order, chain) = p.arranged(Slot::Desktop, &[("input.keys", "core.desktop-input.a"),
-            ("input.mouse", "core.desktop-input.b"), ("input.touch", "core.desktop-input.a")]);
-        assert_eq!((order.len(), chain["input.keys"].join(" "), chain["input.mouse"].join(" ")), (2, "a b".into(), "b a".into()));
+        assert!(Slot::Desktop.arranged(p.0.path(),&[]).err().unwrap().to_string().contains("cycle"));
     }
 
     #[test]

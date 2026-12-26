@@ -205,10 +205,12 @@ mod tests {
     use crate::plugins::packaged::{EFFECT, PLACE, Slot, VIEW};
     use std::path::Path;
 
-    fn add(root: &Path, name: &str, claims: &[&str], supports: &str, build: &[&str]) {
+    fn add(root: &Path, name: &str, claims: &[&str], dependency: &str, build: &[&str]) {
         let mut binding = serde_json::json!({"id":format!("core.video-draw.{name}"), "name":name, "version":"1.0.0",
             "contract":"video-draw/1", "claims":claims});
-        if !supports.is_empty() { binding["supports"] = serde_json::json!({format!("core.video-draw.{supports}"):"^1"}); }
+        binding["source"]=serde_json::json!(format!("https://github.com/example/{name}"));
+        binding["claims"]=claims.iter().map(|k|(k.to_string(),serde_json::json!("stackable"))).collect::<serde_json::Map<_,_>>().into();
+        if !dependency.is_empty() { binding["optionalDependencies"]=serde_json::json!({format!("https://github.com/example/{dependency}"):"^1"}); }
         std::fs::write(root.join(format!("video-draw.{name}.json")), binding.to_string()).unwrap();
         assert!(std::process::Command::new("cc").current_dir(env!("CARGO_MANIFEST_DIR"))
             .args(["-std=c11", "-fPIC", "-Wall", "-Wextra", "-Werror", "-shared", "-Inative", "native/tests/draw_set.c"])

@@ -113,7 +113,7 @@ fn unsigned_edits_cannot_pass_enable_or_session_verification() {
             "digest" => p.manifest.sha256 = "11".repeat(32),
             "signature" => p.signature = "ff".repeat(64),
             "receipt" => p.receipt = "22".repeat(32),
-            "dependencies" => p.manifest.dependencies.push(EVENING.into()),
+            "dependencies" => p.manifest.links.dependencies=crate::plugins::dependencies::Required::Legacy(vec![EVENING.into()]),
             "config" => p.config = strength(json!("90")),
             // Roundtrip as a disk editor would: cached verification is never accepted
             // from a save file. Do NOT mutate an already memoized receipt in memory.
@@ -231,7 +231,7 @@ fn rotation_and_catalog_pruning_do_not_invalidate_old_installations() {
         let mut broken = next.clone();
         match problem {
             Problem::BadConfig => broken.settings.clear(),
-            Problem::Dependency => broken.dependencies.push("other.required".into()),
+            Problem::Dependency => broken.links.dependencies=crate::plugins::dependencies::Required::Legacy(vec!["other.required".into()]),
             _ => (),
         }
         s.repositories.insert(
@@ -414,7 +414,7 @@ fn admission_receipt_is_not_a_license_to_roll_back_or_fork_catalogs() {
 #[test]
 fn dependent_protection_does_not_trust_unsigned_edits() {
     let (mut consumer, bytes) = artifact();
-    consumer.dependencies = vec![EVENING.into()];
+    consumer.links.dependencies=crate::plugins::dependencies::Required::Legacy(vec![EVENING.into()]);
     let k = PKey::generate_ed25519().unwrap();
     let mut s = State::default();
     s.repositories

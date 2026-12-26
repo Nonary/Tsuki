@@ -30,7 +30,7 @@ TestCase {
         return Object.assign({id: lutId, name: "Soft Light", description: "Soften highlights",
             details: "A host-applied luminance curve.", repo: official, version: "1.0.0", sha256: "ef".repeat(32),
             publisher: "Test Studio", category: "Video", icon: "tune", contract: lutContract, conflictingPreference: "grayscale",
-            platforms: [], dependencies: [], conflicts: [], min_version: "", enabled: false, revision: "ab".repeat(32),
+            platforms: [], dependencies: {}, optionalDependencies: {}, min_version: "", enabled: false, revision: "ab".repeat(32),
             compatible: true, configurable: true, reason: "", status: "available", updateAvailable: false, config: {strength: 65},
             settings: [{key: "strength", label: "Strength", help: "Intensity", kind: "integer",
                         default: 65, min: 0, max: 100, choices: []}]}, extra || {});
@@ -133,6 +133,18 @@ TestCase {
         tryCompare(item("pluginEmptyState"), "visible", true);
         pane.changeTab("installed");
         tryVerify(() => item("corePlugin_core.vrr").visible && !item("pluginEmptyState").visible);
+    }
+    function test_github_requirements_explain_ownership() {
+        const state = snapshot();
+        state.providers = [{id:"core.vrr.example", name:"Pacing example", version:"1.0.0",
+            contract:"video-pacing/1", packaged:true, delegated:{"video-pacing":"core.vrr"},
+            dependencyStatus:[{source:"https://github.com/example/vrr", requirement:"^1", optional:true,
+                               status:"ready", version:"1.9.7"}]}];
+        openPlugins(state,640,480);
+        const label=item("pluginDependency_core.vrr.example");
+        verify(label.visible && label.text.includes("example/vrr") && label.text.includes("1.9.7"));
+        verify(!item("pluginRelease_core.vrr.example").visible);
+        compare(manager.calls.length,1);
     }
     function test_plugins_that_want_the_same_thing_are_the_only_question() {
         const state = snapshot(), claim = "picture.effect";

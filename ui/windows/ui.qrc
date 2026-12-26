@@ -70,6 +70,7 @@
     <file>PluginEditors.qml</file>
     <file>PluginCopy.qml</file>
     <file>PluginDetailsPane.qml</file>
+    <file>PluginDependencies.qml</file>
     <file>PluginConfigPane.qml</file>
     <file>PluginSourcePane.qml</file>
     <file>assets/material/LICENSE</file>

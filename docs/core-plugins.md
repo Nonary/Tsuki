@@ -66,7 +66,7 @@ A new viewer process picks up the verified library. Use
 
 Install as many as you like. There is no order to set. Give each extra plugin its own binding, `<slot>.<name>.json`, with the ID `<family>.<name>`. For example `video-draw.zoom.json` binds `core.video-draw.zoom`. The plain `<slot>.json` still works beside them. Each contract holds up to 16.
 
-Most plugins never meet. Those that want to control the same thing alone **claim** it, in the `claims` list of the binding:
+Most plugins never meet. Those that want to control the same thing alone **claim** it, in the binding’s `claims` map. Legacy claim lists remain exclusive.
 
 | Contract | With several plugins | Claims |
 | --- | --- | --- |
@@ -75,33 +75,27 @@ Most plugins never meet. Those that want to control the same thing alone **claim
 | `session-hooks/1` | Each has its own thread and queue. A slow one loses only its own events. | None |
 | `desktop-input/1` | An event goes to the layer under it, then to the plugin that claimed it, then to the game. | `input.keys`, `input.mouse`, `input.touch`, or one key such as `input.key.F8`, by its SDL scancode name. One key wins over all keys. All three groups by default. An empty list only watches. |
 | `client-protocol/1` | The [declarations merge](client-protocol.md#several-files). | Found from the declarations |
-| `video-pacing/1`, `video-filter/1`, `video-decode/1`, `video-render/1`, `video-repair/1`, `controller-source/1`, `audio-output/1`, `data-output/1` | One runs. | The contract itself. Nothing to declare. |
+| `video-pacing/1`, `video-filter/1`, `video-decode/1`, `video-render/1`, `video-repair/1`, `controller-source/1`, `audio-output/1`, `data-output/1` | One runs by default. Pacing and filters can opt into stacking. | The contract name without `/1`. |
 
 `launcher-ui/1`, `host-provider/1` and `session-provider/1` are part of the application package and hold exactly one.
 
-If two plugins claim the same thing and neither supports the other, the user picks one under **Settings → Plugins → Core**. The launcher asks only then. Until there is an answer, the plugin bound by the plain `<slot>.json` runs, or none of them. A plugin that is not picked does not run at all, except that a desktop mapper keeps its other claims. Other launchers can use [`choose`](plugin-protocol.md).
+If any claimant requires exclusive control, **Settings → Plugins → Core** offers a choice. Until the user decides, the plain binding keeps control if present. Input mappers can retain other keys. A selected plugin cannot remove its own required dependency.
 
-### Support another plugin
+### Stack an operation
 
-Your plugin can work with another one that wants the same thing. You declare it. The other author has nothing to do.
+Both [Warm colours and Vignette](draw-plugins.md) declare `"claims": {"picture.effect": "stackable"}`. A dependency orders the provider before the consumer during startup. Stable IDs break ties. The wrapper uses the existing `m7_support_v1` continuation. Input mappers can return `M7_DESKTOP_DEFAULT`. A render backend cannot be stacked. Stock VRR claims only `video-pacing` and keeps it exclusive.
+
+Use a GitHub repository or a link to a JSON binding as `source`. Include your release `version`. Declare each direct dependency with a semantic version requirement. For example, a plugin that can use a zoom component when present can release its viewport claim while retaining its own drawing layer.
 
 ```json
-{"contract":"video-pacing/1","id":"core.vrr.cushion","version":"1.0.0","name":"Extra cushion","supports":{"core.vrr":">=1.9, <2"}}
+{
+  "claims": {"picture.view": "exclusive"},
+  "optionalDependencies": {"https://github.com/Example/Zoom": "^2"},
+  "yieldTo": {"picture.view": "https://github.com/Example/Zoom"}
+}
 ```
 
-Name the versions you tested, with a comma between two conditions. `^1.9` and `*` work too. A plugin without a version only matches `*`. Outside the range the user has to pick again. This works for `video-pacing/1`, `video-filter/1`, `video-draw/1`, `desktop-input/1` and `client-protocol/1`.
-
-1. Your plugin goes in front, and all calls for the shared claim go to it.
-2. Export `m7_support_v1` from [support_provider.h](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/support_provider.h) to get the other plugin's functions. Call them whenever it should take part.
-3. Leave out what you do not want to change. Those calls go straight to the other plugin. The header lists a few functions that belong together.
-4. The host still opens, resets and closes both. Do not pass that on.
-5. If you decline, or fail later, the other one carries on alone. A crash takes down the whole viewer, as always.
-
-A `desktop-input/1` plugin needs no export. It returns `M7_DESKTOP_DEFAULT` and the event goes on to the next one. A `client-protocol/1` file has no code, so support means that [its declarations replace the shared ones](client-protocol.md#several-files).
-
-With more than two plugins, one has to support all the others, directly or through another one. If B supports A and C supports B, they run as C, B, A. If B and C both support A but not each other, the user picks one of them and A runs behind it. A plugin can also support two that do not know each other, and then has to implement everything itself.
-
-The [cushion example](https://github.com/Nonary/Streaming-SDK/blob/main/client/examples/pacing/cushion.c) moves the time that `core.vrr` picks, and the [vignette example](https://github.com/Nonary/Streaming-SDK/blob/main/client/examples/draw/vignette.c) adds to another effect.
+The fallback keeps its claim when Zoom is unavailable. Use `dependencies` for a required provider. Only a direct dependency exposes custom API tables from `provides`. Core retains its own API. See the [SDK guide](../sdk/plugins.md) for release pins, ABI lifetimes and authoring details.
 
 ### Share a library, fail safely
 
@@ -148,7 +142,7 @@ in the C header. Register the package slot in [`packaged.rs`](../client/src/plug
 and the required callbacks and typed factory in [`native.rs`](../client/src/plugins/native.rs).
 Keep the operation at its point of use, open the selected implementation on
 the owner thread and retain the linked path for packages without a binding.
-Decide in `Slot::sharing` how several providers of the role live together, and in `Slot::can_support` whether one can run behind another.
+Decide in `Slot::sharing` how several providers of the role live together, and in `Slot::can_stack` whether one can run behind another.
 Extend the [installer](../ui/windows/install-rebuild.ps1) and
 [substitution test](../scripts/test-media-providers.py) together. Preserve the
 v1 table prefix and size checks for existing roles.

@@ -476,22 +476,28 @@ ColumnLayout {
                 readonly property Item focusStop: editable ? configure : coreRow
                 readonly property string uid: modelData.id
                 Layout.fillWidth: true; spacing: 8
-                ConsoleText {
-                    id: coreRow
-                    objectName: "corePlugin_" + coreEntry.uid
-                    Layout.fillWidth: true; Layout.minimumWidth: 0
-                    padding: 5; wrapMode: Text.WrapAnywhere; textFormat: Text.PlainText
-                    text: coreEntry.modelData.name + (coreEntry.repairState ? "  ·  " + coreEntry.repairState : "") +
-                          "  ·  " + (coreEntry.modelData.version ?
-                          qsTr("Version %1").arg(coreEntry.modelData.version) : qsTr("Version not reported")) +
-                          "\n" + coreEntry.uid + "  ·  " + coreEntry.modelData.contract
-                    Accessible.role: Accessible.StaticText; Accessible.name: text
-                    activeFocusOnTab: root.tab === "core" && !coreEntry.editable
-                    readonly property string settingsLabel: coreEntry.modelData.name
-                    readonly property string settingsHelp: coreEntry.modelData.packaged ? qsTr("Plugin supplied by the application package.") : qsTr("Component built into this backend.")
-                    function activateSetting() {}
-                    background: ConsoleFocus { focused: parent.activeFocus; radius: 4 }
-                    Keys.onPressed: event => { event.accepted = root.handleKey(coreRow, event); }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    spacing: 0
+                    ConsoleText {
+                        id: coreRow
+                        objectName: "corePlugin_" + coreEntry.uid
+                        Layout.fillWidth: true; Layout.minimumWidth: 0
+                        padding: 5; wrapMode: Text.WrapAnywhere; textFormat: Text.PlainText
+                        text: coreEntry.modelData.name + (coreEntry.repairState ? "  ·  " + coreEntry.repairState : "") +
+                              "  ·  " + (coreEntry.modelData.version ?
+                              qsTr("Version %1").arg(coreEntry.modelData.version) : qsTr("Version not reported")) +
+                              "\n" + coreEntry.uid + "  ·  " + coreEntry.modelData.contract
+                        Accessible.role: Accessible.StaticText; Accessible.name: text
+                        activeFocusOnTab: root.tab === "core" && !coreEntry.editable
+                        readonly property string settingsLabel: coreEntry.modelData.name
+                        readonly property string settingsHelp: coreEntry.modelData.packaged ? qsTr("Plugin supplied by the application package.") : qsTr("Component built into this backend.")
+                        function activateSetting() {}
+                        background: ConsoleFocus { focused: parent.activeFocus; radius: 4 }
+                        Keys.onPressed: event => { event.accepted = root.handleKey(coreRow, event); }
+                    }
+                    PluginDependencies { row: coreEntry.modelData }
                 }
                 PluginAction {
                     id: configure; page: root

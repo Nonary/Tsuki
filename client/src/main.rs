@@ -43,6 +43,7 @@ const USAGE: &str = "Usage: moonlight-7 <command>\n\
     modules list | modules status|check|update|rollback ID\n\
     plugins manage COMMAND [ARGS]\n\
     plugins check-media\n\
+    plugins lock [COMMIT]\n\
     plugins list\n\
     plugins verify DIR TRUSTED-PUBLIC.pem\n\
     fixture\n\
@@ -147,6 +148,10 @@ fn run() -> control::Result<()> {
         #[cfg(any(windows, target_os = "linux"))]
         ["plugins", "check-pacing", "--require-timing-proposals"] => video::check_pacing_provider(true)?,
         ["plugins", "check-media"] => plugins::native::check_media()?,
+        ["plugins", "lock"] | ["plugins", "lock", _] => {
+            let pins = plugins::packaged::release_lock(args.get(2).copied())?;
+            println!("{}", serde_json::to_string_pretty(&pins)?);
+        }
         ["plugins", "list"] => {
             for m in plugins::core() { println!("{}\t{}\tcore\t{}", m.id, m.contract, m.version.as_deref().unwrap_or("unreported")); }
         }

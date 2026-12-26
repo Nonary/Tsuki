@@ -30,6 +30,7 @@ ColumnLayout {
         objectName: "pluginDetailsIssue"
         text: pane.row.reason || (pane.editor.availableDetails && !pane.editor.canInstall ? qsTr("This plugin cannot be installed on this device.") : "")
     }
+    PluginDependencies { row: pane.row; editor: pane.editor }
     RowLayout {
         Layout.fillWidth: true
         visible: pane.editor.installedPlugin
@@ -64,8 +65,7 @@ ColumnLayout {
             [qsTr("Identifier"), pane.row.id], [qsTr("Contract"), pane.row.contract],
             [qsTr("Platforms"), (pane.row.platforms || []).join(", ")],
             [qsTr("Requires Tsuki"), pane.row.min_version],
-            [qsTr("Dependencies"), (pane.row.dependencies || []).join(", ") || qsTr("None")],
-            [qsTr("Conflicts"), (pane.row.conflicts || []).join(", ") || qsTr("None declared")],
+            [qsTr("Dependencies"), Array.isArray(pane.row.dependencies) ? pane.row.dependencies.join(", ") : ""],
             [qsTr("Source"), pane.row.repo], [qsTr("Package SHA-256"), pane.row.sha256]
         ]
         delegate: ColumnLayout {

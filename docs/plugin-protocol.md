@@ -74,8 +74,12 @@ Do not parse display strings to control operations. Allow newly added fields.
   It describes the source in this operation, not connectivity or publisher vetting.
 * `installed[]` and `available[]` expose manifest strings `id`, `name`,
   `description`, `details`, `publisher`, `version`, `icon` (symbolic local
-  glyph key), `category`, `contract`, `sha256`, `min_version`; string arrays
-  `platforms`, `dependencies`, `conflicts`; and array `settings`. A setting has
+  glyph key), `category`, `contract`, `sha256` and `min_version`. Rows also carry
+  `platforms` and `settings` arrays. GitHub `source` is optional. The `dependencies`
+  and `optionalDependencies` maps associate GitHub URLs with version ranges.
+  Older receipts can have a required ID list. The `dependencyStatus` rows show
+  source, range, optional flag, status and installed version. Core rows also
+  report `claims`, `delegated` and `dependencyError`. A setting has
   strings `key`, `label`, `help`, `kind`; JSON `default`; integer-or-null
   `min`, `max`; string array `choices`. Unknown setting kinds are not executable.
   The `config` object contains the effective external settings, including defaults.

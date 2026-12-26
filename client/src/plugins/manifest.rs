@@ -3,7 +3,7 @@
 //! a future client must not hide the usable plugins next to it in a catalog.
 //! Unknown schema-1 fields are inert annotations. A new required semantic
 //! must use a new schema, operation contract, setting binding, or version floor.
-use super::{LUT_CONTRACT, PAD_CONTRACT, protocol::Problem};
+use super::{dependencies::{self, Links, Required}, LUT_CONTRACT, PAD_CONTRACT, protocol::Problem};
 use crate::control::Result;
 use semver::Version;
 use serde::{Deserialize, Serialize};
@@ -35,10 +35,13 @@ pub struct Manifest {
     pub sha256: String,
     #[serde(default)]
     pub platforms: Vec<String>,
-    #[serde(default)]
-    pub dependencies: Vec<String>,
-    #[serde(default)]
-    pub conflicts: Vec<String>,
+    #[serde(flatten)]
+    pub(super) links: Links,
+    // Accept the empty array in existing signed indexes, never publish it.
+    #[serde(default, rename = "conflicts", skip_serializing_if = "Vec::is_empty")]
+    retired: Vec<String>,
+    #[serde(default, rename = "supports", skip_serializing_if = "Option::is_none")]
+    retired_support: Option<Value>,
     #[serde(default)]
     pub min_version: String,
     #[serde(default)]
@@ -186,6 +189,13 @@ impl Issue {
 }
 
 impl Manifest {
+    pub(super) fn identifies(&self, key: &str) -> bool {
+        self.id == key || self.links.identifies(key)
+    }
+    pub(super) fn satisfies(&self, key: &str, range: &str) -> bool {
+        self.id == key || self.links.identifies(key) && dependencies::matches(range, Some(&self.version))
+    }
+
     /// Syntactic validity of signed metadata, independent of this host. No
     /// dependency lookup here: a dependency may live in another repository.
     pub fn validate(&self) -> Result<()> {
@@ -206,10 +216,9 @@ impl Manifest {
                 .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
             || !strings(&self.platforms, 16, |s| symbol(s, 32))
             || !(self.min_version.is_empty() || valid_version(&self.min_version))
-            || !strings(&self.dependencies, 64, |id| id != self.id && valid_id(id))
-            || !strings(&self.conflicts, 64, |id| {
-                id != self.id && valid_id(id) && !self.dependencies.iter().any(|d| d == id)
-            })
+            || !self.links.valid(&self.id,true)
+            || matches!(&self.links.dependencies,Required::Legacy(ids) if !strings(ids,64,valid_id))
+            || !self.retired.is_empty() || self.retired_support.is_some()
             || self.settings.len() > 32
             || !self
                 .settings
@@ -326,24 +335,37 @@ pub fn effective_config(m: &Manifest, cfg: &Config) -> Config {
 /// `enabled` excludes the candidate. Call for each member when validating
 /// the final set, including on update and stream startup after re-reading it.
 pub fn relationship_detail(candidate: &Manifest, enabled: &[&Manifest]) -> Option<Issue> {
-    for dependency in &candidate.dependencies {
-        if !enabled.iter().any(|other| other.id == *dependency) {
+    for (dependency, range) in candidate.links.required() {
+        let mut found = enabled.iter().filter(|m| m.identifies(dependency));
+        let Some(other) = found.next() else {
             return Some(Issue::new(
                 "dependency",
-                format!("Enable {dependency} first; {} requires it.", candidate.name),
+                format!("Enable {dependency} first. {} requires it.", candidate.name),
+            ));
+        };
+        if found.next().is_some() || !other.satisfies(dependency, range) {
+            return Some(Issue::new(
+                "dependency",
+                format!(
+                    "{} needs exactly one compatible release of {dependency} {range}.",
+                    candidate.name
+                ),
             ));
         }
     }
     let own_slot = slot(&candidate.contract);
     for other in enabled {
         if candidate.id == other.id
-            || candidate.conflicts.contains(&other.id)
-            || other.conflicts.contains(&candidate.id)
+            || candidate
+                .links
+                .source
+                .as_ref()
+                .is_some_and(|s| other.links.identifies(s))
         {
             return Some(Issue::new(
                 "conflict",
                 format!(
-                    "Disable {} first; it conflicts with {}.",
+                    "{} and {} have the same plugin identity.",
                     other.name, candidate.name
                 ),
             ));
@@ -365,19 +387,19 @@ pub fn relationship_detail(candidate: &Manifest, enabled: &[&Manifest]) -> Optio
     }
     // Updating an enabled dependency can introduce a cycle even if the set
     // was enabled one-at-a-time in valid order. Don't create an unremovable pair.
-    let mut work = candidate.dependencies.iter().collect::<Vec<_>>();
+    let mut work = candidate.links.required().map(|(s, _)| s).collect::<Vec<_>>();
     let mut seen = BTreeSet::new();
     while let Some(id) = work.pop() {
-        if id == &candidate.id {
+        if candidate.identifies(id) {
             return Some(Issue::new(
                 "dependency",
                 "These plugins would form a dependency cycle.",
             ));
         }
         if seen.insert(id)
-            && let Some(m) = enabled.iter().find(|m| &m.id == id)
+            && let Some(m) = enabled.iter().find(|m| m.identifies(id))
         {
-            work.extend(&m.dependencies);
+            work.extend(m.links.required().map(|(s, _)| s));
         }
     }
     None
@@ -532,8 +554,8 @@ mod tests {
         c.schema = 2;
         assert!(c.validate().is_err());
         let mut contradictory = m;
-        contradictory.dependencies.push("example.pad".into());
-        contradictory.conflicts = contradictory.dependencies.clone();
+        contradictory.links.dependencies=Required::Github(BTreeMap::from([("https://github.com/example/pad".into(),"^1".into())]));
+        contradictory.links.optional_dependencies.insert("https://github.com/Example/pad".into(),"^1".into());
         assert!(contradictory.validate().is_err());
     }
 
@@ -657,30 +679,25 @@ mod tests {
     }
 
     #[test]
-    fn dependencies_need_enabled_ids_and_conflicts_work_in_both_directions() {
+    fn github_dependencies_need_an_enabled_compatible_release() {
         let mut lift = lut("example.lift");
         let mut pad = lut("example.pad");
         pad.contract = PAD_CONTRACT.into();
-        lift.dependencies = vec![pad.id.clone()];
+        let source = "https://github.com/Example/Pad".to_string();
+        pad.links.source = Some(source.clone());
+        pad.version = "1.2.3".into();
+        lift.links.dependencies = Required::Github(BTreeMap::from([(source.clone(), "^1".into())]));
+        pad.version = "2.0.0".into();
+        assert_eq!(relationship_detail(&lift, &[&pad]).unwrap().code, "dependency");
+        pad.version = "1.2.3".into();
         assert_eq!(relationship_detail(&lift, &[]).unwrap().code, "dependency");
         assert!(relationship_detail(&lift, &[&pad]).is_none());
-        pad.dependencies.push(lift.id.clone());
-        assert_eq!(
-            relationship_detail(&lift, &[&pad]).unwrap().code,
-            "dependency"
-        ); // cyclic update
-        lift.dependencies.clear();
-        pad.dependencies.clear();
-        pad.conflicts.push(lift.id.clone());
-        assert_eq!(
-            relationship_detail(&lift, &[&pad]).unwrap().code,
-            "conflict"
-        );
-        assert_eq!(
-            relationship_detail(&pad, &[&lift]).unwrap().code,
-            "conflict"
-        );
-        pad.conflicts.clear();
+        pad.links.dependencies = Required::Legacy(vec![lift.id.clone()]);
+        assert_eq!(relationship_detail(&lift, &[&pad]).unwrap().code, "dependency"); // cyclic update
+        lift.links.dependencies = Default::default();
+        pad.links.dependencies = Default::default();
+        lift.links.optional_dependencies.insert(source, "^2".into());
+        assert!(relationship_detail(&lift, &[]).is_none());
         assert!(relationship_detail(&lift, &[&pad]).is_none()); // category is not a slot
         pad.category = "Tools".into();
         pad.contract = LUT_CONTRACT.into();

@@ -721,10 +721,12 @@ mod tests {
         assert_eq!(vk(Scancode::A), Some(65));
     }
     #[cfg(target_os = "linux")]
-    fn mapper(root: &std::path::Path, name: &str, claims: &[&str], supports: &str, [b, c, other]: [i32; 3]) {
+    fn mapper(root: &std::path::Path, name: &str, claims: &[&str], dependency: &str, [b, c, other]: [i32; 3]) {
         let mut binding = serde_json::json!({"id":format!("core.desktop-input.{name}"), "name":name,
             "version":"1.0.0", "contract":"desktop-input/1", "claims":claims});
-        if !supports.is_empty() { binding["supports"] = serde_json::json!({supports:"^1"}); }
+        binding["source"]=serde_json::json!(format!("https://github.com/example/{name}"));
+        binding["claims"]=claims.iter().map(|k|(k.to_string(),serde_json::json!("stackable"))).collect::<serde_json::Map<_,_>>().into();
+        if !dependency.is_empty() { binding["optionalDependencies"]=serde_json::json!({format!("https://github.com/example/{dependency}"):"^1"}); }
         std::fs::write(root.join(format!("desktop-input.{name}.json")), binding.to_string()).unwrap();
         assert!(std::process::Command::new("cc")
             .current_dir(env!("CARGO_MANIFEST_DIR"))
@@ -753,7 +755,7 @@ mod tests {
         mapper(root, "watch", &[], "", [consume; 3]);
         mapper(root, "menu", &["input.key.F8"], "", [consume; 3]);
         mapper(root, "layout", &[KEYS], "", [one_report, fail, one_report]);
-        mapper(root, "macro", &[KEYS], "core.desktop-input.layout", [consume, fail, pass]);
+        mapper(root, "macro", &[KEYS], "layout", [consume, fail, pass]);
         mapper(root, "mouse", &[MOUSE], "", [pass; 3]);
 
         let sdl = sdl2::init().unwrap();
@@ -797,7 +799,7 @@ mod tests {
             assert_eq!(send(c, e), (who.to_string(), reports), "{what}");
         };
 
-        // The macro plugin supports the layout plugin, so it comes first. What
+        // The macro plugin stacks with the layout plugin, so it comes first. What
         // it passes on goes to the layout, and what it takes ends there.
         check(&mut c, key(Scancode::A, true), "watch? macro layout", 1);
         check(&mut c, key(Scancode::A, false), "watch? macro layout", 1);
@@ -831,7 +833,7 @@ mod tests {
         c.panels(&[]);
         check(&mut c, key(Scancode::A, false), "watch? menu!", 0);
 
-        // The front one fails. The one it supports takes over.
+        // The front one fails. The next mapper takes over.
         check(&mut c, key(Scancode::C, true), "watch? macro", 0);
         assert!(!c.mapping_failed && !c.acquired);
         c.sync();

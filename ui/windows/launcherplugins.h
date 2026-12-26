@@ -63,9 +63,10 @@ inline bool plugin(const QJsonObject &o) {
       o["id"].toString() == "core" || !fingerprint(o["sha256"].toString()) ||
       !o["settings"].isArray() || !o["config"].isObject())
     return false;
-  for (auto key : {"platforms", "dependencies", "conflicts"})
-    if (!strings(o[QLatin1String(key)]))
-      return false;
+  if (!strings(o["platforms"]) ||
+      (!strings(o["dependencies"]) && !o["dependencies"].isObject()) ||
+      (o.contains("optionalDependencies") && !o["optionalDependencies"].isObject()))
+    return false;
   for (const auto v : o["settings"].toArray()) {
     const auto s = v.toObject();
     if (!fields(s, QJsonValue::String, {"key", "label", "help", "kind"}) ||

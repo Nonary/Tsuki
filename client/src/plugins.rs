@@ -2,6 +2,7 @@
 //! before a session. Only the application package may supply executable code.
 //! Managed v1 operations have no imports, native entry points or file references.
 pub(crate) mod claims;
+use tsuki_sdk::plugins as dependencies;
 pub(crate) mod client_protocol;
 pub mod manifest;
 #[allow(unsafe_code)]
@@ -363,18 +364,6 @@ impl Selected {
         allow_pad: bool,
     ) -> Result<(Selected, Vec<ActivePlugin>)> {
         let enabled = state.selected(allow_pad)?;
-        for module in state.installed.values().filter(|module| module.enabled) {
-            if let Some(id) = self
-                .ids()
-                .find(|id| module.manifest.conflicts.iter().any(|c| c.as_str() == *id))
-            {
-                return Err(format!(
-                    "{} conflicts with the selected module {id}",
-                    module.manifest.id
-                )
-                .into());
-            }
-        }
         let (selected, ids) = self.merge(enabled)?;
         let active = ids
             .iter()

@@ -264,6 +264,7 @@ fn repository_row(source: &Source, preview: bool) -> RepositoryRow<'_> {
 struct PluginRow<'a> {
     #[serde(flatten)]
     manifest: &'a Manifest,
+    dependency_status: Vec<super::dependencies::Status>,
     repo: &'a str,
     repo_name: &'a str,
     enabled: bool,
@@ -288,7 +289,7 @@ struct Snapshot<'a> {
     installed: Vec<PluginRow<'a>>,
     available: Vec<PluginRow<'a>>,
     repositories: Vec<RepositoryRow<'a>>,
-    providers: Vec<&'a super::Descriptor<String>>,
+    providers: Vec<packaged::Row<'a>>,
     /// Plugins that want the same thing. Answer with `choose`.
     choices: Vec<super::claims::Choice>,
     settings: settings::Catalog<'a>,
@@ -297,6 +298,33 @@ fn newer(candidate: &str, installed: &str) -> bool {
     matches!((semver::Version::parse(candidate),semver::Version::parse(installed)),
         (Ok(c),Ok(i)) if c.cmp_precedence(&i).is_gt())
 }
+fn dependencies(state: &State, m: &Manifest) -> Vec<super::dependencies::Status> {
+    m.links
+        .all()
+        .filter(|(url, _, _)| super::dependencies::canonical(url).is_some())
+        .map(|(url, req, optional)| {
+            let mut providers = state.installed.values().filter(|p| p.manifest.identifies(url));
+            let item = providers.next();
+            let status = match item {
+                None => "missing",
+                Some(_) if providers.next().is_some() => "ambiguous",
+                Some(p) if state.verify_installed(&p.manifest.id).is_err() => "damaged",
+                Some(p) if !p.manifest.satisfies(url, req) => "incompatible",
+                Some(p) if !p.enabled => "disabled",
+                Some(_) => "ready",
+            };
+            super::dependencies::Status::new(
+                url,
+                req,
+                optional,
+                status,
+                item.map(|p| p.manifest.id.as_str()),
+                item.map(|p| p.manifest.version.as_str()),
+            )
+        })
+        .collect()
+}
+
 fn snapshot<'a>(
     s: &'a State,
     providers: &'a [packaged::Provider],
@@ -365,6 +393,7 @@ fn snapshot<'a>(
         }
         installed.push(PluginRow {
             manifest: m,
+            dependency_status: dependencies(s,m),
             repo: &source.address,
             repo_name: &source.catalog.name,
             enabled: item.enabled,
@@ -408,6 +437,7 @@ fn snapshot<'a>(
             available.push(PluginRow {
                 revision: None,
                 manifest: m,
+            dependency_status: dependencies(s,m),
                 repo: &source.address,
                 repo_name: &source.catalog.name,
                 enabled: false,
@@ -435,7 +465,7 @@ fn snapshot<'a>(
         installed,
         available,
         repositories,
-        providers: providers.iter().map(|p| &p.descriptor).collect(),
+        providers: packaged::report(providers, prefs, picks),
         choices: packaged::choices(providers, prefs, picks),
         settings: settings::Catalog {
             contract: settings::CONTRACT,
