@@ -129,6 +129,8 @@ enum Command<'a> {
     Trust(&'a str, &'a str),
     Refresh(&'a str),
     RemoveRepo(&'a str),
+    #[cfg(target_os = "linux")]
+    InstallNative(&'a str, &'a str),
     Install(&'a str, &'a str),
     Update(&'a str),
     Enable(&'a str, bool),
@@ -193,6 +195,8 @@ fn parse<'a>(args: &[&'a str]) -> Result<Command<'a>> {
         }
         ["refresh", a] => Refresh(address(a)?),
         ["remove-repo", a] => RemoveRepo(address(a)?),
+        #[cfg(target_os = "linux")]
+        ["install-native", binding, library] => InstallNative(binding, library),
         ["install", a, i] => Install(address(a)?, id(i)?),
         ["update", i] => Update(id(i)?),
         ["enable", i] => Enable(id(i)?, true),
@@ -264,6 +268,7 @@ fn repository_row(source: &Source, preview: bool) -> RepositoryRow<'_> {
 struct PluginRow<'a> {
     #[serde(flatten)]
     manifest: &'a Manifest,
+    dependency_status: Vec<super::dependencies::Status>,
     repo: &'a str,
     repo_name: &'a str,
     enabled: bool,
@@ -288,7 +293,7 @@ struct Snapshot<'a> {
     installed: Vec<PluginRow<'a>>,
     available: Vec<PluginRow<'a>>,
     repositories: Vec<RepositoryRow<'a>>,
-    providers: Vec<&'a super::Descriptor<String>>,
+    providers: Vec<packaged::Row<'a>>,
     /// Plugins that want the same thing. Answer with `choose`.
     choices: Vec<super::claims::Choice>,
     settings: settings::Catalog<'a>,
@@ -297,6 +302,33 @@ fn newer(candidate: &str, installed: &str) -> bool {
     matches!((semver::Version::parse(candidate),semver::Version::parse(installed)),
         (Ok(c),Ok(i)) if c.cmp_precedence(&i).is_gt())
 }
+fn dependencies(state: &State, m: &Manifest) -> Vec<super::dependencies::Status> {
+    m.links
+        .all()
+        .filter(|(url, _, _)| super::dependencies::canonical(url).is_some())
+        .map(|(url, req, optional)| {
+            let mut providers = state.installed.values().filter(|p| p.manifest.identifies(url));
+            let item = providers.next();
+            let status = match item {
+                None => "missing",
+                Some(_) if providers.next().is_some() => "ambiguous",
+                Some(p) if state.verify_installed(&p.manifest.id).is_err() => "damaged",
+                Some(p) if !p.manifest.satisfies(url, req) => "incompatible",
+                Some(p) if !p.enabled => "disabled",
+                Some(_) => "ready",
+            };
+            super::dependencies::Status::new(
+                url,
+                req,
+                optional,
+                status,
+                item.map(|p| p.manifest.id.as_str()),
+                item.map(|p| p.manifest.version.as_str()),
+            )
+        })
+        .collect()
+}
+
 fn snapshot<'a>(
     s: &'a State,
     providers: &'a [packaged::Provider],
@@ -313,15 +345,10 @@ fn snapshot<'a>(
     let empty = Config::new();
     for (key, item) in &s.installed {
         let m = &item.manifest;
-        let source = s
-            .repositories
-            .get(&item.repo)
-            .ok_or(Problem::CorruptState)?;
-        let latest = source
-            .catalog
-            .plugins
-            .iter()
-            .find(|candidate| candidate.id == *key && newer(&candidate.version, &m.version));
+        let source = s.repositories.get(&item.repo);
+        if source.is_none() && !item.local() { return Err(Problem::CorruptState.into()); }
+        let latest = source.and_then(|s| s.catalog.plugins.iter()
+            .find(|candidate| candidate.id == *key && newer(&candidate.version, &m.version)));
         let verified = s.verify_installed(key).is_ok();
         let config_valid = m.validate_config(&item.config).is_ok();
         let (reason_code, reason) = if !verified {
@@ -365,8 +392,9 @@ fn snapshot<'a>(
         }
         installed.push(PluginRow {
             manifest: m,
-            repo: &source.address,
-            repo_name: &source.catalog.name,
+            dependency_status: dependencies(s,m),
+            repo: &item.repo,
+            repo_name: source.map_or("Unsigned local plugin", |s| s.catalog.name.as_str()),
             enabled: item.enabled,
             installable: false,
             conflicting_preference: m.conflicting_preference(),
@@ -385,7 +413,7 @@ fn snapshot<'a>(
             } else {
                 "Disabled"
             },
-            package_status: if verified { "verified" } else { "damaged" },
+            package_status: if !verified { "damaged" } else if item.local() { "local" } else { "verified" },
             update_available: latest.is_some(),
             latest_version: latest.map_or(m.version.as_str(), |c| c.version.as_str()),
             update_compatible: latest.is_some() && update_reason.is_empty(),
@@ -408,6 +436,7 @@ fn snapshot<'a>(
             available.push(PluginRow {
                 revision: None,
                 manifest: m,
+            dependency_status: dependencies(s,m),
                 repo: &source.address,
                 repo_name: &source.catalog.name,
                 enabled: false,
@@ -435,7 +464,7 @@ fn snapshot<'a>(
         installed,
         available,
         repositories,
-        providers: providers.iter().map(|p| &p.descriptor).collect(),
+        providers: packaged::report(providers, prefs, picks),
         choices: packaged::choices(providers, prefs, picks),
         settings: settings::Catalog {
             contract: settings::CONTRACT,
@@ -524,6 +553,10 @@ fn execute(command: Command) -> Result<Vec<u8>> {
             }
             s.repositories.remove(a).ok_or(Problem::UnknownRepo)?;
             Ok(())
+        }),
+        #[cfg(target_os = "linux")]
+        Command::InstallNative(binding, library) => mutate("Unsigned plugin installed. It is off until you enable it.", |s| {
+            s.install_native(binding.as_ref(), library.as_ref())
         }),
         Command::Install(a, i) => mutate("Plugin installed. It is off until you enable it.", |s| {
             s.install(a, i, false)

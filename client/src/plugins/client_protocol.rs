@@ -1,7 +1,7 @@
 //! Declarations for a paired peer. Core selects the peer, identities and keys.
 mod extensions;
 use super::{
-    claims::{self, Claimant, Supports},
+    claims::{self, Claimant},
     manifest::{self, Config, Setting},
     packaged::{Preferences, Slot},
     settings,
@@ -90,6 +90,7 @@ fn public_query(key: &str) -> bool {
                 | "appid"
                 | "appuuid"
                 | "pairedsessionapp"
+                | "pairedseatv1"
                 | "mode"
                 | "hdrmode"
                 | "additionalstates"
@@ -214,31 +215,6 @@ impl Bindings {
         self.extensions.merge(&other.extensions, owner)
     }
 
-    /// Give way to a plugin that supports this one and sets the same fields.
-    /// Checks, calls and messages stay. Their author has to avoid those.
-    fn behind(&self, front: &Self) -> Self {
-        let mut own = self.clone();
-        let sets = |on: &On, field: &str| {
-            front.query.iter().map(|q| (&q.on, &q.field))
-                .chain(front.extensions.parameters.iter().map(|p| (&p.on, &p.field)))
-                .any(|(o, f)| o == on && f.eq_ignore_ascii_case(field))
-        };
-        let sends = |field: &str| {
-            front.announce.iter().map(|a| &a.field).chain(&front.extensions.announce)
-                .any(|f| f.eq_ignore_ascii_case(field))
-        };
-        own.query.retain(|q| !sets(&q.on, &q.field));
-        own.extensions.parameters.retain(|p| !sets(&p.on, &p.field));
-        own.announce.retain(|a| !sends(&a.field));
-        own.extensions.announce.retain(|a| !sends(a));
-        if front.artwork_revision.is_some()
-            || own.artwork_revision.as_ref().is_some_and(|r| front.app_fields.contains(r)) {
-            own.artwork_revision = None;
-        }
-        own.app_fields.retain(|f| front.artwork_revision.as_ref() != Some(f));
-        own
-    }
-
     /// Why these two cannot both be used, if so.
     fn clash(&self, other: &Self) -> Option<String> {
         let mut both = Self::default();
@@ -263,27 +239,13 @@ struct Clash {
     reason: String,
 }
 
-/// Let supporting files replace what they share with the ones they support,
-/// then list the pairs that still clash. By pair, since three plugins can have
-/// two unrelated disagreements.
+/// Protocol declarations merge only when they can coexist.
 fn clashes(files: &mut [Source<'_>]) -> Vec<Clash> {
     files.sort_by_key(|f| f.who.id);
     let mut found = Vec::new();
     for a in 0..files.len() {
         for b in a + 1..files.len() {
-            let Some(mut reason) = files[a].spec.clash(&files[b].spec) else { continue };
-            let lead = claims::settle(&[files[a].who, files[b].who], None).lead;
-            if let Some(front) = lead.filter(|l| !l.next.is_empty()) {
-                let (front, back) = if front.id == files[a].who.id { (a, b) } else { (b, a) };
-                let own = files[back].spec.behind(&files[front].spec);
-                match own.clash(&files[front].spec) {
-                    Some(e) => reason = e,
-                    None => {
-                        files[back].spec = std::borrow::Cow::Owned(own);
-                        continue;
-                    }
-                }
-            }
+            let Some(reason) = files[a].spec.clash(&files[b].spec) else { continue };
             found.push(Clash {
                 claim: format!("{PAIR}{}|{}", files[a].who.id, files[b].who.id),
                 pair: [a, b],
@@ -294,7 +256,7 @@ fn clashes(files: &mut [Source<'_>]) -> Vec<Clash> {
     found
 }
 const PAIR: &str = "client-protocol:";
-static NO_SUPPORT: Supports = Supports::new();
+
 
 pub(super) fn title(claim: &str) -> String {
     if claim.starts_with(PAIR) { "The same host field, call or message" } else { claim }.into()
@@ -302,11 +264,10 @@ pub(super) fn title(claim: &str) -> String {
 
 pub(super) fn choices(providers: &[super::packaged::Provider], picks: &super::packaged::Picks) -> Vec<claims::Choice> {
     let mut files: Vec<_> = providers.iter()
-        .filter_map(|p| Some(Source { who: p.claimant(), spec: std::borrow::Cow::Borrowed(p.protocol.as_ref()?) }))
+        .filter_map(|p| Some(Source { who: p.claimant(""), spec: std::borrow::Cow::Borrowed(p.protocol.as_ref()?) }))
         .collect();
     clashes(&mut files).into_iter().filter_map(|c| {
-        // Declared support did not cover this one, so it takes a person.
-        let who = c.pair.map(|i| Claimant { supports: &NO_SUPPORT, ..files[i].who });
+        let who = c.pair.map(|i| files[i].who);
         claims::choice(&c.claim, &who, picks.get(&c.claim).map(String::as_str))
     }).collect()
 }
@@ -416,17 +377,13 @@ impl Protocol {
         }
     }
 
-    /// Files by the end of their ID, "" for the plain binding. "b>a" reads b
-    /// supports a.
+    /// Files by the end of their ID, "" for the plain binding.
     #[cfg(test)]
-    pub(crate) fn fixtures(files: &[(&str, Value)], settings: &[Setting], supports: &[&str], picks: &[(&str, &str)]) -> Result<Self> {
+    pub(crate) fn fixtures(files: &[(&str, Value)], settings: &[Setting], picks: &[(&str, &str)]) -> Result<Self> {
         let id = |name: &str| if name.is_empty() { "core.client-protocol".into() } else { format!("core.client-protocol.{name}") };
         let ids: Vec<_> = files.iter().map(|(name, _)| id(name)).collect();
-        let declared: Vec<_> = files.iter().map(|(name, _)| supports.iter()
-            .filter_map(|s| s.split_once('>')).filter(|(by, _)| by == name)
-            .map(|(_, of)| (id(of), semver::VersionReq::STAR)).collect::<Supports>()).collect();
         let sources = files.iter().enumerate().map(|(i, (name, spec))| (Source {
-            who: Claimant { id: &ids[i], version: None, supports: &declared[i], incumbent: name.is_empty() },
+            who: Claimant { id: &ids[i], stackable: false, dependencies: &[], incompatible: &[], incumbent: name.is_empty() },
             spec: std::borrow::Cow::Owned(Bindings::parse(spec.to_string().as_bytes(), settings).unwrap()),
         }, settings::effective(settings, &Config::new()))).collect();
         let picks = picks.iter().map(|(pair, pick)| {
@@ -440,7 +397,7 @@ impl Protocol {
         let selected = prefs.arrange(Slot::ClientProtocol)?.plugins;
         let files = selected.iter().map(|s| {
             let spec = s.provider.protocol.as_ref().ok_or("missing client protocol artifact")?;
-            Ok((Source { who: s.provider.claimant(), spec: std::borrow::Cow::Borrowed(spec) }, s.config.clone()))
+            Ok((Source { who: s.provider.claimant(""), spec: std::borrow::Cow::Borrowed(spec) }, s.config.clone()))
         }).collect::<Result<Vec<_>>>()?;
         if files.len() < 2 {
             return Self::build(files, &Default::default());
@@ -463,7 +420,7 @@ impl Protocol {
             if found.iter().any(answered) { found.retain(answered); }
             let mut out = BTreeSet::new();
             for c in found {
-                let who = c.pair.map(|i| Claimant { supports: &NO_SUPPORT, ..files[i].who });
+                let who = c.pair.map(|i| files[i].who);
                 let now = claims::settle(&who, picks.get(&c.claim).map(String::as_str));
                 let kept = now.lead.map(|l| l.id);
                 for i in c.pair.into_iter().filter(|i| kept.as_deref() != Some(files[*i].who.id)) {
@@ -677,6 +634,7 @@ mod tests {
             "RIKEYID",
             "uniqueid",
             "PairedSessionApp",
+            "PairedSeatV1",
             "uuid",
             "corever",
             "mode",
@@ -724,7 +682,7 @@ mod tests {
     }
 
     fn stacked(files: &[(&str, Value)]) -> Result<Protocol> {
-        Protocol::fixtures(files, &fields(), &[], &[])
+        Protocol::fixtures(files, &fields(), &[])
     }
 
     #[test]
@@ -802,7 +760,7 @@ mod tests {
             one["extensions"]["routes"] = json!([{"operation":"op","path":"test","scope":"paired","method":"GET","max_reply":32,"write":false}]);
             let free = json!({"query":[{"on":"launch","field":"free","setting":"mode"}]});
             let used = |files: &[(&str, Value)], picks: &[(&str, &str)]| {
-                let p = Protocol::fixtures(files, &fields(), &[], picks).unwrap();
+                let p = Protocol::fixtures(files, &fields(), picks).unwrap();
                 let left: Vec<_> = p.files.iter().filter(|f| f.owner == 0).map(|f| f.name.clone()).collect();
                 (p.start_query(root, false), left, p)
             };
@@ -823,7 +781,7 @@ mod tests {
             let mut guarded = other;
             guarded["cancel"] = json!({"advertisement":"Ready","field":"app"});
             let files = [("one", one), ("low", guarded)];
-            let error = Protocol::fixtures(&files, &fields(), &[], &[]).err().unwrap().to_string();
+            let error = Protocol::fixtures(&files, &fields(), &[]).err().unwrap().to_string();
             assert!(error.contains("core.client-protocol.low"), "{error}");
             assert_eq!(used(&files, &[("low|one", "one")]).1, [".low"]);
         }
@@ -836,7 +794,7 @@ mod tests {
     }
 
     #[test]
-    fn a_supporting_file_replaces_only_the_shared_fields() {
+    fn protocol_fields_cannot_be_replaced_by_another_file() {
         let old = json!({"query":[{"on":"launch","field":"menu","setting":"mode"},{"on":"launch","field":"keep","setting":"mode"}],
             "announce":[{"field":"x-ml-video.a","setting":"amount"}], "artwork_revision":"Old"});
         let new = json!({"query":[{"on":"launch","field":"Menu","setting":"enabled"},{"on":"resume","field":"keep","setting":"mode"}],
@@ -845,19 +803,13 @@ mod tests {
         let doc = Document::parse("<root/>").unwrap();
         for files in [[("old", old.clone()), ("new", new.clone()), ("x", third.clone())],
                       [("x", third), ("new", new.clone()), ("old", old.clone())]] {
-            let p = Protocol::fixtures(&files, &fields(), &["new>old"], &[]).unwrap();
-            assert!(p.files.iter().all(|f| f.owner != 0));
-            let query = p.start_query(doc.root_element(), false);
-            let mut query: Vec<_> = query.split('&').collect();
-            query.sort();
-            assert_eq!(query, ["Menu=0", "keep=auto", "third=auto"]);
-            assert_eq!(p.announce().len(), 1);
-            assert_eq!(p.spec.artwork_revision.as_deref(), Some("New"));
+            let p = Protocol::fixtures(&files, &fields(), &[]).unwrap();
+            assert!(p.start_query(doc.root_element(),false).contains("third=auto"));
+            assert!(p.spec.artwork_revision.is_none());
         }
-        // Support does not reach a check. Those have to agree.
         let guard = |mut v: Value, field: &str| { v["cancel"] = json!({"advertisement":"Ready","field":field}); v };
         let files = [("old", guard(old, "x")), ("new", guard(new, "y"))];
-        assert!(Protocol::fixtures(&files, &fields(), &["new>old"], &[]).is_err());
+        assert!(Protocol::fixtures(&files, &fields(), &[]).is_err());
     }
 
     #[test]

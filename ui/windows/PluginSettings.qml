@@ -15,6 +15,13 @@ ColumnLayout {
     property bool faceSwap: false
     property string tab: "installed"
     property bool filtered: false
+    property var inbox: null
+    property int inboxIndex: 0
+    function scanInbox() {
+        inboxIndex = 0;
+        inbox = manager.localFilters();
+    }
+    onTabChanged: inbox = null
     readonly property bool desktop: !!settingsNavigation && settingsNavigation.desktopPreferences === true
     readonly property real density: desktop ? 1 : Math.max(0.88, Style.windowScale(Window.window))
     readonly property int bodySize: Math.round((desktop ? 14 : 17) * density)
@@ -132,7 +139,8 @@ ColumnLayout {
     function liveStops(group) { return group.filter(i => i && i.visible && i.enabled); }
     function neighbor(group, item, delta) { const stops = liveStops(group); return stops[stops.indexOf(item) + delta] || null; }
     readonly property var groups: {
-        const g = [[installedTab, availableTab, coreTab, repoTab], [search, filter, add], [retryState, viewInstalled]];
+        const g = [[installedTab, availableTab, coreTab, repoTab], [search, filter, localButton, add],
+                   [scanFiles, nextFile, installFile], [retryState, viewInstalled]];
         // itemAdded/Removed can follow countChanged. The revision makes this
         // binding observe the ready delegate, including its sibling actions.
         const revision = entries.revision + coreEntries.revision + choiceEntries.revision;
@@ -344,10 +352,20 @@ ColumnLayout {
         }
         PluginAction {
             id: filter; objectName: "pluginFilter"; page: root; visible: search.visible && root.tab !== "core"; previousInGroup: search
+            nextInGroup: localButton
             text: root.tab === "installed" ? qsTr("Updates only") : qsTr("Compatible only")
             iconName: root.filtered ? "check_circle" : "tune"; selected: root.filtered
             Accessible.checkable: true; Accessible.checked: selected
             onClicked: { root.filtered = !root.filtered; forceActiveFocus(); }
+        }
+        PluginAction {
+            id: localButton; objectName: "pluginLocal"; page: root
+            visible: root.tab === "available" && !!root.manager && !!root.manager.localFiltersAllowed
+            enabled: !root.busy && !root.needsReload
+            previousInGroup: filter
+            text: qsTr("Local filter")
+            selected: !!root.inbox
+            onClicked: { if (root.inbox) root.inbox = null; else root.scanInbox(); }
         }
         Text {
             Layout.fillWidth: true; visible: root.tab === "repositories"; text: qsTr("Trusted sources"); color: TsukiTheme.text
@@ -357,6 +375,42 @@ ColumnLayout {
             id: add; objectName: "pluginAddRepository"; page: root; visible: root.tab === "repositories"; enabled: !root.busy && !root.needsReload
             text: qsTr("Add repository"); iconName: "add"; prominent: true
             onClicked: { root.recoverFocus = false; root.editorOrigin = objectName; editors.addRepository(); }
+        }
+    }
+    ColumnLayout {
+        Layout.fillWidth: true
+        visible: localButton.visible && !!root.inbox
+        readonly property var files: root.inbox && root.inbox.names || []
+        id: localPane
+        PluginCopy {
+            text: root.inbox && root.inbox.path
+                ? qsTr("Copy a matching pair such as levels.so and levels.json into %1, then rescan. Unsigned filters start disabled.").arg(root.inbox.path)
+                : qsTr("The local filter folder is unavailable.")
+        }
+        PluginCopy {
+            visible: localPane.files.length > 0
+            text: qsTr("Selected file %1.so").arg(localPane.files[root.inboxIndex] || "")
+        }
+        RowLayout {
+            PluginAction {
+                id: scanFiles; objectName: "pluginLocalScan"; page: root
+                text: qsTr("Rescan"); enabled: !root.busy
+                nextInGroup: nextFile.visible ? nextFile : installFile
+                onClicked: root.scanInbox()
+            }
+            PluginAction {
+                id: nextFile; objectName: "pluginLocalNext"; page: root
+                text: qsTr("Next file"); enabled: !root.busy; visible: localPane.files.length > 1
+                previousInGroup: scanFiles; nextInGroup: installFile
+                onClicked: root.inboxIndex = (root.inboxIndex + 1) % localPane.files.length
+            }
+            PluginAction {
+                id: installFile; objectName: "pluginLocalInstall"; page: root
+                text: qsTr("Install filter"); prominent: true; visible: localPane.files.length > 0
+                previousInGroup: nextFile.visible ? nextFile : scanFiles
+                enabled: !root.busy && !root.needsReload
+                onClicked: root.manager.run("install-native", [localPane.files[root.inboxIndex]])
+            }
         }
     }
     Rectangle {
@@ -376,6 +430,7 @@ ColumnLayout {
                         if (root.needsReload) return root.feedbackText();
                         if (!root.ready || m.action === "state") return root.busy ? qsTr("Loading your collection…") : m.action === "state" && !m.ok ? root.feedbackText() : "";
                         if (!m.action || m.action === "preview" || editors.visible) return "";
+                        if (root.tab === "available" && m.action === "install-native") return root.feedbackText();
                         if (root.tab === "available" && m.action === "install" && !root.busy && m.ok) return root.feedbackText();
                         if ((root.tab === "core" || root.tab === "installed") && m.action === "choose") return root.feedbackText();
                         if (root.tab === "installed" && m.action === "uninstall" || root.tab === "repositories" && m.action === "remove-repo") return root.feedbackText();
@@ -392,7 +447,7 @@ ColumnLayout {
             }
             PluginAction {
                 id: viewInstalled; objectName: "pluginViewInstalled"; page: root; text: qsTr("View installed"); iconName: "inventory_2"
-                visible: root.tab === "available" && !!root.manager && root.manager.action === "install" && root.manager.ok && !root.busy
+                visible: root.tab === "available" && !!root.manager && ["install", "install-native"].includes(root.manager.action) && root.manager.ok && !root.busy
                 onClicked: root.visitInstalled(root.manager.target)
             }
         }
@@ -476,22 +531,28 @@ ColumnLayout {
                 readonly property Item focusStop: editable ? configure : coreRow
                 readonly property string uid: modelData.id
                 Layout.fillWidth: true; spacing: 8
-                ConsoleText {
-                    id: coreRow
-                    objectName: "corePlugin_" + coreEntry.uid
-                    Layout.fillWidth: true; Layout.minimumWidth: 0
-                    padding: 5; wrapMode: Text.WrapAnywhere; textFormat: Text.PlainText
-                    text: coreEntry.modelData.name + (coreEntry.repairState ? "  ·  " + coreEntry.repairState : "") +
-                          "  ·  " + (coreEntry.modelData.version ?
-                          qsTr("Version %1").arg(coreEntry.modelData.version) : qsTr("Version not reported")) +
-                          "\n" + coreEntry.uid + "  ·  " + coreEntry.modelData.contract
-                    Accessible.role: Accessible.StaticText; Accessible.name: text
-                    activeFocusOnTab: root.tab === "core" && !coreEntry.editable
-                    readonly property string settingsLabel: coreEntry.modelData.name
-                    readonly property string settingsHelp: coreEntry.modelData.packaged ? qsTr("Plugin supplied by the application package.") : qsTr("Component built into this backend.")
-                    function activateSetting() {}
-                    background: ConsoleFocus { focused: parent.activeFocus; radius: 4 }
-                    Keys.onPressed: event => { event.accepted = root.handleKey(coreRow, event); }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    spacing: 0
+                    ConsoleText {
+                        id: coreRow
+                        objectName: "corePlugin_" + coreEntry.uid
+                        Layout.fillWidth: true; Layout.minimumWidth: 0
+                        padding: 5; wrapMode: Text.WrapAnywhere; textFormat: Text.PlainText
+                        text: coreEntry.modelData.name + (coreEntry.repairState ? "  ·  " + coreEntry.repairState : "") +
+                              "  ·  " + (coreEntry.modelData.version ?
+                              qsTr("Version %1").arg(coreEntry.modelData.version) : qsTr("Version not reported")) +
+                              "\n" + coreEntry.uid + "  ·  " + coreEntry.modelData.contract
+                        Accessible.role: Accessible.StaticText; Accessible.name: text
+                        activeFocusOnTab: root.tab === "core" && !coreEntry.editable
+                        readonly property string settingsLabel: coreEntry.modelData.name
+                        readonly property string settingsHelp: coreEntry.modelData.packaged ? qsTr("Plugin supplied by the application package.") : qsTr("Component built into this backend.")
+                        function activateSetting() {}
+                        background: ConsoleFocus { focused: parent.activeFocus; radius: 4 }
+                        Keys.onPressed: event => { event.accepted = root.handleKey(coreRow, event); }
+                    }
+                    PluginDependencies { row: coreEntry.modelData }
                 }
                 PluginAction {
                     id: configure; page: root

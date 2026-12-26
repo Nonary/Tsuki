@@ -34,7 +34,6 @@ Each plugin can bring its own file as `client-protocol.<name>.json` with the ID 
 * Settings stay separate, even if two plugins use the same key.
 * Equal declarations are shared. Two plugins can read the same host field or name the same operation. For a shared list the larger limit applies.
 * A different use of the same query key, announce field, operation name, message ID at one priority, feature bit or artwork revision is a clash. The user [picks one of the two files](core-plugins.md#run-several-plugins-together). The other one is left out whole. Until then neither is used, unless one of them is the plain `client-protocol.json`.
-* A file can [support](core-plugins.md#support-another-plugin) another one in its binding. Then its query, announce, parameter and artwork declarations replace the shared ones, and the rest of both files stays. Checks, operations and messages are never replaced.
 * A file with `cancel`, `check_prepare`, `instance` or `app_uuid` is never left out before the user picks. Until then the request fails before anything is sent and names the plugin.
 * `core.session-hooks.<name>` belongs to `core.client-protocol.<name>`. It gets only the messages, samples and polling interval of that file. A hook without a file of that name sees everything.
 

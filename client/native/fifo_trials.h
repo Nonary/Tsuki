@@ -51,7 +51,7 @@ typedef struct {
         uint64_t floor_min, floor_second;
         uint64_t fast_service, prior_service[4], immediate, immediate_id, last_gpu;
         uint64_t block_tail, prior_tail[4];
-        unsigned late_flips;
+        unsigned late_flips, tail_confirmed, early_us;
         unsigned service_samples;
         unsigned floor_samples;
         M7TrialFrame frames[M7_TRIAL_PENDING];
@@ -207,6 +207,31 @@ static inline void m7_trials_choose(M7FifoTrials *t)
     t->run.selected = best < count ? best : count-1;
 }
 
+// Near refresh, a late original also delays the next *unbuffered* flip.
+// Project that floor only as far as the two in-flight originals. Using
+// the actual held flip here would count our own delay as extra room.
+static inline uint64_t m7_trials_refresh_budget(const M7FifoTrials *t)
+{
+    const unsigned refresh = t->window.refresh, tolerance = t->window.tolerance;
+    const uint64_t id = t->run.immediate_id;
+    const M7TrialFrame *last = &t->run.frames[id%M7_TRIAL_PENDING];
+    if (!t->run.tail_confirmed || t->run.min_tail+t->run.early_us <= m7_fifo_lead_cap(refresh) ||
+        !id || last->id != id || !t->run.last_original || !last->slot || t->slot <= last->slot)
+        return 0;
+    const uint32_t steps = t->slot_seq-last->motion.seq;
+    if (!steps || steps > 2 || t->slot-last->slot > steps*(refresh+tolerance)) return 0;
+    if (steps == 2) {
+        const M7TrialFrame *middle = &t->run.frames[(id+1)%M7_TRIAL_PENDING];
+        if (middle->id != id+1 || !middle->start || !middle->motion.valid ||
+            middle->motion.seq != last->motion.seq+1) return 0;
+    }
+    // Convert the physical floor to request time with one tolerance of
+    // margin for phase noise. Release the extra room as scanout catches up.
+    const unsigned early = t->run.early_us > tolerance ? t->run.early_us-tolerance : 0;
+    const uint64_t limit = t->run.immediate + steps*refresh + early + t->allowance;
+    return limit > t->slot ? limit-t->slot : 0;
+}
+
 static inline uint64_t m7_trials_next(const M7FifoTrials *t, uint64_t age, uint64_t now)
 {
     const unsigned up = (t->window.tolerance+3)/4;
@@ -227,9 +252,24 @@ static inline uint64_t m7_trials_next(const M7FifoTrials *t, uint64_t age, uint6
             // plus one refresh for a late picture. This moves with the
             // workload, independently of the much longer score history.
             const unsigned n = latency->count;
-            const uint64_t need = (uint64_t)latency->bases[n-1-n/20]+t->window.refresh;
+            const uint64_t readiness = latency->bases[n-1-n/20];
+            const uint64_t need = readiness+t->window.refresh;
             if (need < ceiling) ceiling = need;
             if (age > ceiling) return age-ceiling > down ? age-down : ceiling;
+            // A single offset cannot cover this spread within the allowance.
+            // Follow the refresh floor only while the score needs help. The
+            // planner still shares the movement limit with source retiming.
+            if (budget < readiness && t->run.comparisons >= M7_ADAPTIVE_BLOCK && !m7_trials_met(t)) {
+                uint64_t goal = m7_trials_refresh_budget(t);
+                if (goal) {
+                    if (goal > ceiling) goal = ceiling;
+                    if (age > goal)
+                        return age-goal > t->window.tolerance ? age-t->window.tolerance : goal;
+                    if (p95 < t->allowance)
+                        return goal-age > 2*up ? age+2*up : goal;
+                    // At or above P95, retain the normal brake below.
+                }
+            }
         }
         if (p95 > t->allowance) {
             if (age > budget) return age-budget > down ? age-down : budget;
@@ -341,7 +381,9 @@ static inline void m7_trials_submit(M7FifoTrials *t, uint64_t id, const M7WholeT
 static inline unsigned m7_slot_lead(M7FifoTrials *t, const M7TrialFrame *f,
                                     int32_t phase, unsigned cap)
 {
-    const uint64_t measured = t->run.min_tail + (phase < 0 ? (uint64_t)(-(int64_t)phase) : 0);
+    const uint64_t tail = t->run.min_tail < cap ? t->run.min_tail : cap;
+    const uint64_t measured = tail + (phase < 0 ? (uint64_t)(-(int64_t)phase) : 0);
+    if (t->run.tail_confirmed) cap = t->window.refresh;
     const unsigned lead = measured < cap ? (unsigned)measured : cap;
 
     // Estimate ordinary work without charging time spent behind our
@@ -384,9 +426,12 @@ static inline void m7_trials_tail(M7FifoTrials *t, uint64_t tail, const M7TrialE
     t->run.block_tail = 0;
     const unsigned late = t->run.late_flips;
     t->run.late_flips = 0;
-    const uint64_t cap = m7_fifo_lead_cap(t->window.refresh);
-    if (late < 2 || early >= cap) return;
-    uint64_t floor = cap-early;
+    if (late < 2 || !history[blocks-1]) return;
+    // These are measured GPU-to-flip times. The early request phase is
+    // not part of that interval. Keep the conservative cap until enough
+    // late flips confirm that the compositor really needs the time.
+    t->run.tail_confirmed = 1;
+    uint64_t floor = m7_fifo_lead_cap(t->window.refresh);
     for (unsigned i=0; i<blocks; ++i)
         if (history[i] < floor) floor = history[i];
     if (floor > t->run.min_tail) t->run.min_tail = floor;
@@ -415,8 +460,11 @@ static inline void m7_trials_latency(M7FifoTrials *t, const M7TrialEvent *e,
     // Never propagate a real held flip into the no-hold timeline.
     const uint64_t prior = t->run.immediate;
     const uint64_t early = phase < 0 ? (uint64_t)-(int64_t)phase : 0;
-    const uint64_t cap = lead_cap > early ? lead_cap-early : 0;
+    const int measured = t->run.tail_confirmed && t->run.min_tail+early > lead_cap;
+    const uint64_t cap = measured ? lead_cap : (lead_cap > early ? lead_cap-early : 0);
     const uint64_t scan = t->run.min_tail < cap ? t->run.min_tail : cap;
+    const unsigned phase_room = t->window.refresh-(unsigned)scan;
+    t->run.early_us = early < phase_room ? (unsigned)early : phase_room;
     uint64_t work = service;
     // With a deep queue the GPU can wait on older held originals.
     // Use recent unqueued work so this wait is charged to the buffer.
@@ -426,7 +474,13 @@ static inline void m7_trials_latency(M7FifoTrials *t, const M7TrialEvent *e,
             if (t->run.prior_service[i] && work > t->run.prior_service[i])
                 work = t->run.prior_service[i];
     }
-    t->run.immediate = f->assembled + work + scan;
+    // An original assembled after the previous submit did not wait at
+    // its admission gate. Preserve dispatch time in the measured path,
+    // never across an overlap, a missing frame or a queue discontinuity.
+    const M7TrialFrame *prev = &t->run.frames[(f->id-1)%M7_TRIAL_PENDING];
+    const int dispatched = measured && f->id > 1 && prev->id == f->id-1 && prev->submit &&
+        prev->motion.seq+1 == f->motion.seq && f->assembled >= prev->submit && start == f->start;
+    t->run.immediate = (dispatched ? start : f->assembled) + work + scan;
     if (prior && t->run.immediate_id+1 == f->id && t->run.immediate < prior+t->window.refresh)
         t->run.immediate = prior+t->window.refresh;
     t->run.immediate_id = f->id;

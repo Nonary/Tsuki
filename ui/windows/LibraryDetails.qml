@@ -17,6 +17,8 @@ NavigableDialog {
     required property int kbps
     required property bool hdr
     property bool demo: false
+    property var launchModel: ({actions: []})
+    signal launchAction(var action)
     signal quitSessionRequested()
     signal playRequested()
     signal directRequested()
@@ -37,7 +39,10 @@ NavigableDialog {
     readonly property string cover: game ? game.boxart || "" : ""
 
     function step(item, delta) {
-        const rows = [play, quitSession, direct, hide, settings, sleep].filter(row => row.visible && row.enabled);
+        const extra = [];
+        for (let i = 0; i < launchActions.count; ++i)
+            extra.push(launchActions.itemAt(i));
+        const rows = [play, ...extra, quitSession, direct, hide, settings, sleep].filter(row => row && row.visible && row.enabled);
         const index = rows.indexOf(item) + delta;
         if (index < 0) close();
         else if (index < rows.length) rows[index].forceActiveFocus();
@@ -113,16 +118,34 @@ NavigableDialog {
                     iconName: "play"; primary: true
                     height: Style.px(58, details.hostWindow)
                     textAlignment: Text.AlignHCenter
-                    text: details.game && details.game.running ? qsTr("Resume") : qsTr("Play")
+                    text: details.launchModel.play ? details.launchModel.play
+                          : details.game && details.game.running ? qsTr("Resume") : qsTr("Play")
                     enabled: !!details.game
                     onClicked: details.playRequested()
+                }
+                ConsoleText {
+                    visible: !!details.launchModel.message
+                    width: parent.width; text: details.launchModel.message || ""; role: "secondary"
+                    textFormat: Text.PlainText; wrapMode: Text.Wrap
+                }
+                Repeater {
+                    id: launchActions
+                    model: details.launchModel.actions
+                    delegate: ActionRow {
+                        required property var modelData
+                        objectName: modelData.id
+                        visible: !!modelData.available
+                        iconName: modelData.icon
+                        text: details.game && details.game.running && modelData.resume ? modelData.resume : modelData.label
+                        onClicked: details.launchAction(modelData)
+                    }
                 }
                 ActionRow {
                     id: quitSession
                     objectName: "gameQuitHostButton"
                     iconName: "error_outline"
                     visible: !details.demo && !!details.game && details.game.running
-                    text: qsTr("Quit host game…")
+                    text: details.launchModel.quit || qsTr("Quit host game…")
                     onClicked: details.quitSessionRequested()
                 }
                 ActionRow {

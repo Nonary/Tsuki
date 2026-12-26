@@ -18,11 +18,12 @@ struct Record {
     mode: String,
 }
 
-pub(super) fn path(endpoint: Endpoint) -> Result<PathBuf> {
+pub(super) fn path(endpoint: Endpoint, alternate: bool) -> Result<PathBuf> {
     Ok(crate::storage::pairing_root()?.join(format!(
-        "{}_{}.resume.json",
+        "{}_{}{}.resume.json",
         endpoint.0.ip(),
-        endpoint.0.port()
+        endpoint.0.port(),
+        if alternate { ".parallel" } else { "" }
     )))
 }
 

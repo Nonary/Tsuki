@@ -1193,7 +1193,7 @@ int main(int argc, char **argv) try {
             "expected hdr or sdr");
     require(SDL_Init(SDL_INIT_VIDEO) == 0, SDL_GetError());
     window =
-        SDL_CreateWindow("Sooki GPU test", 0, 0, W, H,
+        SDL_CreateWindow("Tsuki GPU test", 0, 0, W, H,
                          SDL_WINDOW_ALLOW_HIGHDPI |
                              SDL_WINDOW_FULLSCREEN_DESKTOP | SDL_WINDOW_VULKAN);
     require(window, "window");
@@ -1201,7 +1201,8 @@ int main(int argc, char **argv) try {
   const bool pq = !window || !std::strcmp(argv[3], "hdr");
   const bool repair = std::getenv("SOOKI_BENCH_REPAIR") != nullptr;
   std::unique_ptr<M7Display> d(
-      m7_display_open(window, subsampled ? 0x40000 : 0x80000, W, H, pq, 1, repair, 0, nullptr));
+      m7_display_open(window, subsampled ? 0x40000 : 0x80000, W, H, pq, 1, repair, 0, nullptr, 0,
+                      paced || std::getenv("SOOKI_BENCH_DECK_HOLD") ? 116 : 0));
   std::printf("3840x2160 %s RGB10, %s, FSR %s\n", subsampled ? "420" : "444",
               moving ? "alternating motion" : "repeated unit",
               repair ? "forced on every measured frame" : "off");

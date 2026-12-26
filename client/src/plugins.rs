@@ -1,7 +1,16 @@
-//! Select trusted application providers and admit signed repository operations
-//! before a session. Only the application package may supply executable code.
-//! Managed v1 operations have no imports, native entry points or file references.
+//! Package providers run in the client. Signed repository operations are data.
+//! Unsigned local native filters run only in a separate Linux worker.
 pub(crate) mod claims;
+mod dependencies;
+pub(crate) mod launch;
+#[cfg(feature = "multiseat")]
+mod multiseat;
+
+const LAUNCH_PROVIDERS: &[&dyn launch::Provider] = &[
+    #[cfg(feature = "multiseat")]
+    &multiseat::Multiseat,
+];
+pub(crate) mod recommendations;
 pub(crate) mod client_protocol;
 pub mod manifest;
 #[allow(unsafe_code)]
@@ -10,6 +19,9 @@ pub(crate) mod packaged;
 pub mod protocol;
 pub mod repository;
 mod revision;
+#[cfg(target_os = "linux")]
+#[allow(unsafe_code)]
+pub(crate) mod sandbox;
 mod settings;
 pub use revision::ActivePlugin;
 pub mod store;
@@ -54,7 +66,8 @@ macro_rules! builtin {
 pub(crate) use builtin;
 
 fn compiled() -> impl Iterator<Item = Descriptor> {
-    crate::video::CORE_MODULES.iter().copied().chain([
+    let launch = LAUNCH_PROVIDERS.iter().map(|p| p.descriptor());
+    crate::video::CORE_MODULES.iter().copied().chain(launch).chain([
         crate::desktop::Capture::MODULE,
         crate::local_audio::Worker::MODULE,
         crate::session::TRANSPORT_MODULE,
@@ -83,12 +96,16 @@ pub struct Verified {
     pub operation: Operation,
 }
 pub enum Operation {
+    #[cfg(target_os = "linux")]
+    Native(sandbox::local::Image),
     Luma(Box<LumaLut>),
     Face(crate::input::FaceMap),
 }
 impl Operation {
     pub fn contract(&self) -> &'static str {
         match self {
+            #[cfg(target_os = "linux")]
+            Self::Native(_) => sandbox::local::CONTRACT,
             Self::Luma(_) => LUT_CONTRACT,
             Self::Face(_) => PAD_CONTRACT,
         }
@@ -241,6 +258,8 @@ fn parse_lut(data: &[u8]) -> Result<LumaLut> {
 }
 
 pub enum Filter {
+    #[cfg(target_os = "linux")]
+    Native(String, sandbox::local::Image, manifest::Config),
     Grayscale,
     Signed(String, Box<LumaLut>),
 }
@@ -347,6 +366,8 @@ impl Selected {
     /// repository catalog or launcher preferences.
     fn ids(&self) -> impl Iterator<Item = &str> {
         let video = match &self.filter {
+            #[cfg(target_os = "linux")]
+            Some(Filter::Native(id, ..)) => Some(id.as_str()),
             Some(Filter::Signed(id, _)) => Some(id.as_str()),
             _ => None,
         };
@@ -363,18 +384,6 @@ impl Selected {
         allow_pad: bool,
     ) -> Result<(Selected, Vec<ActivePlugin>)> {
         let enabled = state.selected(allow_pad)?;
-        for module in state.installed.values().filter(|module| module.enabled) {
-            if let Some(id) = self
-                .ids()
-                .find(|id| module.manifest.conflicts.iter().any(|c| c.as_str() == *id))
-            {
-                return Err(format!(
-                    "{} conflicts with the selected module {id}",
-                    module.manifest.id
-                )
-                .into());
-            }
-        }
         let (selected, ids) = self.merge(enabled)?;
         let active = ids
             .iter()

@@ -1,4 +1,5 @@
 #pragma once
+#include "launchplugins.h"
 #include <QByteArray>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -17,6 +18,8 @@ struct LibrarySnapshot {
   QVariantMap info, providerFields;
   QStringList overflow;
   QString runStamp;
+  // Ephemeral backend projection, never restored from discovery or pcInfo.
+  LaunchPlugin launch;
   // Only the packaged protocol can request extra text. Keep it separate from
   // the host's launch identifiers, display values and local library state.
   // Up to 16 protocol plugins can each request 16 fields and 4 KiB of text.
@@ -150,6 +153,7 @@ struct LibrarySnapshot {
                        QString::fromUtf8(QByteArray::fromHex(meta[i + 5])));
     }
 
+    if (!next.launch.parse(lines, fields)) return false;
     if (!lines.isEmpty() && lines.first().startsWith("fields ")) {
       const auto extra = fields(lines.takeFirst());
       QVariantMap row;

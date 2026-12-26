@@ -176,6 +176,9 @@ impl HostProvider for Package {
         options: &mut Options,
         _: &mut Preferences,
     ) -> Result<Box<dyn SessionProvider>> {
+        if options.launch_action.is_some() {
+            return Err("This host provider does not support the selected launch action".into());
+        }
         let invocation = options
             .invocation
             .as_deref()

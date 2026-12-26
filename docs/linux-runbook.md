@@ -87,7 +87,7 @@ length. Run from the directory containing the inputs and both build directories.
 
 ```sh
 set -e
-export SOOKI_PYRO_ASYNC_COMPUTE=1
+export SOOKI_PYRO_ASYNC_COMPUTE=1 SOOKI_BENCH_DECK_HOLD=1
 for build in reference candidate; do
     SOOKI_BENCH_DUMP="$build/detail.raw" "$build/test_present" detail.pw 360
     for n in 359 360; do
@@ -103,10 +103,11 @@ done
 The dump replaces the CPU reference stage after timing. Each file contains
 the final RGB10 target followed by three full-resolution R16 planes, totaling
 82,944,000 bytes. Odd and even runs cover the two alternating pictures.
-Repeat in reverse order to check for thermal or clock drift.
+Repeat in reverse order to check for thermal or clock drift. The hold flag
+requests the viewer's scoped performance setting without pacing submissions.
 For a fixed workload at 116 FPS, add `SOOKI_BENCH_116=1`. Compare the
 `sum GPU us` span from first decode work to draw completion. To check clocks,
-log the amdgpu `freq1_input` sensor
+repeat with `SOOKI_DECK_GPU_HOLD=0` and log the amdgpu `freq1_input` sensor
 both before and during each run. Check the process's DRM compute and graphics
 times separately because the two queues can overlap. The system-wide busy
 counter includes other clients.

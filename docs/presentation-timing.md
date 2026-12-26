@@ -3,7 +3,7 @@
 The Windows `stream` and `demo-video` commands support two independent, opt-in contracts. Use either without the other. Neither changes ownership of the frame, the GPU context, the network connection, or the scheduling decision.
 
 ```powershell
-moonlight-7.exe demo-video --stats-layout=tv.json --timing-feed=run01.jsonl --presentation=fullscreen,1,0 --vrr=1,1000,9950,120,500,1
+moonlight-7.exe demo-video --stats-layout=tv.json --timing-feed=run01.jsonl --presentation=fullscreen,1,0 --vrr=1,8ms,9950,120,500,1
 ```
 
 **In-game display (`stats-layout/1`).** Start with [the TV example](../examples/timing/tv.json). Choose 1–5 distinct entries from `stream_stats`, `compact_vrr`, `capture_latency_estimate`, `capture_latency`, `vrr_policy`, `frametime_graph`, `cpu_submit_interval`, `cpu_prepare`, `independent_flip_interval`, `flip_minus_target`, `buffer_busy_skips`. The default (`stream_stats`, `compact_vrr`, `capture_latency_estimate`) follows the Windows Moonlight Qt **HostPC `4c64ebf9`** compact overlay, not ClientPC's `89a953e2` panel. To see the previously displayed detailed interval, input coverage and capture data, request `vrr_policy` and `capture_latency` explicitly. `frametime_graph` adds the graph above the text, as in Moonlight; all text entries retain their declared order. `scale_percent` is 75–175 relative to the reference overlay size, clamped to fit the output. Unknown keys, metric IDs, duplicate rows and layouts over 4 KiB are rejected. A layout enables stats at startup; Ctrl+Alt+Shift+S still toggles visibility. The presenter draws into the video target (no overlay HWND). No executable plugin or repository approval is needed for a local layout file.
@@ -54,7 +54,8 @@ The ordinary Core VRR planner uses the vendored Moonlight Qt interval-feedback
 controller (`VrrTimingController` + `IntervalBuffer`). The source clock unwraps
 RTP at 90 kHz, tracks clock drift, and separates source cadence from network
 delivery, decode readiness and display spacing. The profile allowance caps the
-adaptive reserve in current source frames while `MaskedReserve` releases
+adaptive reserve. Fixed millisecond budgets stay constant as source cadence
+changes. Legacy frame budgets follow the fitted source period. `MaskedReserve` releases
 reserves that are fully masked by late delivery or the display floor.
 On presenters without timed Vulkan feedback, Core VRR's `effective_plan`
 reports the delay left after preparation, readiness and display spacing.
@@ -73,6 +74,29 @@ use the same smoothed RTP slots and one pending presentation, with or
 without frame repair. The renderer requests five swapchain images where
 available and the scheduler works with as few as three. Until RTP locks,
 the worker uses the provider's ordinary deadline.
+
+The launcher presets use the same time budgets at every stream rate.
+Each uses 500 µs tolerance. Linux uses a 120-second window for all three.
+Windows uses 60, 120 and 300 seconds respectively.
+
+| Preset | Smoothness target | Added delay budget |
+|---|---:|---:|
+| Low Latency | 99.00% | 4 ms |
+| Balanced | 99.50% | 8 ms |
+| Smooth | 99.95% | 16 ms |
+
+Editing **Buffer allowance (ms)** selects **Custom** and keeps the current
+target, history, tolerance and Smooth VRR timing setting. Reconnect to apply.
+For example, increasing Low Latency to 7 ms on Linux with smoothing enabled
+gives `--vrr=1,7ms,9900,120,500,1`. The launcher accepts 1–50 whole ms.
+The independent queue and age limits can restrict how much can be used.
+
+The launcher recognizes complete saved preset combinations, including the
+earlier Linux 60/300-second windows, and maps them to these defaults. Other
+saved frame budgets stay relative until the user edits the allowance.
+Bare CLI numbers still mean thousandths of a source frame. The native
+pacing API receives the equivalent value at the negotiated stream FPS
+with `M7_FIXED_BUFFER_TIME` for millisecond profiles.
 
 At startup the worker estimates one refresh for GPU work, half a refresh
 for presentation and up to two tolerances of the configured allowance.
@@ -123,9 +147,9 @@ service time does not change the estimated cost of earlier holds.
 Core VRR 1.9.0 exports `m7_vrr_playout_v6`. Without a timed slot callback,
 the presenter uses this clock with at least five swapchain images and a
 buffer allowance above 25 ms. The viewer still
-supports v4, v5 and smaller surfaces. Linux accepts up to six source
-frames. Older providers and the Windows control retain the four-frame
-limit. Raising the ceiling does not change a preset or the score tolerance.
+supports v4, v5 and smaller surfaces. Legacy frame-based inputs accept
+0.25–6 frames on Linux and 0.25–4 on Windows. Older providers may still
+apply their original frame-based limits.
 
 Core VRR 1.9.1 adds `m7_vrr_playout_v6_smooth` for **Smooth VRR timing**.
 The final deadline, previews and buffer trials all use the selected planner.
@@ -155,9 +179,9 @@ The readiness and refresh floors still apply.
 #### Added delay and score feedback
 
 The Wayland timed FIFO presenter treats the profile as a limit on the
-**95th percentile of estimated added delay** over five seconds. At 116 FPS,
-half a frame is 4,310 µs, one frame is 8,620 µs and four frames are
-34,482 µs. Individual holds can exceed the allowance.
+**95th percentile of estimated added delay** over five seconds. At both
+116 and 157 FPS, Low Latency uses 4,000 µs. Individual holds can exceed
+the allowance.
 
 For each matched original the controller estimates immediate presentation
 from assembly, GPU work, minimum compositor delay and the previous
@@ -170,6 +194,26 @@ behind held frames does not inflate the baseline. Added delay ends at
 the earlier of the deadline and confirmed flip. Projections and missing
 GPU samples contribute no latency votes. The HUD shows the median of
 these same estimates. The controller uses their P95.
+
+On fast displays, the measured GPU-to-flip time plus the early phase
+of timed requests can exceed the initial five-sixths-refresh estimate.
+After four blocks and at least two late flips clear of the refresh
+floor in the last block, use the measured minimum GPU-to-flip time
+directly, capped at five sixths of a refresh. Convert to request time
+separately. If a consecutive original arrived after the prior submit
+and its decode did not overlap the prior GPU work, include its dispatch
+time in this baseline. An original waiting behind the gate gets no such
+credit.
+
+When that correction applies and the recent P95–P5 readiness spread
+exceeds the allowance, a single offset cannot cover the spread. Near
+refresh, project the last matched unbuffered flip forward by one or two
+refreshes. At 157 FPS on 165 Hz, each frame can recover only about
+310 µs of a preceding delay. The scheduler can use that temporary room
+while below both the score goal and the delay limit. It leaves one
+tolerance for phase variation, respects the same source retiming limits,
+and releases the extra room as the display catches up. The five-second
+P95 readiness ceiling plus one refresh still limits persistent buffering.
 
 The controller needs 32 latency samples and 32 comparisons to grow.
 It uses the preset history for smoothness and the nearest rank for P95.
@@ -245,15 +289,29 @@ larger step. After 32 observations the recovery floor uses a moving average
 of GPU service and bounded display lead. Time behind the previous GPU job
 and interpolation work do not count as ordinary service.
 
-Projections advance display time separately from motion. During silence
-the client can stage a private draw while waiting for the next header.
-Without a confirmed endpoint it advances motion by at most one and a half
-refreshes per step, even if the handoff must wait longer. A header can
-still veto the prepared picture. After one prediction, the viewer waits
-for a timestamp before extending motion if the preceding real draw took
-the full 25 ms packet-age budget or a replacement already advanced more
-than a refresh beyond the last known timestamp. A real packet that fits
-its smoothed slot stays eligible.
+Predictive FIFO distinguishes a replacement from a gap insertion.
+For a replacement, the viewer checks that the previous draw could reach
+its scheduled scan given estimated GPU completion and display lead.
+While the packet is still assembling it can prepare motion vectors.
+It defers the pixel pass so a real packet that wins the slot can start
+decoding without waiting behind a speculative draw.
+
+During silence the viewer can stage a private gap image. A header can
+still veto it. The motion must cover the whole requested step or the
+viewer waits for a timestamp. The usual limit is one and a half
+refreshes. For the first insertion after two long source intervals
+(at least 20 ms and two refreshes each, within a refresh of one another),
+an on-time draw can support a midpoint instead. That step is limited to
+half the preceding pair interval plus tolerance, capped at 20 ms.
+After one prediction, the viewer waits for a timestamp before extending
+motion if the preceding real draw took the full 25 ms packet-age budget
+or a replacement already advanced more than a refresh beyond the last
+known timestamp.
+
+With a confirmed endpoint, the viewer checks how many steps remain
+including the returning original. If repeating the proposed interval
+for all those steps would exceed the remaining source time by more
+than the tolerance, it skips that insertion.
 
 ### Score accounting
 
@@ -321,10 +379,31 @@ field and cannot reconstruct the exact smoothed reference.
 `scripts/fsr-timeline.py` derives `capture_to_flip_us` only for confirmed
 originals with a valid capture and submission. Earlier traces lack this field.
 
+The Linux PyroWave receiver records the encoded byte count and the host's
+processing time before queue admission. Match `ingress` to the source sequence
+and RTP timestamp. Vibeshine measures `host_processing_us` from capture to
+frame header creation in 100 µs increments. `header_to_receive_us` includes
+packetization, send pacing, transit and receiver scheduling. Small negative
+values can come from clock uncertainty. Zero and saturated host fields are
+excluded from this comparison.
+
 The optional `video-pacing/1` callback `score` exposes the provider's
 counts on originals. `failed` counts misses and `eligible` counts all valid
 pairs. The legacy `unavoidable` field is zero. The timed FIFO presenter
 publishes its own all-flip history in the viewer snapshot.
+
+### Deck GPU timing
+
+At 3840×2160 or higher and 100 FPS or above, the 10-bit 4:4:4 PyroWave
+viewer requests a stable GPU performance level on AMD device 1002:1435.
+The request can increase power use and fan speed. It applies only when the
+driver reports automatic mode and ends when the viewer closes.
+Set `SOOKI_DECK_GPU_HOLD=0` at launch to opt out.
+
+For an offscreen hardware comparison, run `test_present clip.bin 580` with
+`SOOKI_BENCH_116=1 SOOKI_BENCH_MOTION=1 SOOKI_PYRO_ASYNC_COMPUTE=1`.
+Compare hold values 0 and 1 on the same two alternating 4K pictures.
+This measures GPU service time without the compositor, host or network.
 
 ### Headless Deck replay
 
@@ -341,6 +420,13 @@ rustc --edition 2024 -O -C link-arg="$scratch/clock.o" scripts/replay-stalls.rs 
 python3 scripts/replay-presets.py "$scratch/replay" "$scratch/plugin/core.vrr.so" \
   output/timed-slot-replay/full{0,1}.time
 ```
+
+The CSV reports pooled nearest-rank P95 as `p95_us`. The `limit_met`
+column compares that percentile with the allowance. `over_limit` counts
+individual overruns. `over_p95_5s` counts the full five-second windows
+above budget out of `windows_5s`, evaluated at each matched original
+with at least 32 pairs. These independent replay measurements include
+queue changes and can differ from the live estimate.
 
 The paired run uses `--immediate` to remove original holds and header
 lookahead. It replays the same packets, costs, noise seed, repair setting
@@ -370,8 +456,8 @@ python3 scripts/test-replay-stalls.py ./build/core-vrr/core.vrr.so
 ```
 
 Use `--provider=.../core.vrr.so --pending=1` with a current provider
-to exercise timed slots at every depth. For example, add `--buffer=1000`
-for the one-frame profile at 116 FPS. The three-pending replay uses
+to exercise timed slots at every depth. Use `--buffer-ms=4,8,16` to test
+the launcher budgets or `--buffer=1000` for a legacy one-frame profile. The three-pending replay uses
 the legacy FIFO scheduler and requires more than 2,900 thousandths.
 The sweep defaults to four frames. `--buffer=4000,5500,6000` runs four,
 five and a half, and six frames. Use `--jitter=0,1,2,3` to repeat each

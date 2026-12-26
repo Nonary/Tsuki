@@ -90,6 +90,8 @@ Home until a library is available. The PC chooser accepts explicit IPv4 routes
 and bounded mDNS suggestions. PC options can probe, rename or forget a local
 entry (not revoke pairing). Pairing requests a transient four-digit PIN; the user does not need to type a host ID or fingerprint. Discovery alone never supplies app IDs.
 
+With a compatible Amaterasu LAN host, the pairing dialog also displays a QR code for up to two minutes. Scan it directly from Tsuki with a phone on the same private IPv4 subnet. No phone address needs to be configured. Verify the host address and certificate before signing in. The WebUI reuses a valid session. Check the request, enter a client name and approve it. Wait for Tsuki to finish verifying the host. Keep the QR private and use the four-digit PIN in the local console if the phone cannot reach or verify the host.
+
 `ui-library-v3` returns a complete pinned snapshot. Host identity is encoded as
 hex UTF-8, not derived from the display name or address. App IDs stay decimal
 strings in Qt. Selection, hidden/direct choices and the most recent 20 distinct

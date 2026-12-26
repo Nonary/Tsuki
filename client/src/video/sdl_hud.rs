@@ -49,10 +49,11 @@ pub(super) struct Hud {
 
 impl Hud {
     pub fn new(mode: Mode, profile: Profile, vrr: Option<VrrSettings>) -> Self {
+        let settings = vrr.map(|v| v.for_stream(mode.fps));
         unsafe {
             ml_stats_start(
                 ml_frame_clock(),
-                vrr.as_ref().map_or(std::ptr::null(), |v| v.0.as_ptr()),
+                settings.as_ref().map_or(std::ptr::null(), |v| v.as_ptr()),
             )
         };
         let name = match profile.0 {

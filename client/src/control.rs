@@ -1,4 +1,5 @@
 pub(crate) mod routes;
+mod pairing_qr;
 use crate::plugins::client_protocol::Protocol;
 use openssl::{
     asn1::Asn1Time,
@@ -57,7 +58,12 @@ pub(crate) fn is_gamestream_not_found(error: &(dyn std::error::Error + Send + Sy
     error.downcast_ref::<HostStatus>().is_some_and(|s| s.source == "GameStream" && s.code == 404)
 }
 
+pub(crate) fn is_gamestream_busy(error: &(dyn std::error::Error + Send + Sync + 'static)) -> bool {
+    error.downcast_ref::<HostStatus>().is_some_and(|s| s.source == "GameStream" && s.code == 409)
+}
+
 struct PinPrompt {
+    qr: Option<pairing_qr::Offer>,
     pin: String,
     shown: Cell<bool>,
 }
@@ -69,6 +75,9 @@ impl PinPrompt {
             "Enter PIN {} on the verified host now (this client waits up to 9 minutes).",
             self.pin
         );
+        if let Some(qr) = &self.qr {
+            eprintln!("ui-pair-qr {}", qr.modules);
+        }
     }
 }
 
@@ -177,6 +186,8 @@ impl Endpoint {
 }
 
 pub struct Server {
+    pairing_qr: Option<pairing_qr::Host>,
+    pub(crate) features: Vec<crate::plugins::recommendations::Feature>,
     pub fields: Option<Vec<u8>>,
     pub run: Option<String>,
     pub name: String,
@@ -232,6 +243,8 @@ impl Server {
 
     fn from_root(root: Node<'_, '_>) -> Result<Self> {
         Ok(Self {
+            pairing_qr: pairing_qr::Host::parse(root),
+            features: Vec::new(),
             fields: None,
             run: None,
             name: field(root, "hostname")?.into(),
@@ -322,6 +335,7 @@ struct Identity {
 }
 
 pub struct Paired {
+    status_path: &'static str,
     endpoint: Endpoint,
     host_id: String,
     https_port: u16,
@@ -532,6 +546,16 @@ impl Pending {
 }
 
 impl Paired {
+    /// Status belongs to a selected stream target on this same pinned host.
+    pub(crate) fn alternate_status(&self) -> bool {
+        self.status_path != "serverinfo"
+    }
+
+    pub(crate) fn with_status(mut self, path: &'static str) -> Self {
+        self.status_path = path;
+        self
+    }
+
     pub fn configured(endpoint: Endpoint) -> Result<bool> {
         Ok(profile(endpoint)?.try_exists()?)
     }
@@ -553,6 +577,7 @@ impl Paired {
         }
         Ok(Self {
             endpoint,
+            status_path: "serverinfo",
             host_id: host_id.to_string(),
             https_port: port.parse()?,
             identity: decode_identity(id, cert, key)?,
@@ -605,13 +630,15 @@ impl Paired {
         cancellation: Option<&Cancellation>,
         read: impl FnOnce(Server, Node<'_, '_>) -> Result<T>,
     ) -> Result<T> {
-        let xml = self.secure("serverinfo", "", TIMEOUT, cancellation)?;
+        let xml = self.secure(self.status_path, "", TIMEOUT, cancellation)?;
         let doc = document(&xml)?;
         let root = doc.root_element();
         let server = Server::from_root(root)?;
         if server.id != self.host_id || !server.paired {
             return Err("authenticated host identity or pairing status changed".into());
         }
+        let mut server = server;
+        server.features = crate::plugins::recommendations::features(root).unwrap_or_default();
         read(server, root)
     }
 
@@ -784,6 +811,7 @@ impl Paired {
         protocol: &Protocol,
         app: u32,
         action: SessionAction,
+        route: Option<&'static str>,
         native_query: &str,
         public_fields: &str,
         audio: crate::session::AudioRoute,
@@ -812,11 +840,14 @@ impl Paired {
             hdr_mode = u8::from(hdr)
         );
         let (command, result, mut query) = action.request(app, query);
+        let command = route.unwrap_or(command);
         if !public_fields.is_empty() {
             query.push('&');
             query.push_str(public_fields);
         }
-        let xml = self.secure(command, &query, Duration::from_secs(15), Some(cancellation))?;
+        // A cold managed desktop must sign in and verify its media devices.
+        let timeout = if self.alternate_status() && !action.is_resume() { 85 } else { 15 };
+        let xml = self.secure(command, &query, Duration::from_secs(timeout), Some(cancellation))?;
         let doc = document(&xml)?;
         let root = doc.root_element();
         if field(root, result)? != "1" {
@@ -857,16 +888,20 @@ pub fn pair(endpoint: Endpoint, expected_id: &str, expected_fingerprint: &str) -
             "expected the independently verified SHA-256 server certificate fingerprint".into(),
         );
     }
-    pair_inner(endpoint, Some((expected_id, &expected)))
+    pair_inner(endpoint, Some((expected_id, &expected)), false)
 }
 
 /// Obtain the candidate ID from serverinfo. Only the PIN challenge plus the
 /// signed server proof authenticate the candidate certificate, not the probe.
 pub fn pair_with_host_pin(endpoint: Endpoint) -> Result<()> {
-    pair_inner(endpoint, None)
+    pair_inner(endpoint, None, false)
 }
 
-fn pair_inner(endpoint: Endpoint, verified: Option<(&str, &[u8])>) -> Result<()> {
+pub(crate) fn pair_from_ui(endpoint: Endpoint) -> Result<()> {
+    pair_inner(endpoint, None, true)
+}
+
+fn pair_inner(endpoint: Endpoint, verified: Option<(&str, &[u8])>, ui: bool) -> Result<()> {
     let path = profile(endpoint)?;
     let directory = path.parent().ok_or("invalid profile path")?;
     let mut builder = fs::DirBuilder::new();
@@ -931,6 +966,7 @@ fn pair_inner(endpoint: Endpoint, verified: Option<(&str, &[u8])>) -> Result<()>
 
     if let Some(cert) = pending.host_cert.as_ref() {
         let recovered = Paired {
+            status_path: "serverinfo",
             endpoint,
             host_id: expected_id.into(),
             https_port: server.https_port,
@@ -946,12 +982,21 @@ fn pair_inner(endpoint: Endpoint, verified: Option<(&str, &[u8])>) -> Result<()>
         }
     }
 
+    let qr = server.pairing_qr.as_ref().filter(|_| ui).and_then(|host| {
+        host.offer(endpoint, &pending.identity.cert)
+            .inspect_err(|_| eprintln!("QR unavailable. Use the PIN on the host."))
+            .ok()
+    });
+    let salt = match &qr {
+        Some(offer) => offer.salt,
+        None => random::<16>()?,
+    };
     let prompt = PinPrompt {
+        qr,
         pin: format!("{:04}", u32::from_be_bytes(random()?) % 10_000),
         shown: Cell::new(false),
     };
-    let salt = random::<16>()?;
-    let key = sha256(&[&salt, prompt.pin.as_bytes()])?;
+
     let first = request(
         endpoint.0,
         None,
@@ -965,9 +1010,10 @@ fn pair_inner(endpoint: Endpoint, verified: Option<(&str, &[u8])>) -> Result<()>
         RequestWait::Pairing(&prompt),
         None,
     )
-    .and_then(|xml| pair_field(&xml, "plaincert"))
     .map_err(pair_request_error)?;
-    let cert = X509::from_pem(&first)?;
+    let cert = X509::from_pem(&pair_field(&first, "plaincert").map_err(pair_request_error)?)?;
+    let approval = pairing_qr::approval(&first, &cert, &prompt)?;
+    let key = sha256(&[&salt, approval])?;
     let expected = &pending.fingerprint;
     if !expected.is_empty() && !memcmp::eq(&cert.digest(MessageDigest::sha256())?, expected) {
         return Err("server certificate does not match the approved fingerprint".into());
@@ -1034,7 +1080,7 @@ fn pair_inner(endpoint: Endpoint, verified: Option<(&str, &[u8])>) -> Result<()>
     }
 
     // Save the peer certificate for recovery only after the host has proved
-    // both possession of its private key and knowledge of this attempt's PIN.
+    // both possession of its private key and knowledge of the approval secret.
     pending.host_cert = Some(cert.clone());
     pending.save(&pending_path, endpoint, expected_id, expected, true)?;
     let mut signer = Signer::new(MessageDigest::sha256(), &identity.key)?;
@@ -1048,6 +1094,7 @@ fn pair_inner(endpoint: Endpoint, verified: Option<(&str, &[u8])>) -> Result<()>
     require_pair(&document(&fourth)?)?;
 
     let paired = Paired {
+        status_path: "serverinfo",
         endpoint,
         host_id: expected_id.into(),
         https_port: server.https_port,
@@ -1686,6 +1733,7 @@ mod tests {
         // The final profile cannot be overwritten, even if created between checking and saving.
         fs::write(&profile_path, b"existing profile").unwrap();
         let paired = Paired {
+        status_path: "serverinfo",
             endpoint,
             host_id: "test-host".into(),
             https_port: 47984,

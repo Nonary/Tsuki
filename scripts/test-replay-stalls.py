@@ -265,6 +265,12 @@ def check_tolerance(path):
 
 
 def check_timed_slots(clean, provider):
+    budgets = [1, 4, 7, 8, 16, 50]
+    fixed = "--buffer-ms=" + ",".join(map(str, budgets))
+    rows = replay([clean], [fixed, "--goals=9900", "--pending=1", "--jitter=1"], provider)
+    assert {(int(r["buffer_per_mille"]), r["repair"]) for r in rows} == {
+        (ms * 116, repair) for ms in budgets for repair in ("0", "1")
+    }
     options = ["--buffer=1000", "--goals=9950", "--pending=1", "--jitter=1"]
     rows = replay([clean], options, provider)
     assert {r["repair"] for r in rows} == {"0", "1"}

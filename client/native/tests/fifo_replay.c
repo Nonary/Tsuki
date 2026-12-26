@@ -47,7 +47,7 @@ int replay_provider(const char *path)
            m7_pacing_has_timed_ready(api) && api->score;
 }
 
-int replay_reset(unsigned goal_bp, int use_repair, int allowance, unsigned history, unsigned band, int smooth, int immediate, int pending)
+int replay_reset(unsigned goal_bp, int use_repair, int allowance, unsigned history, unsigned band, int smooth, int immediate, int pending, int fixed_budget)
 {
     no_hold = immediate;
     limit = m7_fifo_limit(116, 120, allowance);
@@ -72,7 +72,8 @@ int replay_reset(unsigned goal_bp, int use_repair, int allowance, unsigned histo
     score = (M7PacingScore){0};
     if (api) {
         const int32_t settings[] = {1,allowance,(int32_t)goal,(int32_t)history,(int32_t)tolerance,smooth};
-        policy = api->open(116,120,1,1,1,M7_FIXED_ONE_PENDING,settings);
+        policy = api->open(116,120,1,1,1,M7_FIXED_ONE_PENDING |
+            (fixed_budget ? M7_FIXED_BUFFER_TIME : 0),settings);
         if (!policy) {
             free(trials);
             trials = NULL;

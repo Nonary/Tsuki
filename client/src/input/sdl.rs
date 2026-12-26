@@ -19,6 +19,8 @@ unsafe extern "C" {
 
 #[cfg(target_os = "linux")]
 mod linux_touch;
+#[cfg(target_os = "linux")]
+mod deck_poll;
 
 struct Controller {
     #[cfg(target_os = "linux")]
@@ -210,6 +212,8 @@ impl Drop for JoystickLock {
 
 pub struct Pads {
     controllers: Vec<Controller>,
+    #[cfg(target_os = "linux")]
+    poll: Option<deck_poll::Poll>,
     #[cfg(any(windows, target_os = "linux"))]
     selected: Option<sys::SDL_JoystickID>,
 }
@@ -239,11 +243,25 @@ impl Pads {
             // maps that to SDL3's flags, including device add/remove events.
             // The viewer drains events; polling below still reads the state.
         }
-        Ok(Self { controllers: Vec::new(), #[cfg(any(windows, target_os = "linux"))] selected: None })
+        Ok(Self {
+            controllers: Vec::new(),
+            #[cfg(target_os = "linux")]
+            poll: None,
+            #[cfg(any(windows, target_os = "linux"))]
+            selected: None,
+        })
     }
 
     pub fn read(&mut self) -> (Sample, Option<&'static str>) {
         self.read_matching(|_| true)
+    }
+
+    pub(super) fn updating(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        if let Some(poll) = &self.poll {
+            return poll.pending;
+        }
+        false
     }
 
     fn read_matching(
@@ -252,6 +270,19 @@ impl Pads {
     ) -> (Sample, Option<&'static str>) {
         // SAFETY: the subsystem is live; update cached state and discover
         // hotplug explicitly. Lock device indexes across enumeration and open.
+        #[cfg(target_os = "linux")]
+        if let Some(poll) = &mut self.poll {
+            match poll.ready() {
+                Some(false) => return poll.previous,
+                Some(true) => (),
+                None => self.poll = None,
+            }
+        }
+        #[cfg(target_os = "linux")]
+        if self.poll.is_none() {
+            unsafe { sys::SDL_GameControllerUpdate() };
+        }
+        #[cfg(not(target_os = "linux"))]
         unsafe { sys::SDL_GameControllerUpdate() };
         let lock = JoystickLock::acquire();
         // Retiring feedback can join the PCM worker, which may be using SDL.
@@ -268,6 +299,13 @@ impl Pads {
                 continue;
             }
             if let Some(handle) = NonNull::new(unsafe { sys::SDL_GameControllerOpen(index) }) {
+                #[cfg(target_os = "linux")]
+                if self.poll.is_none() && unsafe {
+                    sys::SDL_GameControllerGetVendor(handle.as_ptr()) == 0x28de
+                        && sys::SDL_GameControllerGetProduct(handle.as_ptr()) == 0x1205
+                } {
+                    self.poll = deck_poll::Poll::open();
+                }
                 let (family, label) = unsafe {
                     identity(
                         sys::SDL_GameControllerGetType(handle.as_ptr()),
@@ -336,11 +374,19 @@ impl Pads {
         }
         drop(lock);
         drop(retired);
+        #[cfg(target_os = "linux")]
+        if let Some(poll) = &mut self.poll {
+            poll.previous = (sample, selected);
+        }
         (sample, selected)
     }
 
     #[cfg(any(windows, target_os = "linux"))]
     pub fn feedback(&mut self) -> super::Feedback {
+        #[cfg(target_os = "linux")]
+        if let Some(poll) = &self.poll && poll.pending {
+            return poll.previous.0.feedback;
+        }
         let selected = self.controllers.iter_mut().find(|pad| Some(pad.id) == self.selected);
         let (handle, dualsense) = selected.as_ref().map_or((std::ptr::null_mut(), false), |pad| {
             (pad.handle.as_ptr(), pad.label == DUALSENSE)
@@ -357,12 +403,18 @@ impl Pads {
                 sys::SDL_JoystickCurrentPowerLevel(sys::SDL_GameControllerGetJoystick(handle))
             });
         }
+        #[cfg(target_os = "linux")]
+        if let Some(poll) = &mut self.poll {
+            poll.previous.0.feedback = result;
+        }
         result
     }
 }
 
 impl Drop for Pads {
     fn drop(&mut self) {
+        #[cfg(target_os = "linux")]
+        drop(self.poll.take());
         #[cfg(any(windows, target_os = "linux"))]
         unsafe { ml_pad_feedback_reset() };
         self.controllers.clear();
@@ -381,22 +433,28 @@ mod tests {
 
     impl VirtualPad {
         fn attach(dualsense: bool) -> Self {
+            if dualsense {
+                Self::with_ids(0x054c, 0x0ce6)
+            } else {
+                Self::with_ids(0, 0)
+            }
+        }
+
+        fn with_ids(vendor: u16, product: u16) -> Self {
             // SDL requires the descriptor to be zeroed before setting fields.
             let mut desc: sys::SDL_VirtualJoystickDesc = unsafe { std::mem::zeroed() };
             desc.version = sys::SDL_VIRTUAL_JOYSTICK_DESC_VERSION as u16;
             desc.type_ = sys::SDL_JoystickType::SDL_JOYSTICK_TYPE_GAMECONTROLLER as u16;
             desc.naxes = Axis::SDL_CONTROLLER_AXIS_MAX as u16;
             desc.nbuttons = Button::SDL_CONTROLLER_BUTTON_MAX as u16;
-            desc.name = if dualsense {
+            desc.name = if vendor == 0x054c {
                 c"Fixture DualSense"
             } else {
                 c"Fixture handheld"
             }
             .as_ptr();
-            if dualsense {
-                desc.vendor_id = 0x054c;
-                desc.product_id = 0x0ce6;
-            }
+            desc.vendor_id = vendor;
+            desc.product_id = product;
             let _lock = JoystickLock::acquire();
             let index = unsafe { sys::SDL_JoystickAttachVirtualEx(&desc) };
             assert!(index >= 0);
@@ -473,6 +531,8 @@ mod tests {
     #[test]
     fn maps_dualsense_and_switches_player_one_on_hotplug() {
         let mut capture = Pads::open().unwrap();
+        #[cfg(target_os = "linux")]
+        deck_poll::check_stalled_update(&mut capture);
         let handheld = VirtualPad::attach(false);
         handheld.press(Button::SDL_CONTROLLER_BUTTON_B);
         let (sample, label) = capture.read_matching(|id| id == handheld.id);
@@ -533,5 +593,26 @@ mod tests {
         let (sample, label) = capture.read_matching(|id| id == reconnected.id);
         assert_eq!(label, Some("SDL DualSense"));
         assert_eq!(sample.primary.unwrap().buttons, 0x8000);
+        #[cfg(target_os = "linux")]
+        {
+            assert!(capture.poll.is_none());
+            let deck = VirtualPad::with_ids(0x28de, 0x1205);
+            let reconnected_id = reconnected.id;
+            let matches = |id| id == deck.id || id == reconnected_id;
+            assert_eq!(capture.read_matching(matches).1, Some(DUALSENSE));
+            assert!(capture.poll.is_some());
+            drop(reconnected);
+            deck.press(Button::SDL_CONTROLLER_BUTTON_A);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            loop {
+                let (sample, name) = capture.read_matching(matches);
+                if name != Some(DUALSENSE) {
+                    assert_eq!(sample.primary.unwrap().buttons, 0x1000);
+                    break;
+                }
+                assert!(std::time::Instant::now() < deadline);
+                std::thread::yield_now();
+            }
+        }
     }
 }

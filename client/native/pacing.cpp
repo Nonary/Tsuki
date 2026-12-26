@@ -100,11 +100,18 @@ struct RepairTransition {
 // M7 submits through DXGI directly. The Qt worker keeps its recorded
 // release behavior, including its distinct readiness and queue ownership.
 static VrrTimingParameters presentationParameters(const VrrSessionConfig& config, bool vrr,
-                                                  bool vsync, bool scheduled) {
+                                                  bool vsync, bool scheduled, uint64_t budgetUs) {
   auto parameters = vrrTimingParametersForSession(config, config.fixedRefresh || scheduled,
                                                  scheduled, vrr && !vsync);
   if (vrr && !scheduled && parameters.playoutVrr18IntervalFeedback == Vrr18LatchedDirectGrowthBudget)
     parameters.playoutVrr18IntervalFeedback = Vrr18DxgiReleaseHistory;
+  if (vrr && budgetUs) {
+    // Do not rescale a wall-clock budget when the fitted cadence changes.
+    parameters.playoutDelayFixedCapUs = budgetUs;
+    parameters.playoutDelayMaximumUs = budgetUs;
+    parameters.playoutDelayMaximumPeriodPerMille = 0;
+    parameters.playoutDelayCapSourcePeriodPerMille = 0;
+  }
   return parameters;
 }
 // Judge ordinary scheduling in short blocks, independently of the HUD's
@@ -308,7 +315,7 @@ struct Policy {
   uint64_t scoreWindow() const {
     return controller.parameters().playoutReadinessWindowUs;
   }
-  Policy(VrrSessionConfig c, bool vrr, bool vsync, bool scheduled, int capabilities)
+  Policy(VrrSessionConfig c, bool vrr, bool vsync, bool scheduled, int capabilities, uint64_t budgetUs)
       : observe_delivery(vrr || scheduled),
         fixedDxgiHz(c.fixedRefresh && !scheduled && c.displayRefreshHz > 1 ? c.displayRefreshHz : 0),
         adaptive(vrr),
@@ -316,7 +323,7 @@ struct Policy {
         captureBounds((capabilities & M7_ACCEPTS_CAPTURE_BOUNDS) != 0),
         dxgiWindow(!scheduled && ((!vsync && (capabilities & M7_ACCEPTS_DXGI_PRESENT_WINDOW)) ||
                                  (vrr && captureBounds))),
-        config(c), controller(c, vsync, presentationParameters(c, vrr, vsync, scheduled)) {
+        config(c), controller(c, vsync, presentationParameters(c, vrr, vsync, scheduled, budgetUs)) {
     graph.points.reserve(Overlay::TimingGraphHistory::SnapshotPoints);
     hudGraph.snapshot.points.reserve(Overlay::TimingGraphHistory::SnapshotPoints);
   }
@@ -338,7 +345,9 @@ Policy *ml_pace_open(int fps,int refresh, int adaptive, int scheduled, int vsync
     }
     c = vrrProductionSessionConfig(c);
     // Use the vendored Qt production controller's interval-feedback policy.
-    auto *p = new Policy(c, adaptive, vsync, scheduled, fixedOptions);
+    const uint64_t budgetUs = adaptive && settings && settings[1] > 0 && fps > 0 &&
+        (fixedOptions & M7_FIXED_BUFFER_TIME) ? 1000ULL * settings[1] / fps : 0;
+    auto *p = new Policy(c, adaptive, vsync, scheduled, fixedOptions, budgetUs);
     p->onePending = c.fixedRefresh && scheduled && vsync && (fixedOptions & M7_FIXED_ONE_PENDING);
     return p;
   } catch (...) {
@@ -359,7 +368,8 @@ int ml_pace_repair_needed(Policy *p) {
   if (!p->scheduledVrr) return 1;
   if (!p->ordinary) {
     try {
-      p->ordinary = std::make_unique<Policy>(p->config,true,true,true,0);
+      p->ordinary = std::make_unique<Policy>(p->config,true,true,true,0,
+          p->controller.parameters().playoutDelayFixedCapUs);
     } catch (...) { return 1; }
   }
   return p->comparison.needed;

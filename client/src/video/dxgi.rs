@@ -58,6 +58,7 @@ unsafe extern "C" {
         hdr: i32,
         pace: *const c_void,
         settings: *const i32,
+        fixed_budget: i32,
         width: u32,
         height: u32,
         fps: i32,
@@ -126,13 +127,15 @@ impl Dxgi {
         sources: Factories<VideoSource>,
     ) -> Result<Self> {
         static FONT: &[u8] = include_bytes!("../../assets/ModeSeven.ttf");
+        let profile_settings = settings.map(|s| s.for_stream(mode.fps));
         let p = NonNull::new(unsafe {
             ml_dxgi_open(
                 w.raw().cast(),
                 profile.0,
                 profile.1.into(),
                 pacing.as_ref().map_or(std::ptr::null(), |p| p.table()),
-                settings.as_ref().map_or(std::ptr::null(), |s| s.0.as_ptr()),
+                profile_settings.as_ref().map_or(std::ptr::null(), |s| s.as_ptr()),
+                settings.is_some_and(VrrSettings::fixed_budget).into(),
                 mode.width,
                 mode.height,
                 mode.fps,

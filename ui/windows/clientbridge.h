@@ -1,5 +1,6 @@
 #pragma once
 #include "backendpath.h"
+#include "pluginsandbox.h"
 #include "streamlog.h"
 #include "launcherplugins.h"
 #include "library.h"
@@ -7,6 +8,9 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QHostAddress>
+#include <QLockFile>
+#include <QCryptographicHash>
+#include <memory>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QStandardPaths>
@@ -37,6 +41,8 @@ class Client : public QObject {
   QByteArray output, stderrTail;
   LibrarySnapshot library;
   QString endpointOfLibrary, launching;
+
+  std::unique_ptr<QLockFile> viewing;
   bool connected = false, exitRequested = false;
   bool restoring = false, cancelled = false;
   struct PluginReport {
@@ -144,6 +150,17 @@ class Client : public QObject {
       auto line = QString::fromUtf8(stderrTail.left(end)).trimmed();
       stderrTail.remove(0, end + 1);
       if (task == "pair") {
+        if (line.startsWith("ui-pair-qr ")) {
+          const QString modules = line.mid(11);
+          for (int side = 21; side <= 65; side += 4) {
+            if (modules.size() == side * side &&
+                !modules.contains(QRegularExpression("[^01]"))) {
+              emit pairingQr(modules, side);
+              break;
+            }
+          }
+          continue; // Never forward QR material to diagnostics or status text.
+        }
         static const QRegularExpression prompt(
             "^Enter PIN ([0-9]{4}) on the verified host now");
         const auto match = prompt.match(line);
@@ -213,6 +230,7 @@ public:
             [this] { readError(); });
     connect(&child, &QProcess::errorOccurred, this, [this](auto e) {
       if (e == QProcess::FailedToStart) {
+        viewing.reset();
         if (logsVideo()) checkLog(streamLog.finish("failed to start: " + child.errorString().toUtf8()));
         emit message(child.errorString());
         emit done(false);
@@ -262,6 +280,7 @@ public:
           if (cancelled && task == "pair")
             emit message(
                 tr("Stopped waiting for pairing. Do not enter the old PIN."));
+          viewing.reset();
           if (task == "stream") setActivePlugins({});
           emit done(ok);
         });
@@ -387,6 +406,10 @@ public:
       return;
     }
   }
+  Q_INVOKABLE QVariantMap launchOptions() const { return library.launch.options(library); }
+  Q_INVOKABLE bool setLaunchPreference(bool value) {
+    return library.launch.setPreference(library, value);
+  }
   Q_INVOKABLE QString libraryIdentity() const { return library.identity; }
   Q_INVOKABLE QStringList recentIds() const { return library.recents(); }
   Q_INVOKABLE void selectApp(QString id) {
@@ -483,7 +506,7 @@ public:
       QSettings().setValue(key, value);
   }
   Q_INVOKABLE QString vrr(const QString &endpoint) {
-    return readSetting(QSettings(), endpoint, "vrr", "0,1000,9950,120,500,1").toString();
+    return readSetting(QSettings(), endpoint, "vrr", "0,8ms,9950,120,500,1").toString();
   }
   Q_INVOKABLE void saveVrr(const QString &endpoint, const QString &value) {
     const auto key = settingsKey(endpoint, "vrr");
@@ -508,6 +531,9 @@ public:
     stderrTail.clear();
     cancelled = false;
     task = "ui-operation-v1";
+#ifdef Q_OS_LINUX
+    configurePluginWorker(child, false);
+#endif
     child.start(executable, {task, endpoint, library.identity});
     child.write(data);
     child.closeWriteChannel();
@@ -528,6 +554,9 @@ public:
       checkLog(streamLog.start());
       output.clear();
       stderrTail.clear();
+#ifdef Q_OS_LINUX
+      configurePluginWorker(child, false);
+#endif
       child.start(executable, QStringList{cmd} + args);
       return true;
     }
@@ -568,7 +597,10 @@ public:
       if (invocation.contains("run")) return false;
       for (const auto &arg : args)
         if (arg.startsWith("--invocation=")) return false;
-      if (!library.runStamp.isEmpty() && args.first() == library.info.value("game").toString())
+      bool useRun = true;
+      std::unique_ptr<QLockFile> marker;
+      if (!library.launch.prepare(library.identity, args, useRun, marker)) return false;
+      if (useRun && !library.runStamp.isEmpty() && args.first() == library.info.value("game").toString())
         invocation["run"] = library.runStamp;
       if (!invocation.isEmpty()) {
         auto data = QJsonDocument::fromVariant(invocation).toJson(QJsonDocument::Compact).toHex();
@@ -577,6 +609,7 @@ public:
       }
       logWarning = false;
       checkLog(streamLog.start());
+      viewing = std::move(marker);
       launching = args.first();
       connected = false;
       exitRequested = false;
@@ -593,6 +626,18 @@ public:
     QSettings().setValue("endpoint", endpoint);
     const auto command = cmd == "pair" ? QStringLiteral("ui-pair-v1")
         : cmd == "refresh-library" ? QStringLiteral("ui-library-v3") : cmd;
+#ifdef Q_OS_LINUX
+    configurePluginWorker(child, command == "stream");
+#endif
+    if (command == "ui-library-v3") {
+      auto env = child.processEnvironment();
+      if (env.isEmpty()) env = QProcessEnvironment::systemEnvironment();
+      if (acceptsLaunchRows)
+        env.insert("TSUKI_LIBRARY_FEATURES", "1");
+      else
+        env.remove("TSUKI_LIBRARY_FEATURES");
+      child.setProcessEnvironment(env);
+    }
     child.start(executable, QStringList{command, endpoint} + args);
     return true;
   }
@@ -603,6 +648,7 @@ signals:
   void availability(QString ep, QString state, QString identity);
   void exported(bool ok, QString result);
   void pairingPin(QString pin);
+  void pairingQr(QString modules, int side);
   void snapshot(QString name, QVariantList games, QString selected);
   void launchWarning(QString code);
   void startFields(QVariantMap fields);

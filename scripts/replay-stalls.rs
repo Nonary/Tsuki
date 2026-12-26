@@ -10,6 +10,7 @@
 // --window=SECONDS and --tolerance=US change both planning and scoring.
 // --no-smooth disables Smooth VRR timing for the provider and every trial.
 // --pending=1 models the ULLM commit gate. Default 3 reproduces the recorded sessions.
+// --buffer-ms=4,8,16 --pending=1 uses the fixed-time launcher presets.
 // --buffer=1000 --pending=1 requires Core VRR 1.9.6+ with timed_slot.
 // --buffer=4000,6000 --jitter=0,1,2 repeats each case with a fresh clock.
 // --events with --goals emits individual virtual scanouts for one input file.
@@ -42,6 +43,7 @@ unsafe extern "C" {
         smooth: i32,
         immediate: i32,
         pending: i32,
+        fixed_budget: i32,
     ) -> i32;
     fn replay_finish(now: u64, score: *mut u64) -> i32;
     fn replay_plan(
@@ -355,6 +357,7 @@ struct Model {
     history: u32,
     band: u32,
     allowance: i32,
+    fixed_budget: bool,
     pending_limit: usize,
     repair: bool,
     callbacks: VecDeque<(u64, u64, u64, u32)>,
@@ -828,6 +831,7 @@ impl Model {
                     (!self.direct).into(),
                     self.no_hold.into(),
                     self.pending_limit as i32,
+                    self.fixed_budget.into(),
                 )
             },
             0,
@@ -1065,6 +1069,12 @@ fn main() {
                 (250..=2000).contains(&band) && band % 50 == 0,
                 "expected 250..2000 us in 50 us steps"
             );
+        } else if let Some(list) = arg.strip_prefix("--buffer-ms=") {
+            for value in list.split(',') {
+                let ms = value.parse::<i32>().expect("expected whole milliseconds");
+                assert!((1..=50).contains(&ms), "expected 1 to 50 ms");
+                buffers.push((ms * 116, true));
+            }
         } else if let Some(list) = arg.strip_prefix("--buffer=") {
             for value in list.split(',') {
                 let value = value
@@ -1074,7 +1084,7 @@ fn main() {
                     (250..=6000).contains(&value),
                     "expected 0.25 to six frames in thousandths"
                 );
-                buffers.push(value);
+                buffers.push((value, false));
             }
         } else if let Some(list) = arg.strip_prefix("--jitter=") {
             for seed in list.split(',') {
@@ -1138,9 +1148,9 @@ fn main() {
             seeds.push(None);
         }
         if buffers.is_empty() {
-            buffers.push(4000);
+            buffers.push((4000, false));
         }
-        if buffers.iter().any(|&b| b <= 2900) {
+        if buffers.iter().any(|&(b, _)| b <= 2900) {
             assert!(
                 provider.is_some() && pending_limit == 1,
                 "shallow timed slots require --provider and --pending=1"
@@ -1176,7 +1186,7 @@ fn main() {
                 }
             }
             assert!(packets.len() >= 3, "need three or more packets for pacing");
-            for &allowance in &buffers {
+            for &(allowance, fixed_budget) in &buffers {
                 for &jitter in &seeds {
                     for repair in [false, true] {
                         for &goal in &goals {
@@ -1189,6 +1199,7 @@ fn main() {
                                 history,
                                 band,
                                 allowance,
+                                fixed_budget,
                                 pending_limit,
                                 events,
                                 no_hold,

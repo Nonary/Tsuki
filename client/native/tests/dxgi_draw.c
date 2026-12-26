@@ -154,7 +154,7 @@ int main(void) {
   assert(window);
   const uint8_t layout[6] = {130, 1, 2, 3, 0, 0};
   // 10-bit 4:2:0 PyroWave without pacing, V-Sync off.
-  view = ml_dxgi_open(NULL, 0x40000, 0, NULL, NULL, W, H, 60, 0, 0, 0, layout, NULL, 0);
+  view = ml_dxgi_open(NULL, 0x40000, 0, NULL, NULL, 0, W, H, 60, 0, 0, 0, layout, NULL, 0);
   if (!view) return 2;
   assert(view->ten && !view->full && view->planar10_gpu);
   uint16_t pixels[W * H * 3 / 2];

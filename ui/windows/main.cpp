@@ -8,6 +8,7 @@
 #include "launcherupdates.h"
 #include "launcheruiprovider.h"
 #include "pluginsettingshost.h"
+#include "pluginsandbox.h"
 #include <QGuiApplication>
 #include <QIcon>
 #include <QProcess>
@@ -56,14 +57,10 @@ int main(int argc, char **argv) {
   // The console controls provide custom backgrounds and delegates.
   if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE"))
     qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
-  LauncherApplication a(argc, argv);
-  a.setOrganizationName("Moonlight7");
+  QCoreApplication::setOrganizationName("Moonlight7");
   // Keep the profile and log namespace stable across the Tsuki rebrand.
-  a.setApplicationName("Moonlight7");
-  a.setApplicationDisplayName("Tsuki");
-  a.setWindowIcon(QIcon(":/m7-settings/assets/tsuki.svg"));
-  const auto commandLine = a.arguments().mid(1);
-  const bool smoke = commandLine == QStringList{"--smoke-test"};
+  QCoreApplication::setApplicationName("Moonlight7");
+  const bool smoke = argc == 2 && QByteArray(argv[1]) == "--smoke-test";
   // Loading the real scene normally restores the remembered host and starts
   // discovery. A packaging check must not use or change the user's profile.
   std::unique_ptr<QTemporaryDir> smokeProfile;
@@ -71,10 +68,31 @@ int main(int argc, char **argv) {
     smokeProfile = std::make_unique<QTemporaryDir>();
     if (!smokeProfile->isValid())
       return 1;
+#ifdef Q_OS_LINUX
+    // Let the unsandboxed test harness remove its own temporary profile.
+    // The child must never have permission to remove arbitrary /tmp entries.
+    const auto pid = fork();
+    if (pid < 0) return 1;
+    if (pid > 0) {
+      int status = 0;
+      pid_t done;
+      do { done = waitpid(pid, &status, 0); } while (done < 0 && errno == EINTR);
+      return done == pid && WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+    }
+    smokeProfile->setAutoRemove(false);
+#endif
     QSettings::setDefaultFormat(QSettings::IniFormat);
     for (auto scope : {QSettings::UserScope, QSettings::SystemScope})
       QSettings::setPath(QSettings::IniFormat, scope, smokeProfile->path());
   }
+  // Enter before Qt creates display threads, including on older kernels
+  // without Landlock thread synchronization. Internal tests use no scene.
+  const bool internalTest = argc > 1 && QByteArray(argv[1]).startsWith("--test-");
+  if (!internalTest && !enterLauncherSandbox(smoke)) return 1;
+  LauncherApplication a(argc, argv);
+  a.setApplicationDisplayName("Tsuki");
+  a.setWindowIcon(QIcon(":/m7-settings/assets/tsuki.svg"));
+  const auto commandLine = a.arguments().mid(1);
   Discovery discovery;
   Client c;
   if (smoke)
@@ -106,7 +124,7 @@ int main(int argc, char **argv) {
     c.saveVrr("192.0.2.1", "1,500,9900,60,500,1");
     Client other;
     bool ok = other.vrr("192.0.2.1:47989") == "1,500,9900,60,500,1" &&
-              other.vrr("192.0.2.1:47990") == "0,1000,9950,120,500,1" &&
+              other.vrr("192.0.2.1:47990") == "0,8ms,9950,120,500,1" &&
               other.preference("192.0.2.1:47989", "overlay") &&
               !other.preference("192.0.2.2", "overlay") &&
               !other.preference("192.0.2.1:47990", "overlay") &&
@@ -149,6 +167,7 @@ int main(int argc, char **argv) {
               "start IP[:PORT]|--search APP | quit IP[:PORT]|--search]");
     return 2;
   }
+  if (internalTest && !enterLauncherSandbox(false)) return 1;
   const auto uiDirectory = QDir(QCoreApplication::applicationDirPath() + "/core-plugins");
   const auto ui = loadLauncherUi(uiDirectory);
   if (ui.scene.isEmpty()) {
@@ -184,7 +203,7 @@ int main(int argc, char **argv) {
   e.load(ui.scene);
   if (e.rootObjects().isEmpty())
     return 1;
-  a.launcher = qobject_cast<QWindow *>(e.rootObjects().first());
+  a.setLauncherWindow(qobject_cast<QWindow *>(e.rootObjects().first()));
   if (!a.launcher) {
     qCritical("The launcher-ui/1 root must be a Window");
     return 1;

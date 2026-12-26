@@ -2,6 +2,7 @@
 
 These examples use the same backend and store. The native filter changes luma, the Python program edits any settings page, and the Qt scene delegates form rendering to the host. Neither frontend knows the filter's keys. The example scene is a settings browser only. It has no pairing or streaming controls.
 
+![Host editor showing the Luma levels toggle, direction and adjustment alongside Grayscale and Shadow Lift](../../docs/ui-captures/provider-editor.png)
 
 The standalone editor above is running without a launcher scene. The test companion reads the filter declaration and the installed Shadow Lift manifest from a disposable package. Editing the form requires no video device.
 
@@ -27,7 +28,7 @@ SDL_VIDEODRIVER=dummy "$pkg/moonlight-7" video-fixture client/assets/sweep-720p.
 
 Set `--set enabled=false` and run the fixture again. The canonical decoder hash stays the same. The renderer input should now match that hash. Use `--reset` to remove this provider's overrides. Each change takes effect on the next open.
 
-The [binding](video-filter.json) declares three controls. The [C implementation](levels.c) reads their effective values in `open` using [provider_settings.h](../../client/native/provider_settings.h). To make a new filter, change the ID consistently in the binding, table and filename. Keep `video-filter/1` as the contract. Rename the binding to `video-filter.<name>.json` to install it beside other filters. The user picks one, unless yours [supports](../../docs/core-plugins.md#support-another-plugin) the other. See [provider lifetimes and ABI](../../docs/core-plugins.md).
+The [binding](video-filter.json) declares three controls. The [C implementation](levels.c) reads their effective values in `open` using [provider_settings.h](../../client/native/provider_settings.h). To make a new filter, change the ID consistently in the binding, table and filename. Keep `video-filter/1` as the contract. Rename the binding to `video-filter.<name>.json` to install it beside other filters. The user picks one unless both [opt into stacking](../../docs/core-plugins.md#stack-an-operation). See [provider lifetimes and ABI](../../docs/core-plugins.md).
 
 ## Draw on the picture
 
@@ -35,7 +36,7 @@ The [draw examples](draw/) add zoom, split screen, a menu, a local pointer, two 
 
 ## Work with another plugin
 
-The [pacing example](pacing/cushion.c) shows each picture a little later than `core.vrr` would. It names `core.vrr` in its [binding](pacing/video-pacing.cushion.json) and calls it, so both run and `core.vrr` needs no change. `scripts/test-pacing-adapter.sh` runs the pair. See [how support works](../../docs/core-plugins.md#support-another-plugin).
+The [pacing example](pacing/cushion.c) shows each picture a little later than `core.vrr` would. The package must opt both providers into [stacking](../../docs/core-plugins.md#stack-an-operation). Stock VRR stays exclusive.
 
 ## Add paired host preferences
 

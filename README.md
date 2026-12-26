@@ -28,6 +28,7 @@ See [command-line entry points](docs/cli.md) for assisted Windows commands and c
 | [Streaming protocols](docs/stream-providers.md) | Host and session providers, stream I/O and a standalone C example |
 | [Client SDK extensions](docs/sdk-extensions.md) | Provider-defined streams, package API examples and the 38-case implementation map |
 | [Decision 0001](docs/decisions/0001-session-and-hooks.md) | Why the session owner and per-operation hooks have different powers |
+| [Roadmap](docs/roadmap.md) | Next work, dependencies, acceptance evidence and deferred features |
 | [Linux runbook](docs/linux-runbook.md) | Reproduce the fixture and qualify the endpoint, moving image and shutdown |
 
 This repository contains development source. See the [component licensing notes](docs/architecture.md) before distributing builds.

@@ -18,6 +18,7 @@ unsafe extern "C" {
         ullm: i32,
         pacing: i32,
         vrr: *const i32,
+        fixed_budget: i32,
         path: *const c_char,
         table: *const c_void,
     ) -> i32;
@@ -78,7 +79,7 @@ impl Request {
                 .ok()
                 .and_then(|i| window.subsystem().current_display_mode(i).ok())
                 .map_or(0, |m| m.refresh_rate);
-            let settings = self.vrr.map_or([0; 6], |v| v.0);
+            let settings = self.vrr.map_or([0; 6], |v| v.for_stream(mode.fps));
             if let Some(ptr) = NonNull::new(unsafe { ml_feedback_open(window.raw().cast(), 1) }) {
                 let tracker = WaylandFeedback(ptr);
                 let mut plugin = self.loaded.borrow_mut();
@@ -96,6 +97,7 @@ impl Request {
                         self.ullm.into(),
                         options.pacing.into(),
                         settings.as_ptr(),
+                        self.vrr.is_some_and(VrrSettings::fixed_budget).into(),
                         plugin.as_ref().map_or(std::ptr::null(), PacingPlugin::planner),
                         plugin.as_ref().map_or(std::ptr::null(), PacingPlugin::table),
                     )

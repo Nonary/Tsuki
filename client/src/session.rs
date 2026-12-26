@@ -150,6 +150,8 @@ pub struct Options {
     pub layout: moonlight_7::timing_feed::StatsLayout,
     pub timing_file: Option<std::path::PathBuf>,
     pub trace_dir: Option<std::path::PathBuf>,
+    pub launch_action: Option<crate::plugins::launch::Request>,
+    pub require_local_audio: Option<&'static str>,
     pub library_host: Option<String>,
     pub resume_requested: Option<bool>,
     pub verify_rgb: bool,
@@ -227,7 +229,7 @@ pub fn stream(
     #[cfg(any(windows, target_os = "linux"))]
     use crate::plugins::native::Controllers;
     use crate::plugins::{
-        native::{Desktop, Factory},
+        native::{Desktop, Factories, Factory},
         packaged::Preferences,
     };
     let mut preferences = Preferences::default();
@@ -250,7 +252,7 @@ pub fn stream(
     providers.check_display(options.wayland_feedback, options.verify_rgb)?;
     #[cfg(any(windows, target_os = "linux"))]
     let controllers = Factory::<Controllers>::select(&mut preferences)?;
-    let desktop_mapper = Factory::<Desktop>::select(&mut preferences)?;
+    let desktop_mappers = Factories::<Desktop>::select(&mut preferences)?;
     let output = options.video_output(mode, providers);
     let mut reveal_on_connect = output.hide_until_connected;
     let result = with_output(false, signal, &options.decoder, output, |playback| {
@@ -270,7 +272,7 @@ pub fn stream(
                 );
         }
         let desktop = session.desktop();
-        playback.capture(desktop.clone(), options.desktop, desktop_mapper)?;
+        playback.capture(desktop.clone(), options.desktop, desktop_mappers)?;
         playback.show_stats = options.stats;
         if options.overlay {
             playback.start_overlay();
@@ -283,6 +285,10 @@ pub fn stream(
             println!("[rgb] Verifying three rotating bars at 36%, 50%, 64% x and 52% y");
         }
         let mut output_guard = session.open_outputs(&options);
+        if let Some(reason) = options.require_local_audio
+            && output_guard.as_ref().is_some_and(|o| o.host_fallback()) {
+            return Err(reason.into());
+        }
         // Keep the launcher in front until the transport is connected. Only
         // a real preflight warning gets the reference 3.5s reading interval.
         if reveal_on_connect {
@@ -429,7 +435,8 @@ pub fn stream(
                     break Err(e);
                 }
                 #[cfg(any(windows, target_os = "linux"))]
-                if let Some((at, report)) = progress
+                if pad_capture.feedback_ready()
+                    && let Some((at, report)) = progress
                     .feedback
                     .lock()
                     .unwrap()

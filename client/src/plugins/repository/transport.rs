@@ -110,10 +110,24 @@ fn agent(deadline: Duration) -> ureq::Agent {
 }
 
 pub(super) fn get(address: &str, limit: usize) -> Result<Vec<u8>> {
-    let mut res = agent(Duration::from_secs(15))
-        .get(address)
-        .call()
-        .map_err(|_| Problem::Offline)?;
+    let client = agent(Duration::from_secs(15));
+    let mut url = address.to_owned();
+    let mut res = client.get(&url).call().map_err(|_| Problem::Offline)?;
+    for _ in 0..2 {
+        if !res.status().is_redirection() {
+            break;
+        }
+        let next = res
+            .headers()
+            .get("location")
+            .and_then(|h| h.to_str().ok())
+            .ok_or(Problem::BadAddress)?;
+        if !crate::plugins::dependencies::release_redirect(address, &url, next) {
+            return Err(Problem::BadAddress.into());
+        }
+        url = next.to_owned();
+        res = client.get(&url).call().map_err(|_| Problem::Offline)?;
+    }
     match res.status().as_u16() {
         200 => (),
         300..=399 => return Err(Problem::BadAddress.into()),

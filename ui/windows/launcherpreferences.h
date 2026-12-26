@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QCoreApplication>
+#include <QDir>
+#include <QRegularExpression>
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -36,6 +38,11 @@ class LauncherPreferences final : public QObject {
   Q_PROPERTY(
       QString language READ language WRITE setLanguage NOTIFY languageChanged)
   Q_PROPERTY(bool testMode READ testMode WRITE setTestMode NOTIFY testModeChanged)
+  Q_PROPERTY(bool sandboxedPlugins READ sandboxedPlugins WRITE setSandboxedPlugins NOTIFY sandboxedPluginsChanged)
+  Q_PROPERTY(bool activePluginSandbox READ activePluginSandbox CONSTANT)
+  Q_PROPERTY(bool pluginGuestAdmin READ pluginGuestAdmin WRITE setPluginGuestAdmin NOTIFY pluginGuestAdminChanged)
+  Q_PROPERTY(QStringList pluginGpus READ pluginGpus CONSTANT)
+  Q_PROPERTY(QString pluginGpu READ pluginGpu WRITE setPluginGpu NOTIFY pluginGpuChanged)
   Q_PROPERTY(QVariantList refreshRates READ refreshRates NOTIFY refreshRatesChanged)
   Q_PROPERTY(QVariantList languages READ languages CONSTANT)
   Q_PROPERTY(QString displayMode READ displayMode WRITE setDisplayMode NOTIFY
@@ -101,6 +108,56 @@ public:
     emit displayModeChanged();
   }
   bool testMode() const { return settings.value("launcher/v1/testMode", false).toBool(); }
+  bool sandboxedPlugins() const {
+    return settings.value("launcher/v1/sandboxedPlugins", true).toString() != "false";
+  }
+  bool activePluginSandbox() const { return qgetenv("M7_PLUGIN_SANDBOX") == "on"; }
+  QStringList pluginGpus() const {
+    QStringList result;
+#ifdef Q_OS_LINUX
+    const QDir paths("/dev/dri/by-path");
+    const QRegularExpression pci("^pci-([a-f0-9]{4}:[a-f0-9]{2}:[a-f0-9]{2}\\.[0-7])-render$");
+    for (const auto &name : paths.entryList(QDir::System | QDir::Files, QDir::Name)) {
+      auto match = pci.match(name);
+      if (match.hasMatch()) result.append(match.captured(1));
+    }
+#endif
+    return result;
+  }
+  QString pluginGpu() const { return settings.value("launcher/v1/pluginGpu").toString(); }
+  Q_INVOKABLE QString pluginGpuLabel(const QString &pci) const {
+#ifdef Q_OS_LINUX
+    if (pluginGpus().contains(pci)) {
+      QFile vendor("/sys/bus/pci/devices/" + pci + "/vendor");
+      if (vendor.open(QIODevice::ReadOnly)) {
+        const auto id = vendor.read(16).trimmed();
+        if (id == "0x8086") return "Intel · " + pci;
+        if (id == "0x10de") return "NVIDIA · " + pci;
+        if (id == "0x1002") return "AMD · " + pci;
+      }
+    }
+#endif
+    return pci;
+  }
+  void setPluginGpu(const QString &pci) {
+    if (pci == pluginGpu() || (!pci.isEmpty() && !pluginGpus().contains(pci))) return;
+    settings.setValue("launcher/v1/pluginGpu", pci);
+    settings.sync();
+    emit pluginGpuChanged();
+  }
+  bool pluginGuestAdmin() const { return settings.value("launcher/v1/pluginGuestAdmin", false).toBool(); }
+  void setPluginGuestAdmin(bool value) {
+    if (value == pluginGuestAdmin()) return;
+    settings.setValue("launcher/v1/pluginGuestAdmin", value);
+    settings.sync();
+    emit pluginGuestAdminChanged();
+  }
+  void setSandboxedPlugins(bool enabled) {
+    if (enabled == sandboxedPlugins()) return;
+    settings.setValue("launcher/v1/sandboxedPlugins", enabled);
+    settings.sync();
+    emit sandboxedPluginsChanged();
+  }
   void setTestMode(bool enabled) {
     if (enabled == testMode()) return;
     settings.setValue("launcher/v1/testMode", enabled);
@@ -136,6 +193,9 @@ signals:
   void refreshRatesChanged();
   void languageChanged();
   void testModeChanged();
+  void sandboxedPluginsChanged();
+  void pluginGpuChanged();
+  void pluginGuestAdminChanged();
   void displayModeChanged();
   void controllerFullscreenChanged();
 

@@ -36,6 +36,9 @@ Item {
             signal changed()
 
             property var calls: []
+            property bool localFiltersAllowed: false
+            property var localFiles: []
+            function localFilters() { return {path: "/private/inbox", names: localFiles}; }
             property var initial: ({installed: [], available: [], repositories: [], providers: []})
             function run(command, args) {
                 if (busy) return;
@@ -94,6 +97,7 @@ Item {
         function checkAddress(ep){ lastChecked = ep; return true; }
         signal exported(bool ok,string result)
         signal pairingPin(string pin)
+        signal pairingQr(string modules, int side)
         signal done(bool ok)
         signal message(string text)
         function run(cmd, ep, args) {
@@ -105,6 +109,12 @@ Item {
         }
         function reducedMotion() {
             return false;
+        }
+        property var seatState: ({})
+        function launchOptions() { return seatState; }
+        function setLaunchPreference(value) {
+            seatState = Object.assign({}, seatState, {always: value});
+            return true;
         }
         function lastInfo(ep){return ({})}
         function savedPcs() {
@@ -150,7 +160,7 @@ Item {
         property var vrrSettings: ({})
         function saveVrr(ep, settings) { vrrSettings[ep] = settings; }
         function vrr(ep) {
-            return vrrSettings[ep] || "0,1000,9950,120,500,1";
+            return vrrSettings[ep] || "0,8ms,9950,120,500,1";
         }
         property var recentlyPlayed: ["4294967294"]
         function recentIds() {
@@ -186,6 +196,12 @@ Item {
         property string uiProviderId: ""
         property var refreshRates: [120]
         property bool testMode: false
+        property bool sandboxedPlugins: true
+        readonly property bool activePluginSandbox: true
+        property bool pluginGuestAdmin: false
+        property string pluginGpu: ""
+        readonly property var pluginGpus: ["0000:00:02.0", "0000:01:00.0"]
+        function pluginGpuLabel(pci) { return (pci === pluginGpus[0] ? "Intel · " : "NVIDIA · ") + pci; }
         property string language: "auto"
         property var languages: [{key: "de", label: "Deutsch"}, {key: "en", label: "English"}]
         property string displayMode: "windowed"

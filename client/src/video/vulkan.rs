@@ -61,6 +61,7 @@ unsafe extern "C" {
         desaturate: u32,
         luma: *const u32,
         timed_images: i32,
+        fps: i32,
     ) -> *mut c_void;
     fn m7_display_can_overlap_decode(display: *const c_void) -> i32;
     fn m7_display_decode(
@@ -188,7 +189,7 @@ impl Display {
         if !matches!(video.current_video_driver(), "wayland" | "x11") {
             return Err("Vulkan playback requires a native desktop window".into());
         }
-        let mut builder = video.window("Sooki · PyroWave", mode.width, mode.height);
+        let mut builder = video.window("Tsuki · PyroWave", mode.width, mode.height);
         builder
             .vulkan()
             .allow_highdpi()
@@ -213,6 +214,7 @@ impl Display {
                     .as_ref()
                     .map_or(std::ptr::null(), |t| t.as_ptr()),
                 timed_images,
+                mode.fps,
             )
         })
         .ok_or_else(|| format!("PyroWave Vulkan presentation failed: {}", sdl2::get_error()))?;
@@ -1444,7 +1446,7 @@ mod tests {
         );
         if let Some(root) = &repair {
             config.providers.pacing =
-                Some(crate::plugins::packaged::Slot::Pacing.fixture(std::path::Path::new(root))?);
+                Some(crate::plugins::packaged::Slot::Pacing.arranged(std::path::Path::new(root), &[])?);
             if std::env::var_os("SOOKI_TEST_DISABLE_REPAIR").is_none() {
                 config.providers.repair =
                     Some(Factory::<crate::plugins::native::VideoRepair>::fixture(

@@ -5,6 +5,7 @@ import "Moonlight/Ui" as Ui
 import "ConsoleStyle.js" as Style
 import "ConsoleKeyboardService.js" as Keyboard
 import "PopupFocus.js" as PopupFocus
+import "LaunchPlugins.js" as LaunchPlugins
 
 ApplicationWindow {
     id: win
@@ -186,6 +187,7 @@ ApplicationWindow {
     function dropUnavailable() {
         if (libraryGone && !modalOpen && !task) {
             libraryGone = false;
+            launchSnapshot = {};
             hostName = "";
             apps.clear();
             recent.clear();
@@ -227,6 +229,8 @@ ApplicationWindow {
     readonly property alias shelf: browser.allShelf
     readonly property alias recentShelf: browser.recentShelf
     property var pcInfo: ({})
+    property var launchSnapshot: ({})
+    readonly property var launchModel: LaunchPlugins.project(launchSnapshot, hostName, demoSelected)
     property var catalog: []
     readonly property string runningAppId: !demoSelected && hostName ?
         (catalog.find(game => game.running)?.appid || (pcInfo.game !== "0" ? pcInfo.game : "") || "") : ""
@@ -293,6 +297,7 @@ ApplicationWindow {
         pcsPage.selectEndpoint(ep);
         if (demoSelected === (ep === demoKey) && (demoSelected || endpoint === ep)) return;
         gameSearch.clear();
+        launchSnapshot = {};
         demoSelected = ep === demoKey;
         pendingActivation = "";
         pendingRestore = "";
@@ -537,7 +542,7 @@ ApplicationWindow {
                             : qsTr("Try %1 FPS.").arg(rate);
         return [session, reason, advice].filter(Boolean).join(" ");
     }
-    function play(id) {
+    function play(id, choice = "") {
         let row = apps.indexOfApp(id);
         if (task || row < 0)
             return false;
@@ -550,7 +555,7 @@ ApplicationWindow {
             const args = Qt.platform.os === "windows" ? ["--presentation=" + presentRows.request,
                 "--vrr=" + videoSettings.request, "--decoder=" + (decodeChoice.currentValue || "auto")] : [];
             if (Qt.platform.os === "linux") args.push(presentRows.sdlPresentation, "--vrr=" + videoSettings.request);
-            if (presentRows.requestUltraLowLatency) args.push("--ultra-low-latency");
+            if (presentRows.requestUltraLowLatency && ["windows", "linux"].includes(Qt.platform.os)) args.push("--ultra-low-latency");
             if (stats.checked) args.push("--stats");
             task = "demo-video";
             if (!backend.run(task, "", args)) {
@@ -563,22 +568,27 @@ ApplicationWindow {
             hide();
             return true;
         }
+        const plan = launchModel.prepare(choice);
+        if (plan.error) {
+            note = plan.error;
+            return false;
+        }
         const resume = apps.get(row).running;
-        // The stream process resolves its own atomic snapshot and checks exclusive
-        // filter/map slots before connecting. A catalog download (or stale UI
-        // snapshot from before a CLI edit) must never gate an unrelated stream.
-        let args = [id, resume ? "--resume" : "--launch",
+        let args = [id, plan.replace || (resume ? "--resume" : "--launch"),
             "--mode=" + modeRows.streamWidth + "x" + modeRows.streamHeight + "x" + modeRows.fps,
             "--bitrate=" + rate.value];
+        if (plan.append) args.push(plan.append);
         if (Qt.platform.os === "linux") {
             args.push(presentRows.sdlPresentation, "--vrr=" + videoSettings.request);
             if (repairSettings.available)
                 args.push("--repair-tolerance-us=" + repairSettings.toleranceUs);
+        } else if (Qt.platform.os === "osx" || Qt.platform.os === "macos") {
+            args.push("--presentation=" + presentRows.request);
         } else {
             args.push("--presentation=" + presentRows.request, "--decoder=" + (decodeChoice.currentValue || "auto"),
                 "--vrr=" + videoSettings.request);
         }
-        if (presentRows.requestUltraLowLatency)
+        if (presentRows.requestUltraLowLatency && ["windows", "linux"].includes(Qt.platform.os))
             args.push("--ultra-low-latency");
         if (rate.pyro && pace.value)
             args.push("--packet-pace=" + pace.value);
@@ -605,7 +615,7 @@ ApplicationWindow {
         segue.appName = apps.get(row).name;
         segue.appId = id;
         segue.warnings = [];
-        segue.stage = qsTr("Checking the authenticated host and preparing playback…");
+        segue.stage = plan.stage || qsTr("Checking the authenticated host and preparing playback…");
         segue.cover = apps.get(row).boxart || "";
         segue.stopping = false;
         if (!run("stream", args))
@@ -854,6 +864,13 @@ ApplicationWindow {
             win.exporting = false;
             win.exportNote = ok ? qsTr("Exported: %1").arg(result) : qsTr("Export failed: %1").arg(result);
         }
+        function onPairingQr(modules, side) {
+            if (win.task === "pair" && pairing.pin && !pairing.cancelling) {
+                pairing.qrSide = side;
+                pairing.qr = modules;
+                qrExpiry.restart();
+            }
+        }
         function onPairingPin(pin) {
             if (win.task === "pair" && !pairing.cancelling) {
                 pairing.pin = pin;
@@ -879,6 +896,8 @@ ApplicationWindow {
             if (!refresh) artwork.reset(win.endpoint, backend.libraryIdentity());
             artwork.setRevisions(games);
             win.pcInfo = backend.lastInfo(win.endpoint);
+            win.launchSnapshot = backend.launchOptions();
+            if (!refresh && win.launchModel.message) win.note = win.launchModel.message;
             win.catalog = games.map(game => {
                 const old = previous.get(game.appid);
                 const kept = old && old.artworkRevision === game.artworkRevision && old.boxart;
@@ -926,7 +945,7 @@ ApplicationWindow {
                     return;
                 }
                 win.focusPage();
-                if (ok && win.allowDirectLaunch && win.directId && backend.idleLibrary())
+                if (ok && !win.launchModel.suppressAutomatic && win.allowDirectLaunch && win.directId && backend.idleLibrary())
                     win.play(win.directId);
             }
             if (cmd === "refresh-library") {
@@ -934,6 +953,7 @@ ApplicationWindow {
                     win.note = win.noteBeforeLibraryRefresh;
                     win.libraryState = apps.count ? "" : qsTr("No games available");
                 } else {
+                    win.launchSnapshot = win.launchModel.withdrawn;
                     const status = qsTr("Could not refresh the host game status.");
                     if (win.noteBeforeLibraryRefresh)
                         win.note = win.noteBeforeLibraryRefresh + " " + status;
@@ -1468,6 +1488,7 @@ ApplicationWindow {
                 visible: apps.count > 0 && !details.visible
                 anchors.fill: parent
                 games: apps
+                primaryOverride: win.launchModel.primary || ""
                 history: recent
                 query: gameSearch.text.trim()
                 reducedMotion: win.reducedMotion
@@ -1876,6 +1897,21 @@ ApplicationWindow {
                         }
                         ConsoleCheckBox {
                             settingsNavigation: settingsPage
+                            objectName: win.launchModel.preference.id || ""
+                            visible: win.category === 3 && !!win.launchModel.preference.visible
+                            Layout.fillWidth: true
+                            text: win.launchModel.preference.label || ""
+                            description: win.launchModel.preference.description || ""
+                            checked: win.launchModel.preference.checked === true
+                            onToggled: {
+                                if (!backend.setLaunchPreference(checked))
+                                    win.note = qsTr("Could not save this PC’s session preference.");
+                                win.launchSnapshot = backend.launchOptions();
+                                checked = Qt.binding(() => win.launchModel.preference.checked === true);
+                            }
+                        }
+                        ConsoleCheckBox {
+                            settingsNavigation: settingsPage
                             id: optimize
                             visible: win.category === 3
                             Layout.fillWidth: true
@@ -2067,6 +2103,7 @@ ApplicationWindow {
                         }
                         VrrVideoSettings {
                             id: videoSettings
+                            streamFps: modeRows.fps
                             settingsNavigation: settingsPage
                             Layout.fillWidth: true
                             visible: win.category === 0
@@ -2116,6 +2153,57 @@ ApplicationWindow {
                             onModeChosen: mode => windowMode.choose(mode)
                             fullscreen: win.visibility === Window.FullScreen
                             onToggleFullscreen: win.toggleFullscreen()
+                        }
+                        ConsoleCheckBox {
+                            id: sandboxToggle
+                            objectName: "sandboxedPluginsToggle"
+                            settingsNavigation: settingsPage
+                            Layout.fillWidth: true
+                            visible: win.category === 5 && Qt.platform.os === "linux"
+                            text: qsTr("Sandboxed plugins")
+                            checked: win.launcherPreferences.sandboxedPlugins !== false
+                            description: checked !== win.launcherPreferences.activePluginSandbox
+                                ? checked ? qsTr("Restart Tsuki to turn the sandbox on.")
+                                          : qsTr("Restart Tsuki to give all enabled plugins, including unsigned libraries, your normal file access. Only do this with trusted code.")
+                                : checked ? qsTr("Limit file access for bundled plugins and isolate local native filters. Changes require a restart.")
+                                          : qsTr("Every enabled plugin has your normal file access. Only use this for testing trusted code.")
+                            onToggled: win.launcherPreferences.sandboxedPlugins = checked
+                        }
+                        ConsoleCheckBox {
+                            id: guestToggle
+                            objectName: "pluginGuestAdminToggle"
+                            settingsNavigation: settingsPage
+                            Layout.fillWidth: true
+                            visible: sandboxToggle.visible && sandboxToggle.checked
+                            text: qsTr("Guest administrator")
+                            description: qsTr("Run local native filters as root inside a private user namespace. File and device limits still apply. Restart Tsuki after changing this setting.")
+                            checked: !!win.launcherPreferences.pluginGuestAdmin
+                            onToggled: win.launcherPreferences.pluginGuestAdmin = checked
+                        }
+                        ConsoleSettingRow {
+                            settingsNavigation: settingsPage
+                            Layout.fillWidth: true
+                            visible: sandboxToggle.visible && sandboxToggle.checked
+                            editorFocusStop: true
+                            labelItem: ConsoleText { text: qsTr("GPU for local filters") }
+                            editor: AutoResizingComboBox {
+                                id: pluginGpu
+                                objectName: "pluginGpu"
+                                readonly property string saved: win.launcherPreferences.pluginGpu || ""
+                                readonly property var devices: visible ? Array.from(win.launcherPreferences.pluginGpus || []) : []
+                                model: [qsTr("No GPU")].concat(devices.map(pci => win.launcherPreferences.pluginGpuLabel(pci)),
+                                    saved && !devices.includes(saved) ? [qsTr("Unavailable (%1)").arg(saved)] : [])
+                                function savedIndex() {
+                                    return !saved ? 0 : devices.includes(saved) ? devices.indexOf(saved) + 1 : devices.length + 1;
+                                }
+                                currentIndex: savedIndex()
+                                onActivated: index => {
+                                    if (index <= devices.length)
+                                        win.launcherPreferences.pluginGpu = index === 0 ? "" : devices[index - 1];
+                                    currentIndex = Qt.binding(savedIndex);
+                                }
+                                onModelChanged: Qt.callLater(recalculateWidth)
+                            }
                         }
                         ConsoleCheckBox {
                             id: demoToggle
@@ -2423,7 +2511,7 @@ ApplicationWindow {
         }
         return [[...video, ...presentRows.rows, ...videoSettings.rows, ...(repairSettings.available ? [repairSettings] : []), mono, pq],
                 [channels, muteHost, muteInactive], inputs.rows, [optimize], interfaceRows.rows,
-                [demoToggle, traceToggle, exportButton, folderButton, providerDisclosure],
+                [sandboxToggle, guestToggle, pluginGpu, demoToggle, traceToggle, exportButton, folderButton, providerDisclosure],
                 [stats, unlockBitrate, decodeChoice, prereleaseUpdates, discoveryToggle, graph], aboutRows.rows, pluginRows.rows];
     }
     function rowList() {
@@ -2773,6 +2861,13 @@ ApplicationWindow {
         id: pairing
         objectName: "pairing"
         property string pin: ""
+        property string qr: ""
+        property int qrSide: 0
+        onPinChanged: {
+            qrExpiry.stop();
+            qr = "";
+        }
+        Timer { id: qrExpiry; interval: 120000; onTriggered: pairing.qr = "" }
         property string failure: ""
         property bool cancelling: false
         title: qsTr("Pair PC")
@@ -2806,15 +2901,46 @@ ApplicationWindow {
                 visible: !!pairing.pin
                 wrapMode: Text.Wrap
                 horizontalAlignment: Text.AlignHCenter
-                text: qsTr("Enter this PIN on the PC’s pairing page.")
+                text: pairing.qr ? qsTr("Enter the PIN on your PC or scan with your phone.")
+                                 : qsTr("Enter this PIN on the PC’s pairing page.")
             }
-            ConsoleText {
+            RowLayout {
                 visible: !!pairing.pin
                 Layout.alignment: Qt.AlignHCenter
-                role: "display"
-                font.pixelSize: Style.typePx(64, win); font.letterSpacing: Style.px(10, win)
-                color: TsukiTheme.accent; textFormat: Text.PlainText
-                text: pairing.pin
+                spacing: Style.px(32, win)
+                ConsoleText {
+                    objectName: "pairPin"
+                    role: "display"
+                    font.pixelSize: Style.typePx(64, win); font.letterSpacing: Style.px(10, win)
+                    color: TsukiTheme.accent; textFormat: Text.PlainText
+                    text: pairing.pin
+                }
+                Canvas {
+                    id: pairingCode
+                    objectName: "pairQr"
+                    visible: !!pairing.qr
+                    readonly property string modules: pairing.qr
+                    readonly property int cells: pairing.qrSide + 8
+                    readonly property int scalePx: Math.max(2, Math.floor(Style.px(240, win) / cells))
+                    Layout.preferredWidth: cells * scalePx
+                    Layout.preferredHeight: cells * scalePx
+                    smooth: false
+                    Accessible.name: qsTr("Scan to approve pairing in Amaterasu")
+                    onModulesChanged: requestPaint()
+                    onScalePxChanged: requestPaint()
+                    onPaint: {
+                        const ctx = getContext("2d");
+                        ctx.fillStyle = "white";
+                        ctx.fillRect(0, 0, width, height);
+                        // Integral modules and a four-module quiet zone on every side.
+                        ctx.fillStyle = "black";
+                        const side = pairing.qrSide;
+                        for (let i = 0; i < modules.length; ++i)
+                            if (modules[i] === "1")
+                                ctx.fillRect((4 + i % side) * scalePx,
+                                             (4 + Math.floor(i / side)) * scalePx, scalePx, scalePx);
+                    }
+                }
             }
             ConsoleText {
                 Layout.fillWidth: true
@@ -2959,6 +3085,12 @@ ApplicationWindow {
         streamWidth: modeRows.streamWidth; streamHeight: modeRows.streamHeight; fps: modeRows.fps
         kbps: rate.value; hdr: pq.enabled && pq.checked
         property bool settingsAfterClose: false
+        launchModel: win.launchModel
+        onLaunchAction: action => {
+            close();
+            if (action.settings) backend.plugins.showSettings(action.settings);
+            else win.play(win.detailId, action.choice);
+        }
         onPlayRequested: { close(); win.play(win.detailId); }
         onDirectRequested: {
             backend.setDirect(win.directId === win.detailId ? "" : win.detailId);

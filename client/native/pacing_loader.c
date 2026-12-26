@@ -1,5 +1,5 @@
 // Loads video-pacing/1. Usually that is one plugin and the presenter calls its
-// table directly. A plugin that supports another one can leave functions out.
+// table directly. A stacked wrapper can leave functions out.
 // Then the presenter gets a joint table, where each call goes to the first
 // plugin that has it. The presenter alone still enforces the final deadline
 // and presents.
@@ -210,7 +210,7 @@ PacingStack *ml_pacing_load(const PacingLayer *layers, uint32_t count, char *err
           (!layers[i].next && !m7_pacing_compatible(api)))
         problem = "has no compatible video-pacing/1 table";
       else if (layers[i].next && !s->layer[i].support)
-        problem = "supports other plugins but does not export m7_support_v1";
+        problem = "declares a stack but does not export m7_support_v1";
       else if (layers[i].settings) {
         M7ConfigurePacingV1 configure = (M7ConfigurePacingV1)module_find(module, "m7_configure_pacing_v1");
         if (!configure || configure(layers[i].settings)) problem = "did not accept its package settings";

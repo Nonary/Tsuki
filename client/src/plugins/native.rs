@@ -2,6 +2,8 @@
 //! the library path. An instance owns its table, module and native context.
 //! Handles stay on one thread. The session adapter alone transfers exclusive
 //! ownership of a negotiated session to its worker, as required by its ABI.
+mod apis;
+pub(crate) use apis::ApiBindings;
 pub(crate) mod draw;
 pub(crate) mod extra;
 pub(crate) mod hooks;
@@ -198,7 +200,7 @@ impl Table {
 }
 
 struct Extensions {
-    /// The provider's own static table, lent to a plugin that supports it.
+    /// The provider's own static table, lent to the next wrapper in the stack.
     table: *const Table,
     support: Option<SupportFn>,
     protocol: protocol::Callbacks,
@@ -214,27 +216,22 @@ struct Extensions {
 
 struct Library(NonNull<c_void>);
 impl Library {
-    fn load(path: &Path, slot: Slot, contract: &str) -> Result<(Self, Table, Extensions)> {
+    fn open(path: &Path) -> Result<Self> {
+        #[cfg(all(target_os = "linux", not(test)))]
+        super::sandbox::require_package_policy()?;
         if !path.is_absolute() {
             return Err("media provider path must be absolute".into());
         }
-        let symbol = c"m7_get_media_v1";
-        let shared = c"m7_get_provider_v1";
-        let supports = c"m7_support_v1";
         #[cfg(unix)]
-        let (lib, get, by_contract, support) = {
+        {
             use std::os::unix::ffi::OsStrExt;
             let name = CString::new(path.as_os_str().as_bytes())?;
             // SAFETY: absolute package filename, valid through dlopen.
             let raw = unsafe { libc::dlopen(name.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
-            let lib = Self(NonNull::new(raw).ok_or("cannot load media provider")?);
-            let get = unsafe { libc::dlsym(lib.0.as_ptr(), symbol.as_ptr()) };
-            let by_contract = unsafe { libc::dlsym(lib.0.as_ptr(), shared.as_ptr()) };
-            let support = unsafe { libc::dlsym(lib.0.as_ptr(), supports.as_ptr()) };
-            (lib, get, by_contract, support)
-        };
+            Ok(Self(NonNull::new(raw).ok_or("cannot load media provider")?))
+        }
         #[cfg(windows)]
-        let (lib, get, by_contract, support) = {
+        {
             use std::os::windows::ffi::OsStrExt;
             use windows_sys::Win32::System::LibraryLoader::*;
             let name: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
@@ -248,12 +245,28 @@ impl Library {
                         | LOAD_LIBRARY_SEARCH_SYSTEM32,
                 )
             };
-            let lib = Self(NonNull::new(raw).ok_or_else(std::io::Error::last_os_error)?);
-            let entry = |name: &CStr| unsafe { GetProcAddress(raw, name.as_ptr().cast()) }
-                .map_or(ptr::null_mut(), |f| f as *mut c_void);
-            let (get, by_contract, support) = (entry(symbol), entry(shared), entry(supports));
-            (lib, get, by_contract, support)
-        };
+            Ok(Self(NonNull::new(raw).ok_or_else(std::io::Error::last_os_error)?))
+        }
+    }
+
+    fn symbol(&self, name: &CStr) -> Context {
+        // SAFETY: the handle is live and the name is NUL terminated.
+        #[cfg(unix)]
+        unsafe {
+            libc::dlsym(self.0.as_ptr(), name.as_ptr())
+        }
+        #[cfg(windows)]
+        unsafe {
+            windows_sys::Win32::System::LibraryLoader::GetProcAddress(self.0.as_ptr(), name.as_ptr().cast())
+        }
+        .map_or(ptr::null_mut(), |f| f as Context)
+    }
+
+    fn load(path: &Path, slot: Slot, contract: &str) -> Result<(Self, Table, Extensions)> {
+        let lib=Self::open(path)?;
+        let get=lib.symbol(c"m7_get_media_v1");
+        let by_contract=lib.symbol(c"m7_get_provider_v1");
+        let support=lib.symbol(c"m7_support_v1");
         if get.is_null() && by_contract.is_null() {
             return Err("missing m7_get_media_v1".into());
         }
@@ -375,6 +388,7 @@ struct Module {
     claims: Vec<String>,
     version: Option<CString>,
     _lib: Library,
+    _bindings: ApiBindings,
     api: Table,
     extensions: Extensions,
     id: String,
@@ -397,9 +411,11 @@ impl Module {
                 format!("incompatible media provider for {} ({})", d.id, d.contract).into(),
             );
         }
+        let bindings = ApiBindings::bind(&lib, &provider)?;
         Ok(Box::new(Self {
             slot,
-            claims: provider.claims(false),
+            _bindings: bindings,
+            claims: provider.declared_claims(),
             version: provider.descriptor.version.map(CString::new).transpose()?,
             _lib: lib,
             api,
@@ -415,7 +431,7 @@ impl Module {
     /// default. Everywhere else the plugin has to run the ones behind it.
     fn check_support(&self, behind: &[String]) -> Result<()> {
         if !behind.is_empty() && self.extensions.support.is_none() && self.slot != Slot::Desktop {
-            return Err(format!("{} supports other plugins but does not export m7_support_v1", self.id).into());
+            return Err(format!("{} declares a stack but does not export m7_support_v1", self.id).into());
         }
         Ok(())
     }
@@ -597,7 +613,7 @@ impl<Role> Factories<Role> {
 
 impl<Role> Plugins<Role> {
     /// The first one that can answer for a claim. What a plugin leaves out
-    /// falls through to the one it supports.
+    /// falls through to the next provider.
     pub fn answer(&self, claim: &str, can: impl Fn(&Instance<Role>) -> bool) -> Option<usize> {
         self.chain(claim).find(|i| can(&self.list[*i]))
     }
@@ -642,7 +658,7 @@ impl Module {
             // SAFETY: checked export. The list and what it names outlive the context.
             let code = unsafe { support(self.api.contract, behind.as_ptr(), behind.len() as u32) };
             if code != 0 {
-                return Err(format!("{} declined the plugins it supports ({code})", self.id).into());
+                return Err(format!("{} declined the stack ({code})", self.id).into());
             }
         }
         let mut info = DeviceOpen { base: args, device, detail };

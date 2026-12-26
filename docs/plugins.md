@@ -11,6 +11,32 @@ Open **Settings → Plugins**. You don’t need to select a PC or pair a host.
 
 Press **Ctrl+Shift+P** to open the host's plugin settings window from a Qt launcher. If the scene is missing, launch `Moonlight7 --plugin-settings` directly. You can add an ID such as `core.grayscale` to focus a page. Use **Defaults** and then **Save** to follow the provider's defaults again. Changes apply on the next use. A running game keeps its current settings.
 
+## Multiseat
+
+Enable **Multiseat** in **Settings → Plugins → Core** and reopen the library. On an Amaterasu host with managed RDP enabled and a verified device account, choose **More actions → Launch in isolated session**. The same console pairing opens a separate Windows desktop with its own display, sound and input. Reopen the same app within two minutes to resume. Save your work before leaving because the host signs out the desktop after the grace period. Hosts with shared Windows profiles alone remain console-only.
+
+**Always launch in an isolated session** blocks Play when isolation is unavailable. Choose **Launch in console session** in the app’s options to override the preference once. An unavailable isolated launch or resume never redirects to the console. The legacy port applies only to independent hosts.
+
+## Linux plugin sandbox
+
+**Settings → Diagnostics → Sandboxed plugins** defaults to on. Restart Tsuki to apply changes. Turning it off gives every enabled native plugin, including unsigned filters, your normal filesystem access. Only use that comparison with code you trust.
+
+The launcher and bundled providers share the client’s filesystem restrictions. Bundled code can still access client memory, devices, network connections and client data needed by its process. Keep the application package trusted. Each locally installed native filter runs in a separate worker with tighter restrictions. See [the boundaries and requirements](decisions/0008-plugin-sandbox.md).
+
+To try an unsigned Linux `video-filter/1` shared library, open **Plugins → Available → Local filter** with the sandbox on. Copy a matching pair such as `levels.json` and `levels.so` to the folder shown. Select **Rescan**, choose the file and select **Install filter**. Review the plugin in **Installed** before enabling it. The worker receives decoded pictures and frame timing. Use a playback mode that supports CPU filters.
+
+**Guest administrator** gives the local worker UID 0 in a private Linux user namespace after restart. It grants no host administrator rights. **GPU for local filters** defaults to **No GPU**. Select a PCI address to let local filters open that GPU’s render node on the next stream. A missing selection blocks startup of the filter. This setting leaves the viewer’s display GPU unchanged.
+
+You can also import the existing example directly. The CLI accepts distinct filenames for the binding and library.
+
+```sh
+cc -shared -fPIC -Iclient/native examples/providers/levels.c -o target/levels.so
+target/debug/moonlight-7 plugins manage install-native examples/providers/video-filter.json target/levels.so
+target/debug/moonlight-7 plugins manage enable local.video-filter.levels
+target/debug/moonlight-7 video-fixture client/assets/sweep-720p.h264au --managed-plugins
+target/debug/moonlight-7 plugins manage uninstall local.video-filter.levels
+```
+
 ## Storage and portability
 
 The backend owns the library, configuration, repository pins and validated catalog cache. It stores core overrides in `core-settings-v1.json` next to the managed library, keyed by provider ID. Replacing a UI leaves these files in place. Windows uses the current user’s Local App Data; Linux uses `$XDG_DATA_HOME` (by default `~/.local/share`), including the private data home provided by Flatpak; macOS uses the user’s Application Support directory. The app-specific directory is `moonlight-7/plugins`. For a portable package, place `portable.dat` beside the backend executable. The plugin library then lives in the package’s `data/plugins`. All plugin references survive moving that directory tree together. This does not move host pairing identities. Relative XDG paths are ignored. Keep a portable installation on storage writable only by users you trust: signatures cannot protect locally saved repository approvals from someone who can replace both the application and its state. Managed directories reject links and reparse points rather than following them outside the data root.

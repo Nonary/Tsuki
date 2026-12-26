@@ -15,6 +15,9 @@ enum {
   M7_ACCEPTS_DXGI_PRESENT_WINDOW = 1 << 3,
   // The host can distinguish bounded refresh estimates and HUD-only modeled samples.
   M7_ACCEPTS_CAPTURE_BOUNDS = 1 << 4,
+  // settings[1] still uses thousandths of a frame. Resolve it once using
+  // the negotiated FPS, independently of subsequent source cadence changes.
+  M7_FIXED_BUFFER_TIME = 1 << 5,
 };
 
 // Optional, borrowed for one plan_with_proposal call. The accompanying

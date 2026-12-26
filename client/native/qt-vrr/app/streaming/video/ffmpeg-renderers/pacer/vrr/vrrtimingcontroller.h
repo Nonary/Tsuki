@@ -35,6 +35,7 @@
     X(uint64_t, latency_fix_enabled, latencyFixEnabled, 0) \
     X(uint64_t, latency_fix_all_rates, latencyFixAllRates, 0) \
     X(uint64_t, latency_fix_delay_period_per_mille, latencyFixDelayPeriodPerMille, 500) \
+    X(uint64_t, playout_delay_fixed_cap_us, playoutDelayFixedCapUs, 0) \
     X(uint64_t, playout_delay_cap_source_period_per_mille, playoutDelayCapSourcePeriodPerMille, 0) \
     X(uint64_t, playout_delay_cap_uses_observed_period, playoutDelayCapUsesObservedPeriod, 0) \
     X(uint64_t, bounded_catchup_enabled, boundedCatchupEnabled, 0) \

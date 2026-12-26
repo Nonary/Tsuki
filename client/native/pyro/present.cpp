@@ -1,6 +1,7 @@
 // The viewer owns Vulkan except during a worker handoff. Only presentation
 // waits for the Wayland pacing gate.
 #include <volk.h>
+#include "deck_performance.h"
 
 #include "motion.comp.h"
 #include "present.h"
@@ -21,7 +22,7 @@
 #include <memory>
 #include <vector>
 
-namespace sooki_vk {
+namespace tsuki_vk {
 void require(bool ok, const char *why) {
   if (!ok)
     throw why;
@@ -173,10 +174,11 @@ void begin(VkCommandBuffer cmd) {
   info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
   VK(vkBeginCommandBuffer(cmd, &info));
 }
-} // namespace sooki_vk
-using namespace sooki_vk;
+} // namespace tsuki_vk
+using namespace tsuki_vk;
 
 struct M7Display {
+  DeckPerformance performance;
   SDL_Window *window{};
   bool ten{}, hdr{}, vsync{}, rebuild{}, smoothing{}, hasHistory{},
       historyRead{};
@@ -382,7 +384,7 @@ struct M7Display {
     } else
       VK(volkInitialize());
     app.apiVersion = VK_API_VERSION_1_3;
-    app.pApplicationName = "Sooki";
+    app.pApplicationName = "Tsuki";
     ici.pApplicationInfo = &app;
     ici.enabledExtensionCount = extensions.size();
     ici.ppEnabledExtensionNames = extensions.data();
@@ -478,7 +480,6 @@ struct M7Display {
       require(format.format != VK_FORMAT_UNDEFINED,
               hdr ? "HDR requires a 10-bit HDR10 ST2084 Vulkan surface"
                   : "no SDR Vulkan format");
-      resize();
     } else {
       extent = {uint32_t(width), uint32_t(height)};
       format.format = VK_FORMAT_A2B10G10R10_UNORM_PACK32;
@@ -494,6 +495,11 @@ struct M7Display {
     setupPipeline();
     for (auto &s : slots)
       setupSlot(s, width, height, full);
+    // Allocate both sets of decode planes before the initial swapchain.
+    // Five 4K scanout images can otherwise claim ~160 MiB of the Deck's
+    // local heap before the planes used by every decode are allocated.
+    if (window)
+      resize();
     if (smoothing) {
       createImage(candidates, tileGrid, fieldFormat,
                   VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
@@ -1506,7 +1512,7 @@ template <class F> static int protect(F run) {
 M7Display *m7_display_open(SDL_Window *window, int profile, int width,
                            int height, int hdr, int vsync, int smoothing,
                            uint32_t desaturate, const uint32_t *luma,
-                           int timedImages) {
+                           int timedImages, int fps) {
   M7Display *out = nullptr;
   protect([&]() {
     require(profile == 0x10000 || profile == 0x20000 || profile == 0x40000 ||
@@ -1528,6 +1534,12 @@ M7Display *m7_display_open(SDL_Window *window, int profile, int width,
       try {
         d->init(width, height, profile == 0x20000 || profile == 0x80000,
                 timedImages > 0, optIn);
+        // 4K 4:4:4 compute decode can exceed one 116 Hz frame during
+        // clock transitions. Keep the request scoped to this display.
+        const char *hold = SDL_getenv("SOOKI_DECK_GPU_HOLD");
+        if (profile == 0x80000 && width >= 3840 && height >= 2160 && fps >= 100 &&
+            (!hold || std::strcmp(hold, "0")))
+          d->performance.request(d->gpu);
         if (luma)
           for (auto &s : d->slots)
             std::copy_n(luma, lutWords, s.mapped - lutWords);

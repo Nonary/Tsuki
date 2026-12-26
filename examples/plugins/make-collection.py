@@ -46,7 +46,7 @@ def create(directory):
             "publisher": "Moonlight 7", "version": "1.0.0", "icon": icon,
             "category": "Input" if contract == PAD else "Video", "contract": contract,
             "platforms": ["windows"] if contract == PAD else [],
-            "dependencies": [], "conflicts": [], "settings": settings or [],
+            "dependencies": {}, "settings": settings or [],
         }
         plugins.append(descriptor)
         folder = directory / plugin_id

@@ -906,6 +906,9 @@ mod session_pads {
             self.feed.publish(sample);
             Ok(())
         }
+        pub fn feedback_ready(&self) -> bool {
+            !matches!(&self.pads.devices, Devices::Local(Some(pads)) if pads.updating())
+        }
         pub fn local_feedback(&mut self, at: Instant, r: crate::plugins::native::extra::LocalFeedback) {
             if !self.pads.focused {
                 return;

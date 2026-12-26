@@ -27,7 +27,8 @@ Item {
     readonly property int gutter: Style.gutter(Window.window)
     readonly property int gap: Style.px(24, Window.window)
     readonly property bool compact: width < Style.px(1120, Window.window) || height < Style.px(500, Window.window)
-    readonly property string primaryVerb: selectedApp.running ? qsTr("Resume") : qsTr("Play")
+    property string primaryOverride: ""
+    readonly property string primaryVerb: primaryOverride ? primaryOverride : selectedApp.running ? qsTr("Resume") : qsTr("Play")
     signal playRequested(string id)
     signal detailsRequested(string id)
     signal selectionChanged(GameShelf view, bool pointer)

@@ -711,6 +711,57 @@ static void latency_goal_test(void)
     free(t);
 }
 
+static void timed_slot_high_refresh_test(void)
+{
+    M7FifoTrials *t = m7_trials_open(m7_predictive_smooth,45200,6060,500,9900,120);
+    assert(t);
+    m7_trials_use_slots(t,3184);
+    M7FifoControl control = {0};
+    // 157 FPS on a 165 Hz display. The 4.15 ms GPU-to-flip tail is
+    // physical time, even when timed requests land 1.5 ms early.
+    const unsigned count = 4*M7_ADAPTIVE_BLOCK;
+    uint64_t slot = 100000;
+    for (unsigned i=1; i<=count; ++i) {
+        slot += 6370;
+        M7WholeTiming s = {.next={i,573*i,0,1},.receive=slot,.assembled=slot+2500};
+        m7_trials_slot(t,i,slot,0);
+        m7_trials_submit(t,i,&s,0,slot+11200,slot+2620,slot+4000,11200);
+        m7_trials_display(t,i,slot+10350,6370,&control,-1500);
+        m7_trials_gpu(t,i,slot+6200,&control,-1500);
+        if (i<count) assert(!t->run.tail_confirmed);
+    }
+    assert(t->run.tail_confirmed && t->run.immediate==slot+10350);
+    // Two originals later the display can recover only 2 x 310 us.
+    // The no-hold clock buys temporary room even if a past burst is
+    // still in the score window. Never borrow it across a missing ID.
+    const uint64_t now = t->run.flip;
+    M7FifoLatency *w = &t->run.latency;
+    *w = (M7FifoLatency){0};
+    for (unsigned i=0; i<100; ++i)
+        m7_delay_observe(w,now-99+i,2000,i<10 ? 13500 : 8500);
+    t->run.severity = (M7Severity){2000,100000};
+    m7_trials_slot(t,count+2,slot+12740,0);
+    assert(!m7_trials_refresh_budget(t));
+    M7WholeTiming next = {.next={count+1,573*(count+1),0,1},.receive=slot+6370,.assembled=slot+8870};
+    m7_trials_submit(t,count+1,&next,0,slot+17570,slot+8990,slot+10370,11200);
+    assert(m7_trials_refresh_budget(t)==13914);
+    assert(m7_trials_next(t,13000,now)==13250);
+    assert(m7_trials_next(t,13800,now)==13914);
+    assert(m7_trials_next(t,14600,now)==14100);
+    assert(m7_trials_next(t,13000,now+M7_VRR_FEEDBACK_STALE_US)==13000);
+    for (unsigned i=1; i<=6; ++i) m7_delay_observe(w,now+i,3184,8500);
+    assert(m7_trials_next(t,13000,now+6)==13000);
+    for (unsigned i=7; i<=12; ++i) m7_delay_observe(w,now+i,3384,8500);
+    assert(m7_trials_next(t,13000,now+12)==12975);
+    t->run.severity.loss_us=0;
+    assert(m7_trials_next(t,13000,now+12)<=13000);
+    m7_trials_slot(t,count+3,slot+19110,0);
+    assert(!m7_trials_refresh_budget(t));
+    m7_trials_reset(t);
+    assert(!t->run.tail_confirmed && !t->run.early_us);
+    free(t);
+}
+
 static void timed_slot_tail_test(void)
 {
     M7FifoTrials *t = m7_trials_open(m7_predictive_smooth,25000,8333,500,9900,60);
@@ -1364,21 +1415,27 @@ static void timed_slot_provider_test(const char *path)
     M7GetPacingV1 query = (M7GetPacingV1)dlsym(module,"m7_get_pacing_v1");
     assert(query && m7_pacing_has_timed_slot(query()));
     const int32_t presets[][6] = {
-        {1,500,9900,120,500,1}, {1,1000,9950,120,500,1}, {1,4000,9995,120,500,1}
+        {1,4*116,9900,120,500,1}, {1,8*116,9950,120,500,1}, {1,16*116,9995,120,500,1}
     };
+    const int rates[] = {30,60,116,120,157,240,360};
+    for (unsigned r=0; r<sizeof(rates)/sizeof(*rates); ++r) {
+        for (int ms=1; ms<=50; ++ms) {
+            struct tracker t = {0};
+            const int32_t settings[] = {1,ms*rates[r],9900,120,500,1};
+            configure_fifo(&t,rates[r],rates[r]+8,settings);
+            assert(t.fifo_hold && t.fifo_allowance==1000ULL*ms);
+        }
+    }
     const uint64_t start = client_time;
     for (unsigned mode=0; mode<3; ++mode) for (int repair=0; repair<=1; ++repair) {
         const int32_t *settings = presets[mode];
-        const int budget = settings[1];
         struct tracker t = {.module=module, .api=query(), .scheduled=1, .adaptive=1, .worker=1,
-            .swap_mode=repair, .smooth_timing=1, .refresh_us=8333, .flip_tolerance=500,
-            .goal_bp=settings[2], .history_seconds=120, .fifo_allowance=1000ULL*budget/116,
-            .fifo_limit=m7_fifo_limit(116,120,budget), .fifo_extra=m7_fifo_extra(116,120,budget),
-            .fifo_hold=m7_fifo_hold(116,120,budget)};
-        t.policy = t.api->open(116,120,1,1,1,M7_FIXED_ONE_PENDING,settings);
+            .swap_mode=repair, .smooth_timing=1, .refresh_us=8333};
+        configure_fifo(&t,116,120,settings);
+        t.policy = t.api->open(116,120,1,1,1,M7_FIXED_ONE_PENDING | M7_FIXED_BUFFER_TIME,settings);
         assert(t.policy && !ml_feedback_enable_playout(&t,2));
         assert(ml_feedback_enable_playout(&t,repair ? 3 : 5)==2 && t.trials && t.trials->slots);
-        assert(t.trials->allowance==1000ULL*budget/116 && t.fifo_limit==m7_fifo_capacity(8333));
+        assert(t.trials->allowance==(4000ULL<<mode) && t.fifo_limit==m7_fifo_capacity(8333));
         assert(!!t.buffered_playout==repair);
         for (unsigned i=1; i<=4; ++i) {
             client_time = start+8622*i;
@@ -1435,6 +1492,7 @@ int main(int argc, char **argv)
     predictive_goal_test(6000);
     trial_choice_test();
     timed_slot_test();
+    timed_slot_high_refresh_test();
     timed_slot_tail_test();
     timed_slot_reserve_test();
     latency_goal_test();

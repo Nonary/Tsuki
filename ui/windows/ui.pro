@@ -5,7 +5,7 @@ SOURCES += main.cpp
 RESOURCES += plugin-settings.qrc elements.qrc
 win32:LIBS += -lxinput9_1_0
 include(core-ui/package.pri)
-HEADERS += launcheruiprovider.h pluginsettingshost.h
+HEADERS += launcheruiprovider.h pluginsettingshost.h pluginsandbox.h
 QT += network
 HEADERS += discovery.h
 QMAKE_TARGET_PRODUCT = Tsuki
@@ -27,6 +27,8 @@ LIBS += $$quote($$MDNS/release/qmdnsengine.lib)
 HEADERS += artwork.h
 
 HEADERS += clientbridge.h launcherplugins.h library.h clirequest.h calibrationbridge.h
+HEADERS += launchplugins.h
+exists($$PWD/plugins/multiseat.h):HEADERS += plugins/multiseat.h
 
 HEADERS += LauncherPadRouter.h LauncherPadDevices.h LauncherApplication.h
 # Optional SDL3 development kit: use its mapped positional buttons and families

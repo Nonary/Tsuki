@@ -153,8 +153,10 @@ def test(root, peer):
         dest.parent.mkdir(exist_ok=True, parents=True)
         shutil.copyfile(NATIVE / file, dest)
     shutil.copyfile(ROOT / "client/streaming/include/stream_compat.h", root / "sdk/stream_compat.h")
-    log, pad, payload = root / "log", root / "pad", root / "payload"
-    audio = root / "audio"
+    runtime = root / "data/plugins/runtime"
+    runtime.mkdir(parents=True)
+    log, pad, payload = runtime / "log", runtime / "pad", runtime / "payload"
+    audio = runtime / "audio"
     env = dict(os.environ, HOME=str(root), M7_TEST_AUDIO_PATH=str(audio), M7_TEST_PRIMARY="1", M7_TEST_HELD_KEY="1", XDG_CONFIG_HOME=str(root / "config"),
                XDG_DATA_HOME=str(root / "data"), TEST_LOG=str(log), M7_TEST_OUTPUT=str(payload),
                TEST_PORT=str(peer.server_address[1]), SDL_VIDEODRIVER="x11", SDL_AUDIODRIVER="dummy",

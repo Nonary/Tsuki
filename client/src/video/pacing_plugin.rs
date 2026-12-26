@@ -1,7 +1,7 @@
 //! Owns the loaded video-pacing/1 plugins. pacing_loader.c joins them into the
 //! one table a presenter calls. Drop it only after the presenter closed its
 //! policy and joined its HUD worker.
-use crate::{control::Result, plugins::{native::with_settings, packaged::Arranged}};
+use crate::{control::Result, plugins::{native::{with_settings,ApiBindings}, packaged::Arranged}};
 use std::{ffi::{CString, c_char, c_void}, ptr::{self, NonNull}};
 
 #[repr(C)]
@@ -32,6 +32,7 @@ type Text = CString;
 pub(super) struct PacingPlugin {
     stack: NonNull<c_void>,
     ids: Vec<String>,
+    _bindings: Vec<ApiBindings>,
     #[cfg(target_os = "linux")]
     paths: Vec<Text>,
     off: u32,
@@ -51,6 +52,7 @@ impl PacingPlugin {
             CString::new(s.provider.id())?,
             s.provider.descriptor.version.as_deref().map(CString::new).transpose()?,
         ))).collect::<Result<Vec<_>>>()?;
+        let bindings=plugins.iter().map(|s|ApiBindings::pacing(&s.provider)).collect::<Result<Vec<_>>>()?;
         let mut layers = Vec::new();
         for (i, s) in plugins.iter().enumerate() {
             layers.push(Layer {
@@ -73,7 +75,7 @@ impl PacingPlugin {
             if problem.is_empty() { "missing packaged video-pacing/1 provider".into() } else { problem.clone() }
         })?;
         let mut plugin = Self {
-            stack, ids,
+            stack, ids, _bindings:bindings,
             #[cfg(target_os = "linux")]
             paths,
             off: 0,
@@ -92,7 +94,7 @@ impl PacingPlugin {
         if !lost.is_empty() {
             let reason = if reason.is_empty() { "refused the session" } else { reason };
             crate::incident::warn("pacing.load", "Pacing plugin turned off",
-                format!("{}: {reason}", lost.join(", ")), "The pacing plugin it supports carries on alone");
+                format!("{}: {reason}", lost.join(", ")), "The remaining pacing plugin continues");
         }
         self.off = off;
     }
@@ -183,6 +185,12 @@ mod tests {
 
         fs::copy(source.join("../examples/providers/pacing/video-pacing.cushion.json"), root.join("video-pacing.cushion.json"))?;
         build("../examples/providers/pacing/cushion.c", "core.vrr.cushion");
+        // The stock exclusive owner cannot be wrapped by a declaration in another file.
+        assert_eq!(load()?.running(),["core.vrr"]);
+        let binding=root.join("video-pacing.json");
+        let mut opt_in:serde_json::Value=serde_json::from_slice(&fs::read(&binding)?)?;
+        opt_in["claims"]["video-pacing"]="stackable".into();
+        fs::write(binding, opt_in.to_string())?;
         let mut both = load()?;
         assert_eq!((target(&mut both), both.running()), (1105, vec!["core.vrr.cushion", "core.vrr"]));
         assert!(both.planner() == both.paths[0].as_ptr() && both.supports_proposals());

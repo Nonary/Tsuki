@@ -364,9 +364,8 @@ VrrTimingParameters vrrTimingParametersForSession(
     // smoothing after a recovered gap needlessly reproduces source jitter.
     parameters.playoutSmoothingRecoveryUs = 0;
     parameters.playoutDelayStartPeriodPerMille = kPlayoutStartPeriodPerMille;
-    // The maximum and cap both express the selected total buffer in source
-    // frames: half for Low Latency, one for Balanced, two for Smooth. Use the
-    // fitted source period, never the display refresh, for this allowance.
+    // Frame-based profiles follow the fitted source period. The presenter
+    // can override both limits with an explicit millisecond budget.
     parameters.playoutDelayMaximumPeriodPerMille =
         options.bufferPerMille;
     parameters.playoutSmoothingSnapPerMille = kPlayoutSmoothingSnapPerMille;
@@ -4485,6 +4484,7 @@ uint64_t VrrTimingController::playoutDelayCapUs() const
     // Fixed refresh buffers in whole refreshes (RefreshSlots). A sub-refresh
     // delay is either absorbed by the compositor or costs a whole refresh.
     if (m_Parameters.fixedRefreshSlots != 0) return 0;
+    if (m_Parameters.playoutDelayFixedCapUs != 0) return m_Parameters.playoutDelayFixedCapUs;
     if (m_Parameters.playoutDelayCapSourcePeriodPerMille != 0) {
         const uint64_t capPeriodUs =
             m_Parameters.playoutDelayCapUsesObservedPeriod != 0 ?

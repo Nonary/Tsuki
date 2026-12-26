@@ -12,7 +12,7 @@ Include [draw_provider.h](../client/native/draw_provider.h) and implement any of
 | --- | --- | --- |
 | `layer` | Menus, pointers, counters, a second picture | Always. Every plugin draws on its own surface. |
 | `viewport` | Zoom (`picture.view`) or split screen (`picture.place`) | A zoom and a split screen work together. Two zooms need a choice. |
-| `effect` | Changing the whole picture (`picture.effect`) | One at a time, unless one [supports](core-plugins.md#support-another-plugin) the other. |
+| `effect` | Changing the whole picture (`picture.effect`) | All claimants must [opt into stacking](core-plugins.md#stack-an-operation). |
 
 The binding of a plugin with `viewport` or `effect` has to [claim](core-plugins.md#run-several-plugins-together) that part of the picture:
 
@@ -89,7 +89,7 @@ A source does not appear by itself. A draw plugin puts it on its layer and finds
 | `split.c` | A viewport and a second picture on a layer |
 | `menu.c` | A layer that takes keys and clicks, both halves in one library |
 | `cursor.c` | A pointer that watches input |
-| `warm.c`, `vignette.c` | Two effects. The second supports the first, which knows nothing about it. |
+| `warm.c`, `vignette.c` | Two effects. Both opt into stacking. Vignette declares Warm colours as an optional dependency. |
 | `pattern.c` | A source |
 
 [`scripts/test-draw-plugins.sh`](../scripts/test-draw-plugins.sh) builds the examples and checks their pixels in 8-bit and 10-bit. It runs zoom, split screen, menu and pointer together in every possible load order and expects the same picture each time. It also covers failures, leftover state, previous pictures, HDR white and malformed sources. It then runs the real presenter in a small window with stand-ins for SDL, FFmpeg and Composition, and checks each picture as it is presented. That covers the HUD, repeated pictures, colour mode changes and resizing. It runs on Windows, or on Linux with Wine.

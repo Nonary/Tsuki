@@ -8,6 +8,7 @@ use crate::{
 };
 use crate::{
     cli, control,
+    plugins::launch,
     plugins::packaged::{Preferences, Selection},
 };
 use std::{
@@ -23,6 +24,7 @@ pub(super) struct Session {
     server: Server,
     app_id: u32,
     action: SessionAction,
+    route: Option<(&'static str, &'static str)>,
     protocol: Arc<crate::plugins::client_protocol::Protocol>,
     hooks: Vec<Selection>,
     audio_route: AudioRoute,
@@ -98,7 +100,7 @@ impl HostProvider for Host {
                 );
             }
             ["ui-pair-v1", addr] => {
-                control::pair_with_host_pin(control::Endpoint::parse(addr)?)?;
+                control::pair_from_ui(control::Endpoint::parse(addr)?)?;
                 println!("paired host verified and profile saved");
             }
             ["pair", addr, id, fingerprint] => {
@@ -164,6 +166,9 @@ impl HostProvider for Host {
                         hex::encode(&server.addresses[3]),
                         u8::from(server.paired_session_control)
                     );
+                    if std::env::var_os("TSUKI_LIBRARY_FEATURES").as_deref() == Some("1".as_ref()) {
+                        launch::project(control::Endpoint::parse(addr)?, &server);
+                    }
                     if let Some(fields) = server.fields {
                         println!("fields {}", hex::encode(fields));
                     }
@@ -253,6 +258,31 @@ impl HostProvider for Host {
             return Err("app ID must be nonzero".into());
         }
         let mut protocol = crate::plugins::client_protocol::Protocol::select(preferences)?;
+        let destination = options
+            .launch_action
+            .take()
+            .map(|request| request.prepare(endpoint, app_id, options, preferences, &protocol))
+            .transpose()?;
+        let (endpoint, expected) = if let Some(d) = &destination {
+            if let Some(run) = &d.run {
+                protocol.bind(crate::plugins::client_protocol::Invocation {
+                    run: Some(run.clone()),
+                    ..Default::default()
+                })?;
+            }
+            if d.foreground_only {
+                options.pad.background = false;
+                options.mute_inactive = true;
+            }
+            if d.local_audio.is_some() {
+                options.host_speakers = false;
+                options.require_local_audio = d.local_audio;
+            }
+            options.resume_requested = d.resume;
+            (d.endpoint, Some(&d.expected))
+        } else {
+            (endpoint, options.library_host.as_ref())
+        };
         if let Some(invocation) = options.invocation.take() {
             if options.library_host.is_none() {
                 return Err("an invocation requires the selected library".into());
@@ -260,13 +290,11 @@ impl HostProvider for Host {
             protocol
                 .bind(serde_json::from_slice(&invocation).map_err(|_| "invalid invocation")?)?;
         }
-        let host = Paired::open(endpoint)?;
+        let host = Paired::open(endpoint)?.with_status(
+            destination.as_ref().map_or("serverinfo", |d| d.status_path),
+        );
         let (server, list_query) = host.preflight(&mut protocol, app_id)?;
-        if options
-            .library_host
-            .as_ref()
-            .is_some_and(|id| *id != server.id)
-        {
+        if expected.is_some_and(|id| *id != server.id) {
             return Err("authenticated host no longer matches the selected library".into());
         }
         let action = server.session_action(app_id, options.resume_requested)?;
@@ -279,8 +307,16 @@ impl HostProvider for Host {
         if matches.next().is_some() {
             return Err("app ID is ambiguous in the authenticated host app list".into());
         }
+        let route = if let Some(d) = destination {
+            (d.validate)(&server, app)?;
+            Some(((d.path)(action.is_resume()), d.busy))
+        } else {
+            None
+        };
         protocol.select_app(app.identity.clone())?;
-        let hooks = preferences.arrange(crate::plugins::packaged::Slot::SessionHooks)?.plugins;
+        let hooks = preferences
+            .arrange(crate::plugins::packaged::Slot::SessionHooks)?
+            .plugins;
         let protocol = Arc::new(protocol);
         let host = Arc::new(host);
         println!("selected authenticated app {}: {:?}", app.id, app.title);
@@ -291,6 +327,7 @@ impl HostProvider for Host {
             server,
             app_id,
             action,
+            route,
             protocol,
             hooks,
             audio_route: AudioRoute {
@@ -355,7 +392,7 @@ impl SessionProvider for Session {
 
         let requested = self.mode;
         let mode = resume_mode::select(
-            resume_mode::path(endpoint).ok().as_deref(),
+            resume_mode::path(endpoint, self.host.alternate_status()).ok().as_deref(),
             &server.id,
             app_id,
             action.is_resume(),
@@ -391,7 +428,11 @@ impl SessionProvider for Session {
                         "audio.open",
                         "Local audio did not start",
                         e,
-                        "Host playback requested; video continues",
+                        if let Some(reason) = options.require_local_audio {
+                            reason
+                        } else {
+                            "Host playback requested; video continues"
+                        },
                     );
                     None
                 }
@@ -426,7 +467,8 @@ impl SessionProvider for Session {
             pad: options.pad,
             speaker_mask,
             portable: local.is_some(),
-            host_speakers: speaker_mask == 0 || options.host_speakers,
+            host_speakers: options.require_local_audio.is_none()
+                && (speaker_mask == 0 || options.host_speakers),
             optimize: options.optimize,
         };
 
@@ -455,6 +497,7 @@ impl SessionProvider for Session {
             server,
             app_id,
             action,
+            route,
             mode,
             profile,
             bitrate: bitrate_kbps,
@@ -515,6 +558,7 @@ impl SessionProvider for Session {
             protocol,
             app_id,
             action,
+            route.map(|(path, _)| path),
             native_query,
             &public_fields,
             audio_route,
@@ -523,13 +567,19 @@ impl SessionProvider for Session {
             mode,
             cancellation,
         );
-        let mode_file = resume_mode::path(endpoint);
+        let mode_file = resume_mode::path(endpoint, host.alternate_status());
         let launch = match request {
             Err(e) if action.is_resume() && crate::control::is_gamestream_not_found(&*e) => {
                 if let Ok(path) = &mode_file {
                     resume_mode::forget_if_matches(path, &server.id, app_id, mode);
                 }
                 return Err(format!("Resume rejected (GameStream 404) at {}x{} {} FPS. Refresh the app list. If the app is still running, use its original resolution and frame rate. No quit or fresh launch was sent.", mode.width, mode.height, mode.fps).into());
+            }
+            Err(e) if crate::control::is_gamestream_busy(&*e) => {
+                return Err(match route {
+                    Some((_, message)) => message.into(),
+                    None => e,
+                });
             }
             result => result?,
         };

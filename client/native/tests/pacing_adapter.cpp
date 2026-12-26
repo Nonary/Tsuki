@@ -130,6 +130,31 @@ int main(int argc, char **argv) {
   assert(!m7_ullm_rate_limit_hz(1, 1, 0, 144, 144, 1, 1, 1));
   assert(!m7_ullm_rate_limit_hz(1, 0, 1, 144, 144, 1, 1, 1));
   assert(!m7_ullm_rate_limit_hz(0, 1, 1, 144, 144, 1, 1, 1));
+  // Exercise millisecond budgets below and above the legacy frame bounds.
+  // A change in measured source cadence must not scale the configured cap.
+  for (int fps : {30,60,116,157,240,360}) for (int ms : {1,4,5,8,9,16,17,50}) {
+    const int32_t profile[] = {1,ms*fps,9900,120,500,1};
+    auto *policy = api->open(fps,fps+8,1,1,1,M7_FIXED_BUFFER_TIME,profile);
+    assert(policy);
+    for (unsigned i=0; i<120; ++i) {
+      const uint64_t time = 2000000ULL + i*1100000ULL/fps;
+      M7FrameMeta m = {{i,99000*i/unsigned(fps),1,0},time-300,time,time+100,0,0};
+      int latch;
+      auto target = api->plan(policy,&m,time+200,time+210,&latch);
+      api->prepared(policy,time+210,time+300);
+      api->commit(policy,i+1,time+400,1,0,target);
+      auto flip = std::max(time+420,target);
+      api->displayed(policy,i+1,flip,flip+50);
+      M7PolicyStats stats{};
+      api->snapshot(policy,flip+50,&stats,nullptr,0);
+      // At high FPS the independent decoder queue ceiling can be tighter.
+      const uint64_t expected = 1000ULL*ms;
+      assert(stats.cap_us && stats.cap_us<=expected);
+      if (i>=2 && (ms<=8 || (ms<=17 && fps<=157))) assert(stats.cap_us==expected);
+      assert(stats.applied_us<=stats.cap_us && stats.goal_ppm==990000);
+    }
+    api->close(policy);
+  }
   int32_t settings[] = {1,1000,9950,120,500,1};
   Policy *p=api->open(60,120,1,1,1,0,settings); assert(p);
   uint64_t maxBudget=0,maxEvaluated=0,maxIntervals=0,now=0;

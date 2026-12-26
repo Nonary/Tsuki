@@ -30,7 +30,8 @@ def test(package, backend, runtime):
     (package / "portable.dat").touch()
     directory = package / "core-plugins"
     directory.mkdir()
-    report = package / "events"
+    report = package / "data/plugins/runtime/events"
+    report.parent.mkdir(parents=True)
     env = dict(os.environ, HOME=str(package), XDG_DATA_HOME=str(package / "data"),
                XDG_CONFIG_HOME=str(package / "config"), SDL_VIDEODRIVER="dummy",
                SDL_AUDIODRIVER="dummy", M7_TEST_REPORT=str(report), PYTHONUTF8="1")
@@ -258,7 +259,7 @@ def test(package, backend, runtime):
     compile_module("core.audio-output.test", NATIVE / "tests/data_output.c",
                    '-DSLOT="audio-output"', '-DSUFFIX="test"')
     subprocess.run([sys.executable, ROOT / "scripts/check-local-audio.py", exe, "--variable"],
-                   cwd=package, env=dict(env, M7_TEST_OUTPUT=str(package / "decoded.pcm")),
+                   cwd=package, env=dict(env, M7_TEST_OUTPUT=str(report.parent / "decoded.pcm")),
                    check=True, timeout=20)
     (directory / "video-decode.json").write_text("{}")
     assert "invalid video-decode binding" in run("video-fixture", CLIP, ok=False)

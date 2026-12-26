@@ -1,7 +1,17 @@
 # Run from the Windows release workspace after building both executables.
-param([string]$RuntimePackage, [switch]$ValidateOnly, [switch]$UseBuiltPyro, [switch]$StageOnly)
+param([string]$RuntimePackage, [switch]$ValidateOnly, [switch]$UseBuiltPyro, [switch]$StageOnly,
+      [string]$StageOutput)
 $ErrorActionPreference = 'Stop'
 $workspace = (Get-Location).Path
+# Keep a verified package only on explicit request. Never promote or overwrite
+# a directory when building an installer, even if the caller omits -StageOnly.
+if ($PSBoundParameters.ContainsKey('StageOutput')) {
+    if (!$StageOnly -or $ValidateOnly -or $StageOutput -notmatch '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$') {
+        throw 'Use -StageOnly -StageOutput with a new directory name in the build workspace.'
+    }
+    $destination = Join-Path $workspace $StageOutput
+    if (Test-Path -LiteralPath $destination) { throw "Refusing to overwrite $destination" }
+}
 $share = Join-Path $env:USERPROFILE 'Network Share'
 $live = Join-Path $share 'Moonlight7'
 $previous = Join-Path $share 'Moonlight7.previous'
@@ -144,7 +154,14 @@ try {
         }
     } finally { Pop-Location }
     Remove-Item -LiteralPath $marker
-    if ($StageOnly) { Write-Output 'Staged package checks passed. No deployment performed.'; return }
+    if ($StageOnly) {
+        if ($StageOutput) {
+            [IO.Directory]::Move($stage, $destination)
+            Write-Output "Verified package: $destination"
+        }
+        Write-Output 'Staged package checks passed. No deployment performed.'
+        return
+    }
     $exe = "$live\UI\Moonlight7.exe"
     foreach ($proto in 'TCP','UDP') {
         $name="M7-Launcher-LAN-Moonlight7-$proto"

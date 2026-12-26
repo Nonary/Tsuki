@@ -21,6 +21,7 @@ impl Peer {
         tls.cert_store_mut().add_cert(client.cert.clone())?;
         tls.set_verify(SslVerifyMode::PEER | SslVerifyMode::FAIL_IF_NO_PEER_CERT);
         let paired = Paired {
+            status_path: "serverinfo",
             endpoint: Endpoint(addr),
             host_id: "fixture".into(),
             https_port: addr.port(),
@@ -154,6 +155,7 @@ fn paired_launch_and_resume_use_only_current_public_fields() -> Result<()> {
                 profile,
                 42,
                 action,
+                None,
                 "&corever=1",
                 &fields,
                 audio,

@@ -403,7 +403,7 @@ static const void *hud_capture(void *ctx,uint64_t now) {
   Presenter *p = ctx;
   return p->pace->capture_graph(p->policy, now);
 }
-Presenter *ml_dxgi_open(SDL_Window *win, int fmt, int hdr, const M7PacingV1 *pace, const int32_t *settings,unsigned W,unsigned H,int fps,int vsync,int pacing,int ultra_low_latency,const uint8_t layout[6],const void *font,unsigned font_len) {
+Presenter *ml_dxgi_open(SDL_Window *win, int fmt, int hdr, const M7PacingV1 *pace, const int32_t *settings,int fixed_budget,unsigned W,unsigned H,int fps,int vsync,int pacing,int ultra_low_latency,const uint8_t layout[6],const void *font,unsigned font_len) {
   SDL_SysWMinfo wm;
   SDL_VERSION(&wm.version);
   if (!SDL_GetWindowWMInfo(win, &wm) || wm.subsystem != SDL_SYSWM_WINDOWS)
@@ -552,6 +552,7 @@ Presenter *ml_dxgi_open(SDL_Window *win, int fmt, int hdr, const M7PacingV1 *pac
       p->one_pending = p->qualifying = 1;
       fprintf(stderr,"[handoff] fixed-refresh ULLM; qualifying synchronized Composition, period %llu us\n", (unsigned long long)p->period_us);
     }
+    if (fixed_budget) fixed_options |= M7_FIXED_BUFFER_TIME;
     p->policy = pace->open(fps, p->hz, p->vrr_active, p->comp != NULL, vsync, fixed_options, settings);
     if (!p->policy) { hr = E_OUTOFMEMORY; goto end; }
     pace->capture_reader(p->policy, ml_capture_clock);

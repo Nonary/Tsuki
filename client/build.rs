@@ -80,7 +80,7 @@ fn main() {
         bridge.file("native/pacing_loader.c");
     }
     if linux {
-        bridge.file("native/sdl_hud.c");
+        bridge.file("native/sdl_hud.c").file("native/plugin_sandbox.c").file("native/plugin_worker.c");
         for module in ["sdl2", "freetype2"] {
             bridge.includes(pkg_config::probe_library(module).unwrap().include_paths);
         }

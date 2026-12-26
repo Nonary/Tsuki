@@ -21,6 +21,8 @@ pub(crate) struct Providers {
     pub(super) draws: Factories<VideoDraw>,
     #[cfg(windows)]
     pub(super) sources: Factories<VideoSource>,
+    #[cfg(target_os = "linux")]
+    pub(super) isolated: Option<(crate::plugins::sandbox::local::Image, crate::plugins::manifest::Config)>,
     pub(super) post: Vec<Box<dyn PostProcess>>,
     #[cfg(any(windows, target_os = "linux"))]
     pub(super) pacing: Option<crate::plugins::packaged::Arranged>,
@@ -31,7 +33,11 @@ pub(crate) struct Providers {
 impl Providers {
     pub fn select(prefs: &mut Preferences, selected: Option<Filter>) -> Result<Self> {
         let mut post: Vec<Box<dyn PostProcess>> = Vec::new();
+        #[cfg(target_os = "linux")]
+        let mut isolated = None;
         match selected {
+            #[cfg(target_os = "linux")]
+            Some(Filter::Native(_, image, config)) => isolated = Some((image, config)),
             Some(Filter::Grayscale) => post.push(Box::new(Grayscale::from_preferences(prefs)?)),
             Some(Filter::Signed(id, lut)) => {
                 println!("[post-process] verified {id}");
@@ -95,6 +101,8 @@ impl Providers {
             draws,
             #[cfg(windows)]
             sources,
+            #[cfg(target_os = "linux")]
+            isolated,
             post,
             #[cfg(any(windows, target_os = "linux"))]
             pacing,
@@ -113,6 +121,24 @@ impl Providers {
     }
 }
 
+#[cfg(target_os = "linux")]
+impl PostProcess for Option<crate::plugins::sandbox::worker::Filter> {
+    fn apply(&mut self, frame: &mut Frame) -> Result<()> {
+        if let Some(worker) = self
+            && let Err(error) = worker.apply(&mut frame.0, frame.1)
+        {
+            // Failed transfers never swap the frame. Stop the worker once
+            // and continue with the original picture for this session.
+            *self = None;
+            crate::incident::warn(
+                "video.filter.worker", "Local filter stopped responding", error,
+                "Continuing playback without the local filter",
+            );
+        }
+        Ok(())
+    }
+}
+
 const FILTER: &str = "video-filter";
 impl PostProcess for Plugins<VideoFilter> {
     fn apply(&mut self, frame: &mut Frame) -> Result<()> {
@@ -125,7 +151,7 @@ impl PostProcess for Plugins<VideoFilter> {
             let id = self[front].id().to_string();
             if !self.turn_off(front) { return Err(e); }
             crate::incident::warn("video.filter", "Video filter turned off", format!("{id}: {e}"),
-                "The filter it supports carries on alone");
+                "The remaining filter continues");
             return Ok(());
         }
         if let Some(i) = self.answer(FILTER, Instance::<VideoFilter>::moves_picture) {
@@ -203,7 +229,7 @@ pub(super) fn with_renderer<T>(
     }
     let sdl = sdl2::init()?;
     let video = sdl.video()?;
-    if !fixture && !matches!(video.current_video_driver(), "wayland" | "x11" | "windows") {
+    if !fixture && !matches!(video.current_video_driver(), "wayland" | "x11" | "windows" | "cocoa") {
         return Err("live stream requires a native desktop window".into());
     }
     let mut builder = video.window("Tsuki", mode.width, mode.height);
@@ -244,15 +270,17 @@ mod tests {
     use super::*;
     use crate::plugins::packaged::Slot;
 
-    fn build(root: &std::path::Path, name: &str, version: &str, supports: Option<&str>) {
+    fn build(root: &std::path::Path, name: &str, version: &str, dependency: Option<&str>) {
         let mut binding = serde_json::json!({"id":format!("core.video-filter.{name}"), "name":name,
             "version":version, "contract":"video-filter/1"});
         let mut build = std::process::Command::new("cc");
         build.current_dir(env!("CARGO_MANIFEST_DIR"))
             .args(["-std=c11", "-fPIC", "-Wall", "-Wextra", "-Werror", "-shared", "native/tests/filter_pair.c"])
             .arg(format!("-DLOG=\"{}/log\"", root.display()));
-        if let Some(range) = supports {
-            binding["supports"] = serde_json::json!({"core.video-filter.back":range});
+        binding["source"]=serde_json::json!(format!("https://github.com/example/{name}"));
+        binding["claims"]=serde_json::json!({"video-filter":"stackable"});
+        if let Some(range) = dependency {
+            binding["optionalDependencies"] = serde_json::json!({"https://github.com/example/back":range});
             build.arg("-DFRONT");
         }
         std::fs::write(root.join(format!("video-filter.{name}.json")), binding.to_string()).unwrap();
@@ -260,7 +288,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_newer_filter_has_to_know_about_the_other() -> Result<()> {
+    fn stacked_filters_honor_optional_peer_versions_and_fallback() -> Result<()> {
         let tmp = tempfile::tempdir()?;
         let root = tmp.path();
         let mode = Mode { width: 16, height: 16, fps: 60 };

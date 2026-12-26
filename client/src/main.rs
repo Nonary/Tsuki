@@ -42,6 +42,7 @@ use moonlight_7::{PresentHook, Submission, with_present_hook};
 const USAGE: &str = "Usage: moonlight-7 <command>\n\
     plugins manage COMMAND [ARGS]\n\
     plugins check-media\n\
+    plugins lock [COMMIT]\n\
     plugins list\n\
     plugins verify DIR TRUSTED-PUBLIC.pem\n\
     fixture\n\
@@ -135,8 +136,12 @@ fn stats_layout(path: &str) -> control::Result<moonlight_7::timing_feed::StatsLa
 fn run() -> control::Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    #[cfg(target_os = "linux")]
+    plugins::sandbox::enter(&args)?;
     match args.as_slice() {
         [] | ["--help" | "-h"] => println!("{USAGE}"),
+        #[cfg(target_os = "linux")]
+        ["--native-filter-worker"] => plugins::sandbox::worker::serve()?,
         ["data-stream-v1", target] => plugins::native::extra::transfer(target)?,
         ["plugins", "manage", args @ ..] => plugins::protocol::run(args)?,
         #[cfg(windows)]
@@ -144,6 +149,10 @@ fn run() -> control::Result<()> {
         #[cfg(windows)]
         ["plugins", "check-pacing", "--require-timing-proposals"] => video::check_pacing_provider(true)?,
         ["plugins", "check-media"] => plugins::native::check_media()?,
+        ["plugins", "lock"] | ["plugins", "lock", _] => {
+            let pins = plugins::packaged::release_lock(args.get(2).copied())?;
+            println!("{}", serde_json::to_string_pretty(&pins)?);
+        }
         ["plugins", "list"] => {
             for m in plugins::core() { println!("{}\t{}\tcore\t{}", m.id, m.contract, m.version.as_deref().unwrap_or("unreported")); }
         }
@@ -174,6 +183,12 @@ fn run() -> control::Result<()> {
                 if selection.accept(flag)? {
                     continue;
                 }
+                if let Some(request) = plugins::launch::Request::parse(flag) {
+                    if options.launch_action.replace(request).is_some() {
+                        return Err("Only one launch action may be selected".into());
+                    }
+                    continue;
+                }
                 match *flag {
                     _ if options.invocation.is_none()
                         && flag.starts_with("--invocation=")
@@ -182,7 +197,7 @@ fn run() -> control::Result<()> {
                         options.invocation = Some(hex::decode(&flag[13..])?);
                     }
                     "--launcher-pipe" if !launcher_pipe => launcher_pipe = true,
-                    _ if cfg!(any(windows, target_os = "linux"))
+                    _ if cfg!(any(windows, target_os = "linux", target_os = "macos"))
                         && options.presentation.is_none()
                         && flag.starts_with("--presentation=") =>
                     {

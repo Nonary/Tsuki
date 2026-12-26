@@ -13,8 +13,7 @@
       "category": "Video",
       "contract": "post-process/luma-lut/1",
       "platforms": [],
-      "dependencies": [],
-      "conflicts": [],
+      "dependencies": {},
       "settings": []
     }
   ]
