@@ -7,7 +7,8 @@ ColumnLayout {
     property var settingsNavigation: null
     spacing: Style.px(16, Window.window)
     required property var updates
-    readonly property var rows: available ? [setup, community, check, dismiss, quit] : [setup, community, check, quit]
+    readonly property var rows: [setup, community, check, ...(available ? [dismiss] : []), ...modules.rows, quit]
+    readonly property string moduleNotice: modules.notice
     signal quitRequested()
     property string browserNote: ""
     readonly property bool available: updates.stateName === "Available"
@@ -86,6 +87,13 @@ ColumnLayout {
             default: return "";
             }
         }
+    }
+    CoreUpdateSettings {
+        id: modules
+        Layout.fillWidth: true
+        settingsNavigation: root.settingsNavigation
+        updater: typeof coreUpdater === "undefined" ? null : coreUpdater
+        visible: !!updater
     }
     SettingsAction {
         settingsNavigation: root.settingsNavigation

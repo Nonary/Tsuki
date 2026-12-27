@@ -1,5 +1,6 @@
 #pragma once
 #include "backendpath.h"
+#include "launcherdefaults.h"
 #include "streamlog.h"
 #include <qt/client.h>
 #include <QSettings>
@@ -10,6 +11,7 @@
 class Client : public StreamingQt::ClientBridge {
   Q_OBJECT
   StreamLog streamLog;
+  LauncherDefaults defaults;
   bool logWarning = false;
   void checkLog(bool ok) {
     if (!ok && !logWarning) {
@@ -48,7 +50,7 @@ class Client : public StreamingQt::ClientBridge {
     auto list = recentIds();
     list.removeAll(id);
     list.prepend(id);
-    QSettings().setValue(libraryKey("recent"), list.mid(0, 20));
+    QSettings().setValue(libraryKey("recent"), list.mid(0, defaults.recentLimit));
   }
 
 public:
@@ -69,8 +71,9 @@ public:
       checkLog(streamLog.finish(reason));
     });
   }
+  void setLauncherDefaults(const LauncherDefaults &value) { defaults = value; }
   Q_INVOKABLE bool reducedMotion() const {
-    return QSettings().value("launcher/v1/reducedMotion", false).toBool();
+    return QSettings().value("launcher/v1/reducedMotion", defaults.reducedMotion).toBool();
   }
   Q_INVOKABLE void setReducedMotion(bool value) {
     QSettings().setValue("launcher/v1/reducedMotion", value);

@@ -6,6 +6,7 @@
 #include "LauncherApplication.h"
 #include "launcherpreferences.h"
 #include "launcherupdates.h"
+#include "coreupdates.h"
 #include <qt/launcherscene.h>
 #include "pluginsettingshost.h"
 #include <QGuiApplication>
@@ -29,8 +30,8 @@ using StreamingQt::LauncherPlugins;
 #define MOONLIGHT7_UPDATE_REPO ""
 #endif
 
-static int runLauncher(LauncherApplication &a, Client &c) {
-  StreamingQt::LauncherInput::PadDevices devices;
+static int runLauncher(LauncherApplication &a, Client &c, const QString &backend = {}) {
+  StreamingQt::LauncherInput::PadDevices devices(backend);
   StreamingQt::LauncherInput::PadRouter router;
   QTimer pad;
 
@@ -46,7 +47,7 @@ static int runLauncher(LauncherApplication &a, Client &c) {
     // Suspending polling (e.g. during playback) isn't a disconnect.
     if (enabled && window->property("gamepadConnected").toBool() != !samples.isEmpty())
       window->setProperty("gamepadConnected", !samples.isEmpty());
-    router.update(window, samples, enabled);
+    router.update(window, samples, enabled, devices.action());
   });
   QObject::connect(&c, &Client::streamConnected, &pad, [&] {
     devices.releaseForPlayback();
@@ -161,12 +162,16 @@ int main(int argc, char **argv) {
   }
   Artwork artwork(launcherBackendPath());
   QNetworkAccessManager releaseNetwork;
+  CoreUpdates coreUpdates(launcherBackendPath());
   QQmlApplicationEngine e;
+  e.rootContext()->setContextProperty("coreUpdater", &coreUpdates);
   e.rootContext()->setContextProperty("artwork", &artwork);
   e.rootContext()->setContextProperty("discovery", &discovery);
   e.rootContext()->setContextProperty("backend", &c);
   // An empty owner keeps smoke tests independent of the user's plugin store.
-  auto *preferences = new LauncherPreferences(e, smoke ? QString{} : ui.id);
+  const auto defaults = LauncherDefaults::load();
+  c.setLauncherDefaults(defaults);
+  auto *preferences = new LauncherPreferences(e, smoke ? QString{} : ui.id, defaults);
   preferences->setParent(&e);
   const auto cpu = QSysInfo::buildCpuArchitecture();
   const auto arch = cpu == "x86_64" ? QStringLiteral("x64")
@@ -203,5 +208,7 @@ int main(int argc, char **argv) {
                                     Q_RETURN_ARG(QVariant, result));
       a.exit(ran && result.toBool() ? 0 : 2);
     });
-  return runLauncher(a, c);
+  if (!smoke)
+    coreUpdates.start();
+  return runLauncher(a, c, launcherBackendPath());
 }

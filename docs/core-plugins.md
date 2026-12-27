@@ -1,5 +1,37 @@
 # Package-owned core plugins
 
+## Updating a core module
+
+Open **Settings → About → Core module updates**. Check all configured
+sources or choose a module to inspect, update or roll back. Automatic checks
+are off by default. Stable follows Canary by fourteen days and Pre-Release by
+seven. Canary checks main every four hours. Notify-only and installation
+modes check GitHub every four hours or custom feeds every six hours
+while the launcher is open. See the [shared updater guide](../sdk/modules/README.md#core-module-self-updater)
+for feed provisioning, schedule and batch CLI commands.
+
+Use `moonlight-7 modules list` in the installed package. For components outside the built-in feeds, such as the HUD, configure a dedicated
+publisher for each ID using the [Streaming SDK guide](../sdk/modules/README.md).
+The [playback input policy](../sdk/modules/input/README.md),
+[launcher navigation](../sdk/client/qt/README.md), [statistics HUD](../sdk/modules/hud/README.md)
+and launcher scene each have independent versions and rollback history.
+
+```sh
+moonlight-7 modules check client.hud
+moonlight-7 modules update client.hud
+moonlight-7 modules status client.hud
+moonlight-7 demo-video --stats
+moonlight-7 modules rollback client.hud
+```
+
+Reopen the player after rollback. Changes to `client.launcher-input` and
+`core.launcher-ui` apply when the launcher next starts. The launcher keeps
+the recovery editor, focus handling and saved user preferences. The UI resource
+can change the defaults for unset preferences. A replacement scene must use
+the installed Qt bridge. Keep the bundled RCC and its versioned binding in place.
+
+## Package bindings
+
 Each **slot** is a versioned operation. A distributor selects its implementation by shipping a binding and its artifact together. A DLL, shared object or QML scene runs with the privileges of the application. Use a package writable only by trusted users. A [repository](plugins.md) can supply signed data for a reviewed operation. It cannot select or install executable providers.
 
 [Build a working filter and swap the UI](../examples/providers/README.md) without changing the host. All providers can declare [portable settings](plugin-protocol.md#portable-plugin-settings). The backend owns validation and storage, so a different UI can render the same controls or delegate to the host editor.

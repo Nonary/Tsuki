@@ -1,10 +1,12 @@
 #include "../launcherpreferences.h"
 #include "../launcherupdates.h"
+#include "../coreupdates.h"
 #include <QQmlComponent>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <cstdio>
 
 // Exercise the real request/reply path without sending traffic outside the
 // test.
@@ -86,6 +88,28 @@ private slots:
   }
   void init() { QSettings().clear(); }
 
+  void sceneDefaultsRespectSavedChoices() {
+    QQmlEngine engine;
+    const auto custom = LauncherDefaults::parse(R"({
+      "version":1, "displayMode":"maximized", "controllerFullscreen":false,
+      "recentLimit":8, "reducedMotion":true, "languages":[{"key":"en","label":"English"}]
+    })");
+    QCOMPARE(custom.recentLimit, 8);
+    QVERIFY(custom.reducedMotion);
+    QCOMPARE(LauncherPreferences::systemLanguage({"pt-BR"}, custom), "en");
+    LauncherPreferences prefs(engine, {}, custom);
+    QCOMPARE(prefs.displayMode(), "maximized");
+    QVERIFY(!prefs.controllerFullscreen());
+    prefs.setDisplayMode("fullscreen");
+    prefs.setControllerFullscreen(true);
+    LauncherPreferences next(engine, {}, custom);
+    QCOMPARE(next.displayMode(), "fullscreen");
+    QVERIFY(next.controllerFullscreen());
+    QVERIFY(LauncherDefaults::parse(R"({"version":2})").languages.isEmpty());
+    QVERIFY(LauncherDefaults::parse(R"({"version":1,"languages":[
+            {"key":"en","label":"English"},{"key":"en","label":"duplicate"}]})").languages.isEmpty());
+  }
+
   void languageAndWindowPreferences() {
     QQmlEngine engine;
     {
@@ -142,6 +166,98 @@ private slots:
     QCOMPARE(restored.language(), "de");
     QCOMPARE(restored.displayMode(), "maximized");
     QVERIFY(!restored.controllerFullscreen());
+  }
+
+  void coreModuleUpdates() {
+    CoreUpdates updates(QCoreApplication::applicationFilePath());
+    QQmlEngine engine;
+    QQmlComponent pane(&engine, QUrl("qrc:/CoreUpdateSettings.qml"));
+    auto ui = std::unique_ptr<QObject>(pane.createWithInitialProperties(
+        {{"updater", QVariant::fromValue(&updates)}}));
+    QVERIFY2(ui, qPrintable(pane.errorString()));
+    auto *check = ui->findChild<QObject *>("coreUpdateCheck");
+    auto *install = ui->findChild<QObject *>("coreUpdateInstall");
+    auto *rollback = ui->findChild<QObject *>("coreUpdateRollback");
+    auto *version = ui->findChild<QObject *>("coreUpdateVersions");
+    auto *target = ui->findChild<QObject *>("coreUpdateTarget");
+    QVERIFY(check && install && rollback && version && target);
+
+    updates.start();
+    QVERIFY(!updates.run("update"));
+    QTRY_VERIFY(updates.operation().isEmpty());
+    QVERIFY(updates.error().isEmpty());
+    QCOMPARE(target->property("count").toInt(), 2);
+    QVERIFY(!install->property("enabled").toBool());
+    QVERIFY(!updates.run("update", "client.unknown"));
+    QVERIFY(!updates.run("rollback"));
+    QVERIFY(!updates.run("policy", "other"));
+    QVERIFY(QMetaObject::invokeMethod(check, "clicked"));
+    QTRY_VERIFY(install->property("enabled").toBool());
+    QVERIFY(ui->property("notice").toString().contains("available"));
+    QVERIFY(version->property("text").toString().contains("2.0.0"));
+    QVERIFY(target->setProperty("currentIndex", 1));
+    QVERIFY(QMetaObject::invokeMethod(target, "activated", Q_ARG(int, 1)));
+    QCOMPARE(ui->property("selectedId").toString(), "client.hud");
+    QVERIFY(!rollback->property("visible").toBool());
+    QVERIFY(QMetaObject::invokeMethod(install, "clicked"));
+    QTRY_VERIFY(rollback->property("visible").toBool());
+    QVERIFY(version->property("text").toString().contains("Selected 2.0.0"));
+    QCOMPARE(updates.selections(), QStringList{"client.hud"});
+    QVERIFY(QMetaObject::invokeMethod(rollback, "clicked"));
+    QTRY_VERIFY(!rollback->property("visible").toBool());
+    QVERIFY(version->property("text").toString().contains("Selected 1.0.0"));
+
+    const auto previous = updates.report();
+    QVERIFY(updates.run("status")); // Fixture sends a malformed reply.
+    QTRY_VERIFY(!updates.error().isEmpty());
+    QCOMPARE(updates.report(), previous);
+    QVERIFY(updates.run("policy", "check"));
+    QTRY_VERIFY(updates.operation().isEmpty());
+    QVERIFY(updates.error().isEmpty());
+    // The immediate tick after policy acknowledgement refreshes the report.
+    QCOMPARE(updates.report().value("last_check").toInt(), 42);
+    CoreUpdates missing(settings.path() + "/missing-backend");
+    missing.start();
+    QTRY_VERIFY(!missing.error().isEmpty());
+    QVERIFY(missing.operation().isEmpty());
+  }
+
+  void coreModuleChannels() {
+    CoreUpdates updates(QCoreApplication::applicationFilePath());
+    QQmlEngine engine;
+    QQmlComponent pane(&engine, QUrl("qrc:/CoreUpdateSettings.qml"));
+    auto ui = std::unique_ptr<QObject>(pane.createWithInitialProperties(
+        {{"updater", QVariant::fromValue(&updates)}}));
+    QVERIFY2(ui, qPrintable(pane.errorString()));
+    auto *channel = ui->findChild<QObject *>("coreUpdateChannel");
+    auto *details = ui->findChild<QObject *>("coreUpdateChannelDetails");
+    QVERIFY(channel && details);
+    updates.start(); // This fixture starts with an operator-managed source.
+    QTRY_VERIFY(updates.operation().isEmpty());
+    QVERIFY(!channel->property("visible").toBool());
+    QVERIFY(!details->property("visible").toBool());
+    QVERIFY(!updates.run("channel", "canary"));
+
+    // Switch to the fixture's GitHub inventory with automatic updates off.
+    QVERIFY(updates.run("policy", "off"));
+    QTRY_VERIFY(channel->property("visible").toBool());
+    QCOMPARE(channel->property("currentText").toString(), "Stable");
+    QCOMPARE(channel->property("count").toInt(), 3);
+    QVERIFY(details->property("visible").toBool());
+    QVERIFY(!updates.run("channel", "nightly"));
+    const QStringList names{"stable", "pre-release", "canary"};
+    for (const int index : {1, 2, 0}) {
+      QVERIFY(channel->setProperty("currentIndex", index));
+      QVERIFY(QMetaObject::invokeMethod(channel, "activated", Q_ARG(int, index)));
+      QTRY_VERIFY(updates.operation().isEmpty());
+      QVERIFY(updates.error().isEmpty());
+      QCOMPARE(updates.report().value("channel").toString(), names[index]);
+      QCOMPARE(channel->property("currentIndex").toInt(), index);
+      QCOMPARE(updates.report().value("mode").toString(), "off");
+    }
+    QVERIFY(updates.run("check")); // Return to the custom feed fixture.
+    QTRY_VERIFY(!channel->property("visible").toBool());
+    QVERIFY(!updates.run("channel", "stable"));
   }
 
   void releasesAndBrowserHandoff() {
@@ -253,5 +369,41 @@ private slots:
     QVERIFY(network.requests.last().url().query().endsWith("page=2"));
   }
 };
-QTEST_MAIN(LauncherIntegrations)
+// Use this executable as a cross-platform companion fixture. Reject any extra
+// arguments so both per-module and all-module requests test the actual wire.
+static int moduleFixture(const QStringList &args) {
+  if (args == QStringList{"status"}) {
+    std::puts("{}");
+    return 0;
+  }
+  const bool installed = args == QStringList{"update", "client.hud"};
+  const bool offer = args == QStringList{"check"};
+  const bool rollback = args == QStringList{"rollback", "client.hud"};
+  const bool policy = args == QStringList{"policy", "check"};
+  const bool channels = args == QStringList{"policy", "off"} ||
+                        (args.size() == 2 && args.first() == "channel" &&
+                         QStringList{"stable", "pre-release", "canary"}.contains(args.last()));
+  if (!installed && !offer && !rollback && !policy && !channels && args != QStringList{"tick"})
+    return 3;
+  const QJsonObject row{
+      {"id", "client.hud"}, {"configured", true}, {"bundled", "1.0.0"},
+      {"selected", installed ? "2.0.0" : "1.0.0"}, {"can_rollback", installed},
+      {"changed", installed || rollback}, {"error", QJsonValue::Null},
+      {"available", offer ? QJsonValue("2.0.0") : QJsonValue(QJsonValue::Null)}};
+  const auto channel = args.last() == "off" ? QStringLiteral("stable") : args.last();
+  const QJsonObject report{
+      {"channel", channels ? QJsonValue(channel) : QJsonValue(QJsonValue::Null)},
+      {"mode", channels ? "off" : "check"}, {"last_check", policy ? 0 : 42},
+      {"next_check", 12345}, {"modules", QJsonArray{row}}};
+  std::puts(QJsonDocument(report).toJson(QJsonDocument::Compact).constData());
+  return 0;
+}
+
+int main(int argc, char **argv) {
+  QGuiApplication app(argc, argv);
+  if (app.arguments().mid(1, 2) == QStringList{"modules", "updater"})
+    return moduleFixture(app.arguments().mid(3));
+  LauncherIntegrations suite;
+  return QTest::qExec(&suite, argc, argv);
+}
 #include "test_launcher_integrations.moc"

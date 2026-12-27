@@ -132,6 +132,7 @@ ApplicationWindow {
     property string hostName: ""
     property string task: ""
     property string note: ""
+    property string dismissedModuleNotice: ""
     property string detailId: ""
     property bool tracing: false
     property bool exporting: false
@@ -2322,12 +2323,14 @@ ApplicationWindow {
             }
         }
         LauncherNotice {
-            visible: !cli.active && !!win.note && (!win.task || ["probe", "test-network", "sleep"].includes(win.task)) && !pairing.visible
+            visible: !cli.active && !!message && (!win.task || ["probe", "test-network", "sleep"].includes(win.task)) && !pairing.visible
             busy: !!win.task
-            message: win.note
+            message: win.note || (!win.task && win.route !== "settings" && aboutRows.moduleNotice !== win.dismissedModuleNotice
+                                 ? aboutRows.moduleNotice : "")
             Layout.fillWidth: true
             onDismissed: {
-                win.note = "";
+                if (win.note) win.note = "";
+                else win.dismissedModuleNotice = message;
                 win.focusPage();
             }
         }

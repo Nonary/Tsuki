@@ -30,3 +30,51 @@ fn app_listing_does_not_fall_back_to_an_unpaired_endpoint() {
     assert!(output.stdout.is_empty());
     assert!(String::from_utf8_lossy(&output.stderr).contains("no authenticated pairing profile"));
 }
+
+#[test]
+fn core_update_channel_persists_and_operator_pins_take_precedence() {
+    let profile = tempfile::tempdir().unwrap();
+    let home = profile.path();
+    let custom = home.join("custom.json");
+    std::fs::write(&custom, "{}").unwrap();
+    let updater = |args: &[&str], override_pins: bool| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_moonlight-7"));
+        cmd.args(["modules", "updater"])
+            .args(args)
+            .env_remove("STREAMING_MODULES")
+            .env_remove("STREAMING_MODULAR_CLIENT")
+            .env("LOCALAPPDATA", home)
+            .env("HOME", home)
+            .env("XDG_DATA_HOME", home.join("data"))
+            .env("XDG_CONFIG_HOME", home.join("config"));
+        if override_pins {
+            cmd.env("STREAMING_MODULES", &custom);
+        }
+        let output = cmd.output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
+    };
+    let initial = updater(&["status"], false);
+    assert_eq!(initial["channel"], "stable");
+    assert!(
+        initial["modules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| { entry["id"] == "client.input-policy" && entry["configured"] == true })
+    );
+    for channel in ["pre-release", "canary"] {
+        assert_eq!(updater(&["channel", channel], false)["channel"], channel);
+        assert_eq!(updater(&["status"], false)["channel"], channel);
+    }
+    let pinned = updater(&["status"], true);
+    assert!(pinned["channel"].is_null());
+    assert!(
+        pinned["modules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|entry| entry["configured"] == false)
+    );
+    assert_eq!(updater(&["status"], false)["channel"], "canary");
+}

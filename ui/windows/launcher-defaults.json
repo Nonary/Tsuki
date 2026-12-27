@@ -1,0 +1,133 @@
+{
+  "version": 1,
+  "displayMode": "windowed",
+  "controllerFullscreen": true,
+  "reducedMotion": false,
+  "recentLimit": 20,
+  "languages": [
+    {
+      "key": "de",
+      "label": "Deutsch"
+    },
+    {
+      "key": "en",
+      "label": "English"
+    },
+    {
+      "key": "fr",
+      "label": "Français"
+    },
+    {
+      "key": "zh_CN",
+      "label": "简体中文"
+    },
+    {
+      "key": "nb_NO",
+      "label": "Norwegian Bokmål"
+    },
+    {
+      "key": "ru",
+      "label": "русский"
+    },
+    {
+      "key": "es",
+      "label": "Español"
+    },
+    {
+      "key": "ja",
+      "label": "日本語"
+    },
+    {
+      "key": "vi",
+      "label": "Tiếng Việt"
+    },
+    {
+      "key": "th",
+      "label": "ภาษาไทย"
+    },
+    {
+      "key": "ko",
+      "label": "한국어"
+    },
+    {
+      "key": "hu",
+      "label": "Magyar"
+    },
+    {
+      "key": "nl",
+      "label": "Nederlands"
+    },
+    {
+      "key": "sv",
+      "label": "Svenska"
+    },
+    {
+      "key": "tr",
+      "label": "Türkçe"
+    },
+    {
+      "key": "uk",
+      "label": "Українська"
+    },
+    {
+      "key": "zh_TW",
+      "label": "繁體中文"
+    },
+    {
+      "key": "pt",
+      "label": "Português"
+    },
+    {
+      "key": "pt_BR",
+      "label": "Português do Brasil"
+    },
+    {
+      "key": "el",
+      "label": "Ελληνικά"
+    },
+    {
+      "key": "it",
+      "label": "Italiano"
+    },
+    {
+      "key": "hi",
+      "label": "हिंदी"
+    },
+    {
+      "key": "pl",
+      "label": "Język polski"
+    },
+    {
+      "key": "cs",
+      "label": "Čeština"
+    },
+    {
+      "key": "he",
+      "label": "עִבְרִית"
+    },
+    {
+      "key": "ckb",
+      "label": "کرمانجیی خواروو"
+    },
+    {
+      "key": "lt",
+      "label": "Lietuvių kalba"
+    },
+    {
+      "key": "et",
+      "label": "Eesti"
+    },
+    {
+      "key": "bg",
+      "label": "Български"
+    },
+    {
+      "key": "eo",
+      "label": "Esperanto"
+    },
+    {
+      "key": "ta",
+      "label": "தமிழ்"
+    }
+  ]
+}

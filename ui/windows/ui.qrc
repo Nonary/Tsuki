@@ -104,10 +104,12 @@
     <file>assets/material/verified_user.svg</file>
     <file>assets/material/visibility.svg</file>
     <file>AboutSettings.qml</file>
+    <file>CoreUpdateSettings.qml</file>
     <file>LauncherWindowMode.qml</file>
     <file>LauncherPageFade.qml</file>
     <file>launcher-languages.json</file>
     <file>CliEntry.qml</file>
     <file>CalibrationWizard.qml</file>
+    <file>launcher-defaults.json</file>
   </qresource>
 </RCC>

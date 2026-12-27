@@ -6,6 +6,8 @@ publish = false
 
 [dependencies]
 streaming-client = { path = "../sdk/runtime" }
+streaming-plugins = { path = "../sdk/plugins" }
+streaming-updates = { path = "../sdk/modules/updates" }
 
 [dev-dependencies]
 hex = "0.4.3"

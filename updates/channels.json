@@ -1,0 +1,55 @@
+{
+  "repository": "Nonary/Tsuki",
+  "keys": {
+    "canary": "bb4aea6abf7c2a87aa16a5e3a682660ce87957f2ac6d1e4c94473eaa19d6a7fc",
+    "pre-release": "61d330fcfa0963a0d30cc9893556e6345e5ad51e6b7248c769e2a40874960782",
+    "stable": "7e90411373f516b3b6cf69ff539ddb31527d86bfbf2dc24ffbb46e9d279ccf4a"
+  },
+  "modules": [
+    {
+      "id": "client.input-policy",
+      "contract": "client-input-policy/1",
+      "targets": [
+        "x86_64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-pc-windows-gnu",
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin"
+      ]
+    },
+    {
+      "id": "client.launcher-input",
+      "contract": "launcher-input/1",
+      "targets": [
+        "x86_64-unknown-linux-gnu"
+      ]
+    },
+    {
+      "id": "core.launcher-ui",
+      "contract": "launcher-ui/1",
+      "targets": [
+        "x86_64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-pc-windows-gnu",
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin"
+      ]
+    },
+    {
+      "id": "client.vrr",
+      "contract": "video-pacing/1",
+      "targets": [
+        "x86_64-unknown-linux-gnu"
+      ]
+    },
+    {
+      "id": "client.frame-repair",
+      "contract": "video-repair/1",
+      "targets": [
+        "x86_64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-pc-windows-gnu"
+      ]
+    }
+  ]
+}

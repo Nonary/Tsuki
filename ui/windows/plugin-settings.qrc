@@ -20,5 +20,6 @@
     <file>BrushStroke.qml</file>
     <file>assets/Inter.ttf</file>
     <file>assets/Inter-OFL.txt</file>
+    <file>launcher-defaults.json</file>
   </qresource>
 </RCC>

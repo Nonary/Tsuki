@@ -1,5 +1,7 @@
 #pragma once
 
+#include "launcherdefaults.h"
+
 #include <QCoreApplication>
 #include <QFile>
 #include <QJsonDocument>
@@ -43,8 +45,9 @@ class LauncherPreferences final : public QObject {
   Q_PROPERTY(bool controllerFullscreen READ controllerFullscreen WRITE
                  setControllerFullscreen NOTIFY controllerFullscreenChanged)
 public:
-  explicit LauncherPreferences(QQmlEngine &engine, const QString &providerId = {})
-      : engine(engine), providerId(providerId) {
+  explicit LauncherPreferences(QQmlEngine &engine, const QString &providerId = {},
+                               LauncherDefaults defaults = LauncherDefaults::load())
+      : engine(engine), providerId(providerId), defaults(std::move(defaults)) {
     // Qt.application.screens exposes QQuickScreenInfo, which has dimensions
     // but no refreshRate. Use the actual QScreen modes, including hotplug.
     auto watch = [this](QScreen *screen) {
@@ -72,19 +75,13 @@ public:
     }
     return rates;
   }
-  QVariantList languages() const {
-    QVariantList list;
-    for (const auto &entry : names)
-      list.append(QVariantMap{{"key", entry.id},
-                              {"label", QString::fromUtf8(entry.name)}});
-    return list;
-  }
+  QVariantList languages() const { return defaults.languages; }
   QString language() const {
     const auto id = settings.value("launcher/v1/language", "auto").toString();
-    return knownLanguage(id) ? id : QStringLiteral("auto");
+    return defaults.knownLanguage(id) ? id : QStringLiteral("auto");
   }
   void setLanguage(const QString &id) {
-    if (!knownLanguage(id) || language() == id)
+    if (!defaults.knownLanguage(id) || language() == id)
       return;
     settings.setValue("launcher/v1/language", id);
     applyLanguage();
@@ -92,10 +89,10 @@ public:
   }
   QString displayMode() const {
     const auto mode = settings.value("launcher/v1/displayMode").toString();
-    return validMode(mode) ? mode : QStringLiteral("windowed");
+    return LauncherDefaults::validMode(mode) ? mode : defaults.displayMode;
   }
   void setDisplayMode(const QString &mode) {
-    if (!validMode(mode) || displayMode() == mode)
+    if (!LauncherDefaults::validMode(mode) || displayMode() == mode)
       return;
     settings.setValue("launcher/v1/displayMode", mode);
     emit displayModeChanged();
@@ -107,7 +104,7 @@ public:
     emit testModeChanged();
   }
   bool controllerFullscreen() const {
-    return settings.value("launcher/v1/controllerFullscreen", true).toBool();
+    return settings.value("launcher/v1/controllerFullscreen", defaults.controllerFullscreen).toBool();
   }
   void setControllerFullscreen(bool enabled) {
     if (enabled == controllerFullscreen())
@@ -116,19 +113,20 @@ public:
     emit controllerFullscreenChanged();
   }
 
-  static QString systemLanguage(const QStringList &preferred) {
+  static QString systemLanguage(const QStringList &preferred,
+                                const LauncherDefaults &defaults = LauncherDefaults::load()) {
     for (const auto &tag : preferred) {
       const QLocale locale(tag);
       const auto base = tag.section('-', 0, 0).section('_', 0, 0).toLower();
+      auto id = base;
       if (base == "zh")
-        return locale.script() == QLocale::TraditionalHanScript ? "zh_TW"
-                                                                : "zh_CN";
+        id = locale.script() == QLocale::TraditionalHanScript ? "zh_TW" : "zh_CN";
       if (base == "pt")
-        return locale.territory() == QLocale::Brazil ? "pt_BR" : "pt";
+        id = locale.territory() == QLocale::Brazil ? "pt_BR" : "pt";
       if (base == "nb" || base == "no")
-        return "nb_NO";
-      if (base != "auto" && knownLanguage(base))
-        return base;
+        id = "nb_NO";
+      if (id != "auto" && defaults.knownLanguage(id))
+        return id;
     }
     return "en";
   }
@@ -140,55 +138,10 @@ signals:
   void controllerFullscreenChanged();
 
 private:
-  static constexpr struct {
-    const char *id;
-    const char *name;
-  } names[] = {{"de", "Deutsch"},
-               {"en", "English"},
-               {"fr", "Français"},
-               {"zh_CN", "简体中文"},
-               {"nb_NO", "Norwegian Bokmål"},
-               {"ru", "русский"},
-               {"es", "Español"},
-               {"ja", "日本語"},
-               {"vi", "Tiếng Việt"},
-               {"th", "ภาษาไทย"},
-               {"ko", "한국어"},
-               {"hu", "Magyar"},
-               {"nl", "Nederlands"},
-               {"sv", "Svenska"},
-               {"tr", "Türkçe"},
-               {"uk", "Українська"},
-               {"zh_TW", "繁體中文"},
-               {"pt", "Português"},
-               {"pt_BR", "Português do Brasil"},
-               {"el", "Ελληνικά"},
-               {"it", "Italiano"},
-               {"hi", "हिंदी"},
-               {"pl", "Język polski"},
-               {"cs", "Čeština"},
-               {"he", "עִבְרִית"},
-               {"ckb", "کرمانجیی خواروو"},
-               {"lt", "Lietuvių kalba"},
-               {"et", "Eesti"},
-               {"bg", "Български"},
-               {"eo", "Esperanto"},
-               {"ta", "தமிழ்"}};
-  static bool knownLanguage(const QString &id) {
-    if (id == "auto")
-      return true;
-    for (const auto &entry : names)
-      if (id == QLatin1String(entry.id))
-        return true;
-    return false;
-  }
-  static bool validMode(const QString &mode) {
-    return mode == "windowed" || mode == "maximized" || mode == "fullscreen";
-  }
   void applyLanguage() {
     const auto saved = language();
     const auto id = saved == "auto"
-                        ? systemLanguage(QLocale::system().uiLanguages())
+                        ? systemLanguage(QLocale::system().uiLanguages(), defaults)
                         : saved;
     if (translator)
       QCoreApplication::removeTranslator(translator.get());
@@ -200,6 +153,7 @@ private:
   }
   QQmlEngine &engine;
   const QString providerId;
+  const LauncherDefaults defaults;
   QSettings settings;
   QJsonObject catalogs;
   std::unique_ptr<LauncherCatalog> translator;

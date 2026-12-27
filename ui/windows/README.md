@@ -21,6 +21,24 @@ local stream defaults. A PC uses these until it has its own saved profile; exist
 per-PC profiles take precedence. The demo codec, resolution and frame rate are fixed by its encoded pattern.
 Calibration still needs a real paired PC, and codec and V-Sync prerequisites still apply.
 
+**Settings → About → Core module updates** manages signed components separately
+from application releases. GitHub builds default to **Stable**. **Canary**
+builds run every four hours. **Pre-Release** follows Canary by seven days
+and **Stable** by fourteen days. Until the first promotion, Tsuki uses the
+bundled modules. Each channel keeps its own selections and rollback history.
+Switching channels takes effect the next time each module starts. Restart
+Tsuki when convenient to pick up all changes. The current stream continues.
+
+Check all configured modules or choose one to inspect its version, update it
+or roll it back. The launcher shows failed checks independently. If an operator
+sets `STREAMING_MODULES` to [custom sources](../../sdk/modules/README.md), the
+launcher uses those pins and hides the GitHub channel selector.
+
+Automatic module updates start **Off**. Choose **Notify only** to show available
+updates or **Install updates** to allow the SDK to select compatible releases.
+The launcher checks the SDK schedule at startup and every minute while enabled.
+It does not need a separate service running after exit.
+
 **Settings → Plugins** manages the installed library, available plugins and their
 repositories. The bundled collection can be browsed and installed offline. Install a
 plugin, then enable it when you want to use it in a stream. Configuration and enablement
@@ -275,3 +293,17 @@ provider supplies only a status code, say that no further detail was supplied.
 Include the frame sequence and profile on live video processing failure. A
 warning must state what was skipped, retried or substituted. Never include PINs,
 keys, launch URLs, media payloads or raw command lines in new incident fields.
+
+### Launcher module updates
+
+The signed `core.launcher-ui` resource includes `launcher-defaults.json`.
+The optional version 1 document lists language choices and can set initial
+window mode, controller fullscreen, reduced motion and recent list length
+(1–20). Keep an English entry. Translation strings live in
+`launcher-languages.json`. An older scene without defaults uses the packaged
+fallback. Existing user preferences take precedence. The application controls
+profile storage, discovery permission, command validation and recovery.
+
+The [launcher input provider](../../sdk/client/qt/README.md#signed-launcher-input)
+updates separately from both the launcher scene and playback input.
+The standalone `--plugin-settings` editor retains bundled controls.
