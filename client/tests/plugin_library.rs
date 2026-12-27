@@ -1,5 +1,6 @@
 //! Exercise the actual backend process. Each call starts from persisted state,
 //! with no launcher, developer checkout, or live GameStream host required.
+extern crate streaming_abi as _;
 use serde_json::Value;
 use std::{
     fs, io,
@@ -7,6 +8,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Output},
 };
+use streaming_sdk::Endpoint;
 use tempfile::TempDir;
 
 const BIN: &str = env!("CARGO_BIN_EXE_moonlight-7");
@@ -14,13 +16,28 @@ const COLLECTION: &str = "moonlight:collection";
 const FILTER: &str = "moonlight.shadow-lift";
 
 fn scratch() -> TempDir {
+    private_dir().tempdir().unwrap()
+}
+
+// Temp space may be a different filesystem. Keep portable copies next to
+// Cargo's executable on Unix so stage_backend can link without a writer.
+fn package_dir() -> TempDir {
+    #[cfg(unix)]
+    if let Ok(dir) = private_dir().tempdir_in(Path::new(BIN).parent().unwrap()) {
+        return dir;
+    }
+    scratch()
+}
+
+fn private_dir() -> tempfile::Builder<'static, 'static> {
     let mut builder = tempfile::Builder::new();
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         builder.permissions(fs::Permissions::from_mode(0o700));
     }
-    builder.prefix("m7-library-").tempdir().unwrap()
+    builder.prefix("m7-library-");
+    builder
 }
 
 // Each portable test needs a different executable path, never different
@@ -167,25 +184,29 @@ fn tsuki_and_a_plugin_only_manager_share_a_profile_and_revision_checks() {
     let c = Cli::fresh();
     let bundle = scratch();
     let installed = install_filter(&c);
-    let manager = streaming_client::PluginManager::new(
-        "moonlight-7",
-        env!("CARGO_PKG_VERSION"),
-        streaming_client::ApplicationPaths {
-            private_data: Some(c.data_root()),
-            bundled_plugins: Some(bundle.path().to_owned()),
-        },
-    )
-    .unwrap();
-    let state = manager.state().unwrap();
+    let config = serde_json::json!({
+        "kind": "client",
+        "id": "moonlight-7",
+        "version": env!("CARGO_PKG_VERSION"),
+        "private_data": c.data_root(),
+        "bundled_plugins": bundle.path(),
+    });
+    let mut manager = Endpoint::open("managers", config.to_string().as_bytes()).unwrap();
+    let mut request = |args: &[&str]| {
+        manager
+            .call_json::<Value>("request", &args)
+            .map(|mut reply| reply["state"].take())
+    };
+    let state = request(&["state"]).unwrap();
     assert!(rows(&state, "providers").is_empty());
     assert_eq!(
         item(&state, "installed", FILTER),
         item(&installed, "installed", FILTER)
     );
-    let enabled = manager.set_enabled(FILTER, true).unwrap();
+    let enabled = request(&["enable", FILTER]).unwrap();
     let page_revision = page(&enabled, FILTER)["revision"].as_str().unwrap();
-    let edit = [("strength".to_string(), 21.into())].into_iter().collect();
-    manager.save_settings(FILTER, page_revision, &edit).unwrap();
+    let edit = r#"{"strength":21}"#;
+    request(&["save-settings", FILTER, page_revision, edit]).unwrap();
 
     let viewed = c.state();
     let plugin = item(&viewed, "installed", FILTER);
@@ -193,11 +214,12 @@ fn tsuki_and_a_plugin_only_manager_share_a_profile_and_revision_checks() {
     assert_eq!(plugin["config"]["strength"], 21);
     let old = page(&viewed, FILTER)["revision"].as_str().unwrap();
     c.state_after(&["configure", FILTER, r#"{"strength":42}"#]);
-    assert!(manager.save_settings(FILTER, old, &edit).is_err());
-    let latest = manager.state().unwrap();
+    let stale = request(&["save-settings", FILTER, old, edit]).unwrap_err();
+    assert!(stale.message.starts_with("stale_settings:"), "{stale}");
+    let latest = request(&["state"]).unwrap();
     assert_eq!(item(&latest, "installed", FILTER)["config"]["strength"], 42);
-    manager.set_enabled(FILTER, false).unwrap();
-    manager.uninstall(FILTER).unwrap();
+    request(&["disable", FILTER]).unwrap();
+    request(&["uninstall", FILTER]).unwrap();
     assert!(rows(&c.state(), "installed").is_empty());
 }
 
@@ -217,7 +239,10 @@ fn official_library_lifecycle_survives_independent_cli_launches() {
     );
     assert_eq!(
         item(&fresh, "providers", "core.grayscale")["version"],
-        streaming_client::RUNTIME_VERSION
+        Endpoint::open("viewer", b"{}")
+            .unwrap()
+            .call_json_empty::<String>("runtime.version")
+            .unwrap()
     );
 
     let installed = install_filter(&c);
@@ -277,7 +302,7 @@ fn page<'a>(state: &'a Value, id: &str) -> &'a Value {
 fn settings_survive_ui_swaps_and_reject_cross_owner_or_stale_writes() {
     use serde_json::json;
     let mut c = Cli::fresh();
-    let package = scratch();
+    let package = package_dir();
     c.exe = package.path().join(Path::new(BIN).file_name().unwrap());
     stage_backend(&c.exe);
     fs::write(package.path().join("portable.dat"), "").unwrap();
@@ -388,7 +413,7 @@ fn settings_survive_ui_swaps_and_reject_cross_owner_or_stale_writes() {
 fn portable_protocol_settings_require_a_valid_package_and_survive_replacement() {
     use serde_json::json;
     let mut c = Cli::fresh();
-    let package = scratch();
+    let package = package_dir();
     c.exe = package.path().join(Path::new(BIN).file_name().unwrap());
     stage_backend(&c.exe);
     fs::write(package.path().join("portable.dat"), "").unwrap();
@@ -444,7 +469,7 @@ fn portable_protocol_settings_require_a_valid_package_and_survive_replacement() 
 fn only_plugins_that_want_the_same_thing_need_a_choice() {
     use serde_json::json;
     let mut c = Cli::fresh();
-    let package = scratch();
+    let package = package_dir();
     c.exe = package.path().join(Path::new(BIN).file_name().unwrap());
     stage_backend(&c.exe);
     fs::write(package.path().join("portable.dat"), "").unwrap();
@@ -545,7 +570,7 @@ fn only_plugins_that_want_the_same_thing_need_a_choice() {
 fn settings_follow_the_selected_binding_and_require_explicit_schema_repair() {
     use serde_json::json;
     let mut c = Cli::fresh();
-    let package = scratch();
+    let package = package_dir();
     c.exe = package.path().join(Path::new(BIN).file_name().unwrap());
     stage_backend(&c.exe);
     let dir = package.path().join("core-plugins");
@@ -593,7 +618,7 @@ fn settings_follow_the_selected_binding_and_require_explicit_schema_repair() {
 
 #[test]
 fn portable_backend_and_enabled_package_move_together() {
-    let workspace = scratch();
+    let workspace = package_dir();
     let original = workspace.path().join("Original Package");
     let moved = workspace.path().join("Relocated Package");
     let name = Path::new(BIN).file_name().unwrap();

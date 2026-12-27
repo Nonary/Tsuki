@@ -524,9 +524,8 @@ dependencies = [
  "hex",
  "openssl",
  "serde_json",
- "streaming-client",
- "streaming-plugins",
- "streaming-updates",
+ "streaming-abi",
+ "streaming-sdk",
  "tempfile",
 ]
 
@@ -990,6 +989,30 @@ name = "stream-compat"
 version = "0.1.0"
 
 [[package]]
+name = "streaming-abi"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "getrandom 0.4.3",
+ "libc",
+ "roxmltree",
+ "serde",
+ "serde_json",
+ "stream-compat",
+ "streaming-client",
+ "streaming-host-services",
+ "streaming-plugins",
+ "streaming-updates",
+ "tsuki-sdk",
+ "vibeshine-network-reporting",
+ "vibeshine-portable",
+ "vibeshine-portable-session",
+ "vibeshine-sdk",
+ "vibeshine-sdk-sandbox",
+ "vibeshine-sdk-security",
+]
+
+[[package]]
 name = "streaming-client"
 version = "1.0.0"
 dependencies = [
@@ -1028,6 +1051,14 @@ version = "0.1.0"
 dependencies = [
  "libloading",
  "streaming-updates",
+]
+
+[[package]]
+name = "streaming-host-services"
+version = "0.1.0"
+dependencies = [
+ "vibeshine-network-reporting",
+ "vibeshine-sdk",
 ]
 
 [[package]]
@@ -1078,6 +1109,14 @@ dependencies = [
  "serde",
  "serde_json",
  "streaming-updates",
+]
+
+[[package]]
+name = "streaming-sdk"
+version = "1.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1241,6 +1280,61 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "vibeshine-network-reporting"
+version = "0.1.0"
+
+[[package]]
+name = "vibeshine-portable"
+version = "1.0.0"
+
+[[package]]
+name = "vibeshine-portable-session"
+version = "1.0.0"
+dependencies = [
+ "vibeshine-portable",
+ "vibeshine-sdk",
+]
+
+[[package]]
+name = "vibeshine-sdk"
+version = "0.7.0"
+dependencies = [
+ "rustix",
+ "semver",
+ "serde",
+ "serde_json",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "vibeshine-sdk-sandbox"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+ "serde",
+ "serde_json",
+ "vibeshine-sdk",
+ "vibeshine-sdk-security",
+ "vibeshine-worker-windows",
+]
+
+[[package]]
+name = "vibeshine-sdk-security"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "vibeshine-sdk",
+]
+
+[[package]]
+name = "vibeshine-worker-windows"
+version = "0.1.0"
+dependencies = [
+ "vibeshine-sdk",
+ "windows-sys 0.61.2",
+]
 
 [[package]]
 name = "walkdir"

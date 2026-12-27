@@ -1,26 +1,38 @@
+// Link the implementation into this process. All calls use the public C ABI.
+extern crate streaming_abi as _;
+use serde_json::json;
+use std::process::ExitCode;
+use streaming_sdk::Endpoint;
 const APP_ID: &str = "moonlight-7";
 
-fn register_updates() -> streaming_updates::Result<()> {
-    if std::env::var_os("STREAMING_MODULES").is_some() {
-        return Ok(());
-    }
-    // Share the SDK's validated per-user or portable profile. Keep signed core
-    // selections beside the plugin directory and trust only the compiled pins.
-    let profile = streaming_plugins::storage::ensure_plugin_root(&Default::default(), APP_ID)?;
-    streaming_updates::updater::register_channels(
-        include_str!("../../updates/channels.json"),
-        profile.with_file_name("module-channels.json"),
-    )
+fn register_updates() -> Result<(), Box<dyn std::error::Error>> {
+    let channels: serde_json::Value =
+        serde_json::from_str(include_str!("../../updates/channels.json"))?;
+    let mut updates = Endpoint::open("updates", b"{}")?;
+    updates.call_json::<bool>(
+        "register_client",
+        &json!({"id": APP_ID, "channels": channels}),
+    )?;
+    Ok(())
 }
 
-fn main() -> std::process::ExitCode {
+fn main() -> ExitCode {
     if let Err(error) = register_updates() {
         eprintln!("Tsuki could not initialize core updates ({error}). Using bundled modules.");
     }
-    streaming_client::Application::new("Tsuki", APP_ID)
-        .version(env!("CARGO_PKG_VERSION"))
-        .usbip_from_env("TSUKI_USBIP_DEVICE")
-        .haptics_probe_from_env("TSUKI_HAPTICS_PROBE")
-        .windows_launcher("UI/Moonlight7.exe")
-        .main()
+    let config = json!({
+        "name": "Tsuki", "id": APP_ID, "version": env!("CARGO_PKG_VERSION"),
+        "usbip_env": "TSUKI_USBIP_DEVICE", "haptics_probe_env": "TSUKI_HAPTICS_PROBE",
+        "windows_launcher": "UI/Moonlight7.exe"
+    });
+    match Endpoint::open("client", config.to_string().as_bytes())
+        .and_then(|mut client| client.call_json_empty::<bool>("main"))
+    {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(error) => {
+            eprintln!("Tsuki: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }
