@@ -21,6 +21,7 @@ only to show argument boundaries.
 | `trust ADDRESS FINGERPRINT` | Fetch again; add only if the fingerprint matches and this address is not already trusted. |
 | `refresh REPO` | Check this trusted repository for a newer index. Do not install updates. |
 | `remove-repo REPO` | Remove a third-party repository with no installed plugins. |
+| `channel ID REPO stable` / `channel ID REPO pre-release` | Save the channel for this plugin and repository. The change applies to future installs and updates. |
 | `install REPO ID` | Install a compatible package, initially disabled. |
 | `update ID` | Install a strictly newer version from this plugin’s trusted source. Keep settings and selection or reject the change. |
 | `enable ID` / `disable ID` | Change the saved selection for subsequent streams. |
@@ -87,6 +88,11 @@ Do not parse display strings to control operations. Allow newly added fields.
   strings `key`, `label`, `help`, `kind`; JSON `default`; integer-or-null
   `min`, `max`; string array `choices`. Unknown setting kinds are not executable.
   The `config` object contains the effective external settings, including defaults.
+* Both installed and available rows include `channel`. The default `stable`
+  excludes SemVer previews. With `pre-release`, the highest version across
+  both channels wins. A preview-only package stays visible on Stable with
+  `installable` set to false. Switching back never downgrades an installed
+  package. Removing a repository clears its channel choices.
 * Both plugin row types include strings `repo` (canonical address), `repoName`,
   `status` (display label), `reasonCode`, `reason`, `conflictingPreference`;
   booleans `enabled`,

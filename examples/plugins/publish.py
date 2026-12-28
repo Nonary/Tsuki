@@ -107,7 +107,7 @@ def publish(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--catalog", required=True, type=Path, help="source catalog JSON (sha256 is computed)")
-    parser.add_argument("--modules", required=True, type=Path, help="directory containing <plugin-id>/module.m7")
+    parser.add_argument("--modules", required=True, type=Path, help="directory containing <plugin-id>/module.m7 or <plugin-id>/pre-release.m7")
     parser.add_argument("--key", required=True, type=Path, help="path to your off-tree Ed25519 private key")
     parser.add_argument("--previous-key", type=Path, help="previous private key, ONLY for a planned rotation")
     parser.add_argument("--serial", required=True, type=int, help="increase with each publication")
