@@ -24,12 +24,13 @@ try {
     $env:QT_QPA_PLATFORM = 'offscreen'
     $env:QT_QUICK_BACKEND = 'software'
     [void](New-Item -ItemType File -Path 'portable.dat')
-    function Test-Companion([string]$Arguments) {
+    function Test-Companion([string]$Arguments, [switch]$Native) {
         $start = New-Object System.Diagnostics.ProcessStartInfo
         $start.FileName = "$dir\tsuki-ui-backend.exe"
         $start.WorkingDirectory = $dir
         $start.Arguments = $Arguments
         $start.UseShellExecute = $false
+        $start.EnvironmentVariables['M7_CORE_SANDBOX'] = if ($Native) { 'off' } else { 'on' }
         $start.RedirectStandardError = $true
         $start.RedirectStandardOutput = $true
         $proc = [Diagnostics.Process]::Start($start)
@@ -41,14 +42,21 @@ try {
             $outputText.Result + $errorText.Result
         } finally { $proc.Dispose() }
     }
-    Test-Companion 'plugins check-pacing --require-timing-proposals'
-    Test-Companion 'plugins check-media'
+    foreach ($check in 'plugins check-pacing --require-timing-proposals','plugins check-media') {
+        $isolated = Test-Companion $check
+        $native = Test-Companion $check -Native
+        $pattern = 'core\.tsuki: shared SDK User worker'
+        if ($native -match $pattern -or ($check -match 'check-pacing' -and
+            [regex]::Matches($isolated, $pattern).Count -ne 1)) {
+            throw "Unexpected core sandbox selection ($check)"
+        }
+    }
     $inventory = Test-Companion 'plugins list'
     if ($inventory -notmatch '(?m)^core\.launcher-ui\s+launcher-ui/1\s') {
         throw 'Missing launcher plugin'
     }
     Test-Companion 'fixture'
-    foreach ($check in '--smoke-test','--test-plugin-settings') {
+    foreach ($check in '--smoke-test','--smoke-test-native','--test-plugin-settings') {
         $start = New-Object System.Diagnostics.ProcessStartInfo
         $start.FileName = "$dir\UI\Tsuki.exe"
         $start.WorkingDirectory = "$dir\UI"

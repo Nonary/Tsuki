@@ -17,6 +17,14 @@ NavigableDialog {
     required property int kbps
     required property bool hdr
     property bool demo: false
+    property bool hosted: false
+    property var launchModel: ({actions: []})
+    // A provider can name the default action without duplicating Play.
+    readonly property var primaryAction: launchModel.actions.find(action => action.primary && action.available)
+    function actionText(action) {
+        return game && game.running && action.resume ? action.resume : action.label;
+    }
+    signal launchAction(var action)
     signal quitSessionRequested()
     signal playRequested()
     signal directRequested()
@@ -37,7 +45,10 @@ NavigableDialog {
     readonly property string cover: game ? game.boxart || "" : ""
 
     function step(item, delta) {
-        const rows = [play, quitSession, direct, hide, settings, sleep].filter(row => row.visible && row.enabled);
+        const extra = [];
+        for (let i = 0; i < launchActions.count; ++i)
+            extra.push(launchActions.itemAt(i));
+        const rows = [play, ...extra, quitSession, direct, hide, settings, sleep].filter(row => row && row.visible && row.enabled);
         const index = rows.indexOf(item) + delta;
         if (index < 0) close();
         else if (index < rows.length) rows[index].forceActiveFocus();
@@ -109,26 +120,50 @@ NavigableDialog {
                 }
                 ActionRow {
                     id: play
-                    objectName: "gamePlayButton"
-                    iconName: "play"; primary: true
+                    objectName: details.primaryAction ? details.primaryAction.id : "gamePlayButton"
+                    iconName: details.primaryAction ? details.primaryAction.icon : "play"
+                    primary: true
                     height: Style.px(58, details.hostWindow)
                     textAlignment: Text.AlignHCenter
-                    text: details.game && details.game.running ? qsTr("Resume") : qsTr("Play")
+                    text: details.primaryAction ? details.actionText(details.primaryAction)
+                          : details.launchModel.play ? details.launchModel.play
+                          : details.game && details.game.running ? qsTr("Resume") : qsTr("Play")
                     enabled: !!details.game
-                    onClicked: details.playRequested()
+                    onClicked: {
+                        if (details.primaryAction) details.launchAction(details.primaryAction);
+                        else details.playRequested();
+                    }
+                }
+                ConsoleText {
+                    visible: !!details.launchModel.message
+                    width: parent.width; text: details.launchModel.message || ""; role: "secondary"
+                    textFormat: Text.PlainText; wrapMode: Text.Wrap
+                }
+                Repeater {
+                    id: launchActions
+                    model: details.launchModel.actions.filter(action => !action.primary)
+                    delegate: ActionRow {
+                        required property var modelData
+                        objectName: modelData.id
+                        visible: !!modelData.available && (!modelData.appId ||
+                            (details.game && modelData.appId === details.game.appid))
+                        iconName: modelData.icon
+                        text: details.actionText(modelData)
+                        onClicked: details.launchAction(modelData)
+                    }
                 }
                 ActionRow {
                     id: quitSession
                     objectName: "gameQuitHostButton"
                     iconName: "error_outline"
-                    visible: !details.demo && !!details.game && details.game.running
-                    text: qsTr("Quit host game…")
+                    visible: !details.demo && !details.hosted && !!details.game && details.game.running
+                    text: details.launchModel.quit || qsTr("Quit host game…")
                     onClicked: details.quitSessionRequested()
                 }
                 ActionRow {
                     id: direct
                     iconName: details.game && details.game.appid === details.directId ? "toggle_on" : "toggle_off"
-                    visible: !details.demo
+                    visible: !details.demo && !details.hosted
                     text: qsTr("Direct launch") + (details.game && details.game.appid === details.directId ? qsTr(" · On") : qsTr(" · Off"))
                     enabled: !!details.game && !details.game.hidden
                     onClicked: details.directRequested()

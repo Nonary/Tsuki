@@ -23,7 +23,10 @@ NavigableDialog {
     // Immutable review snapshot, independent of the live address editor and
     // bridge preview (which is cleared when the trust request starts).
     property var review: ({})
+    property var releaseArgs: []
     readonly property bool managerBusy: !!manager && manager.busy
+    readonly property bool imported: screen === "repository" && !!row.address &&
+        (row.address.startsWith("release:") || row.address.startsWith("zip:"))
     readonly property bool repositoryScreen: screen === "address" || screen === "trust" || screen === "repository"
     readonly property bool removing: screen === "remove" || screen === "removeRepository"
     readonly property bool availableDetails: screen === "details" && !installedPlugin
@@ -50,6 +53,7 @@ NavigableDialog {
         row = data || {}; installedPlugin = installed; returnKey = key;
         // Pin this edit revision through progress, unrelated changes and retries.
         settingsPage = installed && manager.settingsPages ? manager.settingsPages.find(p => p.id === row.id) || null : null;
+        releaseArgs = []; source.prerelease = false; source.choice = 0;
         source.address = ""; review = {}; feedback = ""; advanced = false; reloadRequired = false;
         previousScreen = ""; screen = screenName;
         if (screen === "config") config.load(settingsPage || row);
@@ -74,7 +78,13 @@ NavigableDialog {
             source.addressControl.forceActiveFocus();
             return;
         }
-        startOperation("preview", [address]);
+        if (source.github) previewRelease(address, source.prerelease ? "prerelease" : "stable");
+        else { releaseArgs = []; startOperation("preview", [address]); }
+    }
+    function previewRelease(input, channel) {
+        releaseArgs = [input, channel];
+        source.choice = 0;
+        startOperation("preview", releaseArgs);
     }
     function startOperation(action, args) {
         if (!visible || pendingAction || managerBusy) return;
@@ -92,7 +102,7 @@ NavigableDialog {
         pendingAction = ""; pendingTarget = "";
         const matches = manager.action === action && manager.target === target;
         if (!matches || !manager.ok) {
-            if (action === "trust") { review = {}; showScreen("address"); }
+            if (action === "trust" || action === "install-release") { review = {}; showScreen("address"); }
             if (screen === "config" && (!matches || ["stale_settings", "timeout", "invalid_response",
                     "backend_unavailable", "reload_required"].includes(manager.code))) reloadRequired = true;
             feedback = matches && manager.message ? manager.message : qsTr("The request did not finish. Please try again.");
@@ -110,13 +120,17 @@ NavigableDialog {
             showScreen("config", previousScreen);
         } else if (action === "preview") {
             const p = manager.preview;
-            if (!p || !p.address || !p.fingerprint || p.official) {
+            if (!p || !p.address || !p.fingerprint || p.official || (releaseArgs.length && (!p.pin || !p.items || !p.items.length))) {
                 feedback = qsTr("Could not confirm this source’s identity. Check the address and try again.");
                 initialFocus(); return;
             }
             review = Object.assign({}, p);
             showScreen("trust");
         } else {
+            if (action === "install-release") {
+                returnKey = source.selected.id;
+                installedFromDetails(returnKey, review.address);
+            }
             if (action === "install") installedFromDetails(target, row.repo);
             close();
         }
@@ -148,6 +162,8 @@ NavigableDialog {
         if (pendingAction || managerBusy) return;
         if (reloadRequired) startOperation("state", []);
         else if (screen === "address") requestPreview();
+        else if (screen === "trust" && source.selected)
+            startOperation("install-release", releaseArgs.concat([review.pin, source.selected.id]));
         else if (screen === "trust" && review.address && review.fingerprint)
             startOperation("trust", [review.address, review.fingerprint]);
         else if (screen === "remove") startOperation("uninstall", [row.id]);
@@ -158,6 +174,11 @@ NavigableDialog {
         }
         else if (canInstall) startOperation("install", [row.repo, row.id]);
         else if (screen === "details" && adjustable) showScreen("config", "details");
+        else if (imported) {
+            releaseArgs = [];
+            source.address = row.address.startsWith("release:") ? row.address.slice(8) : "";
+            showScreen("address");
+        }
         else if (screen === "repository") startOperation("refresh", [row.address]);
     }
     function focusPrimary() { if (primary.visible && primary.enabled) primary.forceActiveFocus(); }
@@ -180,7 +201,7 @@ NavigableDialog {
         viewport.contentY = Math.max(0, Math.min(maxScroll(), viewport.contentY + direction * Math.max(px(40), viewport.height * 0.75)));
     }
     function stepFocus(direction) {
-        const all = [source.addressControl].concat(config.controls(), [details.updateControl, details.removeControl,
+        const all = [source.addressControl, source.channelControl, source.fileControl, source.choiceControl].concat(config.controls(), [details.updateControl, details.removeControl,
                      details.advancedControl, source.advancedControl, removeRepo, primary, cancelButton, reset]);
         const stops = all.filter(i => i && i.visible && i.enabled);
         if (!stops.length) return;
@@ -236,7 +257,7 @@ NavigableDialog {
                     PluginCopy {
                         objectName: "pluginEditorTitle"
                         role: "title"; maximumLineCount: 2; elide: Text.ElideRight
-                        text: dialog.screen === "address" ? qsTr("Add a repository") : dialog.screen === "trust" ? qsTr("Trust %1?").arg(dialog.review.name || qsTr("this source")) :
+                        text: dialog.screen === "address" ? qsTr("Install a plugin or add a repository") : dialog.screen === "trust" ? qsTr("Trust %1?").arg(dialog.review.name || qsTr("this source")) :
                               dialog.screen === "remove" ? qsTr("Uninstall %1?").arg(dialog.row.name || "") :
                               dialog.screen === "removeRepository" ? qsTr("Remove %1?").arg(dialog.row.name || "") : dialog.row.name || ""
                     }
@@ -315,8 +336,8 @@ NavigableDialog {
                     selected: false
                     text: dialog.reloadRequired ? qsTr("Reload") :
                           dialog.availableDetails ? (dialog.feedback && dialog.canInstall ? qsTr("Retry install") : qsTr("Install")) :
-                          dialog.screen === "address" ? qsTr("Review source") : dialog.screen === "trust" ? qsTr("Trust and add") :
-                          dialog.screen === "config" ? qsTr("Save settings") : dialog.screen === "repository" ? qsTr("Refresh") :
+                          dialog.screen === "address" ? qsTr("Review source") : dialog.screen === "trust" ? (source.selected ? qsTr("Trust and install") : qsTr("Trust and add")) :
+                          dialog.screen === "config" ? qsTr("Save settings") : dialog.imported ? qsTr("Check another release") : dialog.screen === "repository" ? qsTr("Refresh") :
                           dialog.screen === "remove" ? qsTr("Uninstall") : dialog.screen === "removeRepository" ? qsTr("Remove") : qsTr("Configure")
                     onClicked: dialog.activatePrimary()
                 }

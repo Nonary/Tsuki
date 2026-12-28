@@ -1,5 +1,13 @@
 # Package-owned core plugins
 
+## Choosing the execution mode
+
+On Linux and Windows, Tsuki runs stock policies in one [SDK User worker](decisions/0008-plugin-sandbox.md) per backend session by default. The client handles devices, networking and display. The launcher renders its compiled scene using a layout supplied by its companion. Other platforms use native mode.
+
+To use a trusted native replacement or an external launcher scene, clear **Settings → Diagnostics → Sandbox core plugins** and restart. Package code then runs with full client access. To select native mode for a single direct backend command, set `M7_CORE_SANDBOX=off` in its environment. This choice leaves [unsigned Linux filters](plugins.md#local-linux-filters) isolated.
+
+Core bindings can omit `privileges` or declare `"privileges":{"level":"user","required":[],"optional":[]}`. Requests for elevation or extra operations, including optional ones, are rejected. The SDK [callback policy](../sdk/runtime/src/plugins/authority.rs) checks which command may invoke each role. Its worker sandbox separately enforces process isolation.
+
 ## Updating a core module
 
 Open **Settings → About → Core module updates**. Check all configured
@@ -24,21 +32,23 @@ tsuki demo-video --stats
 tsuki modules rollback client.hud
 ```
 
-Reopen the player after rollback. Changes to `client.launcher-input` and
-`core.launcher-ui` apply when the launcher next starts. The launcher keeps
+Reopen the player after rollback. A new launcher process can pick up
+`client.launcher-input`. The external `core.launcher-ui` resource requires
+native mode. Updating a native library or RCC does not replace a policy or
+scene compiled into the application. The launcher keeps
 the recovery editor, focus handling and saved user preferences. The UI resource
 can change the defaults for unset preferences. A replacement scene must use
 the installed Qt bridge. Keep the bundled RCC and its versioned binding in place.
 
 ## Package bindings
 
-Each **slot** is a versioned operation. A distributor selects its implementation by shipping a binding and its artifact together. A DLL, shared object or QML scene runs with the privileges of the application. Use a package writable only by trusted users. A [repository](plugins.md) can supply signed data for a reviewed operation. It cannot select or install executable providers.
+Each **slot** is a versioned operation. A distributor selects its implementation by shipping a binding and its artifact together. In native mode a DLL, shared object or QML scene runs with the privileges of the application. Use a package writable only by trusted users. A [repository](plugins.md) can supply signed data for a reviewed operation. It cannot select or install executable providers.
 
 [Build a working filter and swap the UI](../examples/providers/README.md) without changing the host. All providers can declare [portable settings](plugin-protocol.md#portable-plugin-settings). The backend owns validation and storage, so a different UI can render the same controls or delegate to the host editor.
 
 | Contract | Binding in `core-plugins/` | ID family | Default when absent |
 | --- | --- | --- | --- |
-| `launcher-ui/1` | `launcher-ui.json` | `core.launcher-ui` | Normal Qt startup fails. The standalone settings window still works. |
+| `launcher-ui/1` | `launcher-ui.json` | `core.launcher-ui` | The recovery window offers Diagnostics. The standalone settings window still works. |
 | [`host-provider/1`](../sdk/runtime/stream-providers.md) | `host-provider.json` | `core.host-provider` | Linked GameStream discovery, pairing, library and authorization |
 | [`session-provider/1`](../sdk/runtime/stream-providers.md) | `session-provider.json` | `core.session-provider` | Linked GameStream negotiation and transport |
 | [`client-protocol/1`](client-protocol.md) | `client-protocol.json` | `core.client-protocol` | Standard paired requests, library rows and stream negotiation |
@@ -59,7 +69,7 @@ All but three of these contracts can hold [several plugins](#run-several-plugins
 
 Select both streaming providers together. The viewer lends the session provider [`stream-io/1`](../sdk/runtime/stream-providers.md#stream-io) during callbacks. It needs no binding. The `client-protocol/1` and `session-hooks/1` extensions apply to GameStream.
 
-The launcher reads `core-plugins/` beside the Qt executable. The other slots live beside the backend. On Windows the launcher directory is `UI/` under the package root. The launcher artifact uses `.rcc`, client protocol uses `.json`, pacing uses `.dll`, and native media providers use the platform extension `.dll`, `.so` or `.dylib`. Use the exact ID as the filename stem, with no `lib` prefix.
+The launcher reads `core-plugins/` beside the Qt executable. The other slots live beside the backend. On Windows the launcher directory is `UI/` under the package root. The launcher artifact uses `.rcc`, client protocol uses `.json`, and native pacing and media providers use the platform extension `.dll`, `.so` or `.dylib`. Use the exact ID as the filename stem, with no `lib` prefix.
 
 A UTF-8 JSON binding includes `contract`, `id`, a plain-text `name`, an optional implementation `version` (SemVer) and optional `settings`. The limit is 4 KiB for launcher and pacing bindings and 64 KiB for each other slot.
 
@@ -73,7 +83,7 @@ To substitute another implementation, ship it in the same slot directory with
 the same contract, change the binding, and start a new viewer or launcher. Use
 the ID family or append dot-separated, lowercase `[a-z][a-z0-9-]*` components
 (up to 64 characters for the whole ID). The host derives the filename from the
-ID and slot; there are no paths, URLs or search directories in the binding.
+ID and slot. A source URL identifies a release and never supplies a library path.
 For example `core.launcher-ui.compact` selects `core.launcher-ui.compact.rcc`.
 Neither host scans downloaded modules or takes a provider path from the host PC
 being streamed. A running instance keeps the provider it opened.
@@ -91,14 +101,14 @@ to check linked IDs. Add `--qt PATH` for a Qt build with the launcher binding.
 The package still determines the provider ID, contract and settings. With the
 same absolute `STREAMING_MODULES` configuration as the viewer, use
 `tsuki modules check client.vrr`, then `tsuki modules update client.vrr`.
-A new viewer process picks up the verified library. Use
+In native mode a new viewer process picks up the verified library. Use
 `tsuki modules rollback client.vrr` to select the previous version.
 
 ## Run several plugins together
 
 Install as many as you like. There is no order to set. Give each extra plugin its own binding, `<slot>.<name>.json`, with the ID `<family>.<name>`. For example `video-draw.zoom.json` binds `core.video-draw.zoom`. The plain `<slot>.json` still works beside them. Each contract holds up to 16.
 
-Most plugins never meet. Those that want to control the same thing alone **claim** it, in the `claims` list of the binding:
+Use the binding’s `claims` map to declare which operations a provider needs. An older list of claims defaults to exclusive control.
 
 | Contract | With several plugins | Claims |
 | --- | --- | --- |
@@ -107,18 +117,40 @@ Most plugins never meet. Those that want to control the same thing alone **claim
 | `session-hooks/1` | Each has its own thread and queue. A slow one loses only its own events. | None |
 | `desktop-input/1` | An event goes to the layer under it, then to the plugin that claimed it, then to the game. | `input.keys`, `input.mouse`, `input.touch`, or one key such as `input.key.F8`, by its SDL scancode name. One key wins over all keys. All three groups by default. An empty list only watches. |
 | `client-protocol/1` | The [declarations merge](client-protocol.md#several-files). | Found from the declarations |
-| `video-pacing/1`, `video-filter/1`, `video-decode/1`, `video-render/1`, `video-repair/1`, `controller-source/1`, `audio-output/1`, `data-output/1` | One runs. | The contract itself. Nothing to declare. |
+| `video-pacing/1`, `video-filter/1`, `video-decode/1`, `video-render/1`, `video-repair/1`, `controller-source/1`, `audio-output/1`, `data-output/1` | One runs by default. Pacing and filters can opt into stacking. | Contract name without `/1`. |
 
 `launcher-ui/1`, `host-provider/1` and `session-provider/1` are part of the application package and hold exactly one.
 
-If two plugins claim the same thing and neither supports the other, the user picks one under **Settings → Plugins → Core**. The launcher asks only then. Until there is an answer, the plugin bound by the plain `<slot>.json` runs, or none of them. A plugin that is not picked does not run at all, except that a desktop mapper keeps its other claims. Other launchers can use [`choose`](plugin-protocol.md).
+If plugins cannot share a claim, the user picks one under **Settings → Plugins → Core**. The launcher asks only then. Until there is an answer, the plugin bound by the plain `<slot>.json` runs, or none of them. A plugin that is not picked does not run at all, except that a desktop mapper keeps its other claims. Other launchers can use [`choose`](plugin-protocol.md).
+
+### Stack an operation
+
+For a shared operation, each claimant must declare the same operation as `stackable`, for example `"claims":{"picture.effect":"stackable"}`. The provider starts before its consumer. Stable IDs break ties. Input mappers can pass an event onward with `M7_DESKTOP_DEFAULT`. A wrapper can use the existing `m7_support_v1` continuation. Stock VRR claims `video-pacing` exclusively.
+
+A plugin can release one claim to a compatible direct dependency while keeping its other operations.
+
+```json
+{
+  "claims": {"picture.view": "exclusive"},
+  "optionalDependencies": {"https://github.com/Example/Zoom": "^2"},
+  "yieldTo": {"picture.view": "https://github.com/Example/Zoom"}
+}
+```
+
+When Zoom is unavailable the fallback keeps its claim. Use `dependencies` for a required provider. Only a direct dependency can supply custom API tables declared in `provides`. See [SDK dependency metadata](../sdk/plugins.md#identify-a-plugin).
+
+### Pin packaged releases
+
+Give each published binding a stable GitHub `source`, a semantic `version` and its full 40-character Git `commit`. Run `tsuki plugins lock` in the assembled distribution and review the JSON before placing it in `core-plugins/plugins.lock.json` beside the backend. Use `tsuki plugins lock COMMIT` only when bindings without their own revision all come from that one repository. The optional lock pins the source, version, revision and artifact digest. It does not authenticate the publisher. Regenerate it after changing the package, including when replacing older separate GPU workers with the embedded worker.
 
 ### Support another plugin
+
+Legacy `supports` declarations apply only when none of the competing bindings uses a claim map or dependency declarations. They cannot override an explicit exclusive claim.
 
 Your plugin can work with another one that wants the same thing. You declare it. The other author has nothing to do.
 
 ```json
-{"contract":"video-pacing/1","id":"core.vrr.cushion","version":"1.0.0","name":"Extra cushion","supports":{"core.vrr":">=1.9, <2"}}
+{"contract":"video-filter/1","id":"core.video-filter.tint","version":"1.0.0","name":"Tint","supports":{"core.video-filter.levels":"^1.0"}}
 ```
 
 Name the versions you tested, with a comma between two conditions. `^1.9` and `*` work too. A plugin without a version only matches `*`. Outside the range the user has to pick again. This works for `video-pacing/1`, `video-filter/1`, `video-draw/1`, `desktop-input/1` and `client-protocol/1`.
@@ -132,8 +164,6 @@ Name the versions you tested, with a comma between two conditions. `^1.9` and `*
 A `desktop-input/1` plugin needs no export. It returns `M7_DESKTOP_DEFAULT` and the event goes on to the next one. A `client-protocol/1` file has no code, so support means that [its declarations replace the shared ones](client-protocol.md#several-files).
 
 With more than two plugins, one has to support all the others, directly or through another one. If B supports A and C supports B, they run as C, B, A. If B and C both support A but not each other, the user picks one of them and A runs behind it. A plugin can also support two that do not know each other, and then has to implement everything itself.
-
-The [cushion example](https://github.com/Nonary/Streaming-SDK/blob/main/client/examples/pacing/cushion.c) moves the time that `core.vrr` picks, and the [vignette example](https://github.com/Nonary/Streaming-SDK/blob/main/client/examples/draw/vignette.c) adds to another effect.
 
 ### Share a library, fail safely
 
@@ -308,9 +338,9 @@ ID so GPU and display callbacks can arrive in either order.
 
 ### Build and verify
 
-Build the Windows package using the handoff instructions.
+See the [Windows dependencies](windows-media.md).
 `sdk\modules\client\core-vrr\build.cmd` installs the pacing slot in
-`backend-target\release`; qmake builds the UI slot beside `Tsuki.exe`.
+`backend-target\release`. For frame smoothing, build `sdk\modules\client\core-repair\build.cmd` as well. Qmake builds the UI slot beside `Tsuki.exe`.
 The Windows installer stages each selected binding and artifact from the build
 outputs. It checks pacing and media ABIs, the backend fixture, the chosen scene
 and the embedded settings editor before promotion. Use

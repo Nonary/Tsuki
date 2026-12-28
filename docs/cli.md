@@ -24,7 +24,7 @@ exits successfully instead of opening the library. Cancelling before connection
 or a playback error is not a successful session. Local disconnect leaves the
 host app alone.
 
-`tsuki quit IP[:PORT]` uses the authenticated pairing to end the running app. On Windows, `quit --search` loads the selected host's library and asks for confirmation. `start` resumes the selected app if the paired host reports it running. It will not quit another app to start your selection. For direct `stream` commands, `--launch` and `--resume` can require one action rather than choosing from current host status. See ADR 0004.
+`tsuki quit IP[:PORT]` uses the authenticated pairing to end the running app. On Windows, `quit --search` loads the selected host's library and asks for confirmation. `start` resumes the selected app if the paired host reports it running. It will not quit another app to start your selection. For direct `stream` commands, `--launch` and `--resume` can require one action rather than choosing from current host status. See [transport selection](../sdk/runtime/stream-providers.md#choosing-a-gamestream-transport).
 
 `tsuki list-apps IP[:PORT]` uses the saved pairing and pinned HTTPS. It
 writes one full decimal ID, tab and quoted, escaped title per app to stdout;
@@ -33,6 +33,14 @@ an empty catalog produces no output. It does not open a GUI. The original
 independent identity check on either platform, use `pair IP[:PORT] HOST-ID
 SHA256-FINGERPRINT` with values verified on the host. This explicit form
 and `stream IP[:PORT] APP-ID` do not require a launcher.
+
+## Select a desktop
+
+For a paired Amaterasu console with [Multiseat](plugins.md#multiseat) and a managed desktop, run `tsuki stream IP:PORT APP-ID --seat=isolated`. The client checks the selected game against the paired library and asks the isolated session whether to launch or resume. A refusal stops the request. Use `--seat=console` to explicitly select the console. A legacy `--seat=isolated:PORT` requires an independently paired host on that port.
+
+## Check fixture cadence
+
+For a local diagnostic, `tsuki video-fixture CLIP --absolute-pacing` counts elapsed deadlines before each wait at the configured frame rate. Combine it with `--wayland-feedback` for a [Wayland trace](linux-runbook.md#check-wayland-presentation-feedback).
 
 ## Forward a USB device
 
@@ -79,7 +87,7 @@ Use `{}` to reset that owner. A stale revision requires a fresh read. Saving a
 page leaves enablement and running sessions unchanged. See the
 [portable settings protocol](plugin-protocol.md#portable-plugin-settings) and
 [Python example](../sdk/client/examples/providers/settings.py). The media check loads
-the selected package libraries for an ABI check without opening any devices.
+the selected package libraries for an ABI check without opening any devices. For trusted native providers, use [native mode](core-plugins.md#choosing-the-execution-mode).
 
 ## Offline verification
 

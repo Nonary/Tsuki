@@ -29,7 +29,8 @@ TestCase {
         tryCompare(shell, "active", true);
     }
     function control(name) {
-        const item = findChild(shell, name);
+        // Repeater delegates belong to the popup's visual tree.
+        const item = findChild(shell, name) || findChild(findChild(shell, "gameDetails").contentItem, name);
         verify(item !== null, "Missing control: " + name);
         return item;
     }
@@ -39,6 +40,55 @@ TestCase {
     }
     function game(id, name, running) {
         return {appid: id, name, running, hidden: false, boxart: ""};
+    }
+    function test_hosted_exit_preserves_only_actual_failures() {
+        shell.cliRequest = {serviceEndpoint: "127.0.0.1:48089"};
+        verify(shell.hosted);
+        shell.browse(shell.cliRequest.serviceEndpoint);
+        services.backend.snapshot("PC", [game("42", "Game", false)], "42");
+        services.backend.done(true);
+        shell.task = "stream";
+        shell.note = "Media connection failed";
+        services.backend.done(false);
+        compare(shell.task, "refresh-library");
+        services.backend.done(true);
+        compare(shell.note, "Media connection failed");
+
+        shell.task = "stream";
+        services.backend.done(true);
+        compare(shell.task, "refresh-library");
+        services.backend.done(true);
+        compare(shell.note, "");
+
+        shell.cliRequest = {};
+        shell.task = "stream";
+        services.backend.done(true);
+        services.backend.done(true);
+        compare(shell.note, "Viewer closed. No host quit was requested.");
+    }
+
+    function test_worker_navigation_uses_stable_page_ids() {
+        // A different order must change navigation without changing which
+        // settings or actions are associated with each ID.
+        shell.launcherLayout = {
+            sections: [2, 0, 1], attached: [0, 1, 2], detached: [2, 0],
+            categories: [0, 5, 1, 2, 3, 4, 6, 7, 8],
+            modes: [0, 1, 2, 2, 2, 2, 0, 1, 0, 0, 1, 0, 2, 2, 2, 2, 2, 2]
+        };
+        wait(0); // let the header repeater replace its initial delegates
+        shell.focusNavigation();
+        tryVerify(() => shell.activeFocusItem?.objectName === "pcsTab");
+        compare(shell.activeFocusItem.index, 1);
+        shell.cycle(1);
+        tryCompare(shell, "route", "settings");
+        shell.stepCategory(1);
+        compare(shell.category, 5);
+        compare(control("settingsCategoryList").currentItem.text, "Diagnostics");
+        shell.hostName = "Test PC";
+        shell.cycle(1);
+        compare(shell.route, "pcs");
+        shell.cycle(1);
+        compare(shell.route, "library");
     }
     function test_manual_address_validation_and_focus() {
         const list = control("pcList"), field = control("addressField");
@@ -363,13 +413,46 @@ TestCase {
         const dialog = control("pairing");
         tryCompare(dialog, "opened", true);
         services.backend.pairingPin("1234");
+        compare(control("pairQr").visible, false);
+        services.backend.pairingQr("10".repeat(1012) + "1", 45);
+        tryCompare(control("pairQr"), "visible", true);
+        compare(control("pairPin").text, "1234");
+        verify(control("pairPin").visible);
         services.backend.message("Host rejected the request");
         services.backend.done(false);
         compare(dialog.opened, true);
         compare(dialog.failure, "Host rejected the request");
+        compare(dialog.qr, "");
+        tryCompare(control("cancelPairing"), "activeFocus", true);
         compare(dialog.pin, "");
         keyClick(Qt.Key_Return);
         tryCompare(dialog, "visible", false);
+    }
+    function test_diagnostics_controls_core_isolation_only_after_restart() {
+        shell.navigate("settings");
+        tryCompare(control("settingsCategoryList").currentItem, "activeFocus", true);
+        shell.stepCategory(shell.categories.indexOf("Diagnostics"));
+        verify(!findChild(shell, "sandboxedPluginsToggle"));
+        verify(!control("pluginGuestAdminToggle").visible && !control("pluginGpu").visible);
+        shell.enterRows();
+        tryCompare(control("testModeToggle"), "activeFocus", true);
+        const core = control("sandboxCorePluginsToggle");
+        keyClick(Qt.Key_Down);
+        tryCompare(core, "activeFocus", true);
+        verify(core.checked && !core.pending);
+        keyClick(Qt.Key_Return);
+        tryCompare(services.prefs, "sandboxCorePlugins", false);
+        verify(core.pending && services.prefs.activeCoreSandbox);
+        verify(core.description.includes("Restart") && core.description.includes("full client access"));
+        compare(services.prefs.pluginGuestAdmin, false);
+        compare(services.prefs.pluginGpu, "");
+        services.prefs.activeCoreSandbox = false;
+        verify(!core.pending);
+        keyClick(Qt.Key_Return);
+        tryCompare(services.prefs, "sandboxCorePlugins", true);
+        verify(core.pending && !services.prefs.activeCoreSandbox);
+        keyClick(Qt.Key_Down);
+        tryVerify(() => !core.activeFocus);
     }
     function test_providers_are_read_only_diagnostics() {
         const manager = services.backend.plugins;
@@ -575,7 +658,7 @@ TestCase {
         shell.restoreStreamSettings();
         verify(shell.play("42"));
         verify(backend.lastArgs.includes("--mode=1280x720x" + data.expected));
-        verify(backend.lastArgs.includes("--vrr=1,1000,9950,120,500,1"));
+        verify(backend.lastArgs.includes("--vrr=1,8ms,9950,120,500,1"));
         backend.done(true);
     }
     function test_ultra_low_latency_request_data() {
@@ -688,6 +771,75 @@ TestCase {
         verify(backend.lastArgs.includes(Qt.platform.os === "linux" ? "--presentation=borderless,1,0" : "--presentation=fullscreen,1,0"));
         backend.done(true);
     }
+    function test_vrr_budget_data() {
+        return [{tag:"low", index:0, ms:4, goal:9900, old:500, seconds:60},
+                {tag:"balanced", index:1, ms:8, goal:9950, old:1000, seconds:120},
+                {tag:"smooth", index:2, ms:16, goal:9995, old:4000, seconds:300}];
+    }
+    function test_vrr_budget(data) {
+        const backend = services.backend;
+        const history = Qt.platform.os === "linux" ? 120 : data.seconds;
+        const suffix = "," + data.goal + "," + history + ",500,0";
+        backend.vrrSettings[""] = [1,data.old,data.goal,data.seconds,500,0].join(",");
+        shell.restoreStreamSettings();
+        shell.route = "settings";
+        shell.category = 0;
+        const preset = control("vrrPreset"), buffer = control("vrrBuffer");
+        compare(preset.currentIndex, data.index);
+        compare(buffer.value, data.ms);
+        // Edit one row through the same controller editor users confirm.
+        LauncherNavigation.inputMethod = "controller";
+        buffer.settingsRowHost.forceActiveFocus();
+        keyClick(Qt.Key_Return);
+        const editor = control("settingsValueEditor");
+        tryCompare(editor, "opened", true);
+        keyClick(Qt.Key_Right);
+        keyClick(Qt.Key_Return);
+        tryCompare(editor, "opened", false);
+        compare(preset.currentIndex, 3);
+        compare(backend.vrrSettings[""], "1," + (data.ms + 1) + "ms" + suffix);
+        shell.restoreStreamSettings();
+        compare(buffer.value, data.ms + 1);
+        compare(preset.currentIndex, 3);
+        preset.currentIndex = data.index;
+        preset.activated(data.index);
+        compare(backend.vrrSettings[""], "1," + data.ms + "ms" + suffix);
+        compare(buffer.value, data.ms);
+        compare(preset.currentIndex, data.index);
+    }
+    function test_vrr_legacy_custom_preserves_other_settings() {
+        const backend = services.backend;
+        backend.vrrSettings[""] = "1,500,9900,90,750,0,1";
+        shell.restoreStreamSettings();
+        compare(control("vrrPreset").currentIndex, 3);
+        control("vrrHistory").settingsCommitted(100);
+        compare(backend.vrrSettings[""], "1,500,9900,100,750,0");
+        control("vrrBuffer").settingsCommitted(12);
+        compare(backend.vrrSettings[""], "1,12ms,9900,100,750,0");
+        shell.restoreStreamSettings();
+        compare(control("vrrBuffer").value, 12);
+        compare(control("vrrPreset").currentIndex, 3);
+    }
+    function test_vrr_custom_launch_preserves_rate_and_low_latency_target() {
+        const ep = "192.0.2.67", backend = services.backend;
+        const history = Qt.platform.os === "linux" ? 120 : 60;
+        const suffix = ",9900," + history + ",500,0";
+        backend.profiles[ep] = {fps:157, fpsPreset:"custom"};
+        backend.vrrSettings[ep] = "1,500" + suffix;
+        shell.browse(ep);
+        backend.snapshot("PC", [game("42", "Game", false)], "42");
+        backend.done(true);
+        shell.restoreStreamSettings();
+        compare(control("vrrPreset").currentIndex, 0);
+        compare(control("vrrBuffer").value, 4);
+        control("vrrBuffer").settingsCommitted(7);
+        shell.restoreStreamSettings();
+        compare(control("vrrPreset").currentIndex, 3);
+        verify(shell.play("42"));
+        verify(backend.lastArgs.includes("--mode=1280x720x157"));
+        verify(backend.lastArgs.includes("--vrr=1,7ms" + suffix));
+        backend.done(true);
+    }
     function test_vrr_timing_inline_with_vsync_off() {
         const backend = services.backend;
         backend.vrrSettings[""] = "0,1000,9950,120,500,1,1";
@@ -704,21 +856,21 @@ TestCase {
         verify(!pace.enabled);
         sync.toggle(); sync.toggled();
         verify(toggle.enabled && judder.enabled && preset.enabled);
-        compare(backend.vrrSettings[""], "1,1000,9950,120,500,1");
+        compare(backend.vrrSettings[""], "1,8ms,9950,120,500,1");
         const buffer = control("vrrBuffer");
-        const maximum = Qt.platform.os === "linux" ? 6000 : 4000;
+        const maximum = 50;
         compare(buffer.to, maximum);
-        compare(buffer.validator.top, maximum / 1000);
+        compare(buffer.stepSize, 1);
         buffer.settingsCommitted(maximum);
-        compare(backend.vrrSettings[""], "1," + maximum + ",9950,120,500,1");
+        compare(backend.vrrSettings[""], "1," + maximum + "ms,9950,120,500,1");
         compare(preset.currentIndex, 3);
         const history = Qt.platform.os === "linux" ? 120 : 60;
         preset.currentIndex = 2;
         preset.activated(2);
-        compare(backend.vrrSettings[""], "1,4000,9995," + (Qt.platform.os === "linux" ? 120 : 300) + ",500,1");
+        compare(backend.vrrSettings[""], "1,16ms,9995," + (Qt.platform.os === "linux" ? 120 : 300) + ",500,1");
         preset.currentIndex = 0;
         preset.activated(0);
-        compare(backend.vrrSettings[""], "1,500,9900," + history + ",500,1");
+        compare(backend.vrrSettings[""], "1,4ms,9900," + history + ",500,1");
         LauncherNavigation.inputMethod = "controller";
         target.settingsRowHost.forceActiveFocus();
         keyClick(Qt.Key_Return);
@@ -728,10 +880,9 @@ TestCase {
         keyClick(Qt.Key_Return);
         tryCompare(editor, "opened", false);
         compare(preset.currentIndex, 3);
-        compare(backend.vrrSettings[""], "1,500,9950," + history + ",500,1");
+        compare(backend.vrrSettings[""], "1,4ms,9950," + history + ",500,1");
         judder.toggle(); judder.toggled();
-        compare(backend.vrrSettings[""], "1,500,9950," + history + ",500,0");
-        compare(backend.vrrSettings[""], "1,500,9950," + history + ",500,0");
+        compare(backend.vrrSettings[""], "1,4ms,9950," + history + ",500,0");
         toggle.toggle(); toggle.toggled();
         verify(!preset.visible && !judder.visible);
         sync.toggle(); sync.toggled();
@@ -954,6 +1105,10 @@ TestCase {
         waitForPolish(root);
         const primary = control("pcPrimary"), options = control("pcOptionsButton");
         verify(primary.visible && options.visible);
+        // The root can be settled while the newly visible action row and
+        // its containing column still have their empty-state positions.
+        waitForPolish(title.parent);
+        waitForPolish(primary.parent);
         verify(origin(title).y + title.height <= origin(primary).y);
         verify(origin(primary).x + primary.width <= origin(options).x);
         verify(origin(options).x + options.width <= root.width);
@@ -1095,6 +1250,180 @@ TestCase {
         compare(control("recentShelf").currentApp().running, false);
         tryCompare(quit, "visible", false);
         compare(backend.requests, 5);
+    }
+    function test_hosted_multiseat_details_data() {
+        return [
+            {tag: "launch", running: false, text: "Launch in isolated session"},
+            {tag: "resume", running: true, text: "Resume isolated session"}
+        ];
+    }
+    function test_hosted_multiseat_details(data) {
+        const backend = services.backend;
+        shell.cliRequest = {serviceEndpoint: "127.0.0.1:48089"};
+        backend.seatState = {state: "local", port: 0, always: false};
+        shell.browse(shell.cliRequest.serviceEndpoint);
+        backend.snapshot("Studio", [game("42", "Orbit", data.running)], "42");
+        backend.done(true);
+        tryCompare(control("allGamesShelf"), "activeFocus", true);
+        waitForPolish(control("footerOptions").parent);
+        if (data.running) keyClick(Qt.Key_Menu);
+        else click(control("footerOptions"));
+        const dialog = control("gameDetails");
+        tryCompare(dialog, "opened", true);
+        const isolated = control("gameIsolated");
+        verify(isolated.visible && isolated.enabled);
+        compare(isolated.text, data.text);
+        tryCompare(isolated, "activeFocus", true);
+        verify(!findChild(dialog.contentItem, "gameConsole"));
+        verify(!findChild(dialog.contentItem, "gamePlayButton"));
+        waitForPolish(isolated.parent);
+        if (data.running) keyClick(Qt.Key_Return);
+        else click(isolated);
+        tryCompare(backend, "command", "stream");
+        compare(backend.lastArgs[0], "42");
+        compare(backend.lastArgs.filter(arg => arg.startsWith("--seat=")), ["--seat=isolated"]);
+        verify(!backend.lastArgs.includes("--launch") && !backend.lastArgs.includes("--resume"));
+        compare(backend.seatState.always, false);
+        backend.done(false);
+    }
+    function test_launch_context_is_per_client_and_preserves_preferences() {
+        const endpoint = "127.0.0.1:48089";
+        const backend = services.backend;
+        backend.seatState = {state: "local", port: 0, always: true};
+        shell.browse(endpoint);
+        backend.snapshot("Studio", [game("42", "Orbit", false)], "42");
+        backend.done(true);
+        verify(Object.isFrozen(shell.launchContext));
+        verify(!shell.launchContext.hosted);
+        verify(shell.launchModel.actions.some(a => a.choice === "console" && a.available));
+        verify(shell.launchModel.preference.checked);
+        shell.cliRequest = {serviceEndpoint: endpoint};
+        verify(shell.launchContext.hosted);
+        verify(!shell.launchModel.actions.some(a => a.choice === "console"));
+        verify(!shell.launchModel.preference.visible);
+        verify(!!shell.launchModel.prepare("console").error);
+        compare(shell.launchModel.prepare("").replace, "--seat=isolated");
+        const snapshot = shell.launchSnapshot;
+        shell.launchSnapshot = shell.launchModel.withdrawn;
+        verify(!!shell.launchModel.prepare("").error);
+        verify(shell.launchModel.suppressAutomatic);
+        shell.launchSnapshot = snapshot;
+        shell.cliRequest = {};
+        verify(!shell.launchContext.hosted);
+        compare(shell.launchModel.prepare("console").append, "--seat=console");
+        verify(shell.launchModel.preference.checked);
+    }
+    function test_hosted_multiseat_unavailable() {
+        const backend = services.backend;
+        shell.cliRequest = {serviceEndpoint: "127.0.0.1:48089"};
+        for (const state of ["disabled", "console-only", "ready"]) {
+            backend.seatState = {state, port: state === "ready" ? 48189 : 0};
+            shell.browse(shell.cliRequest.serviceEndpoint);
+            backend.snapshot("Studio", [game("42", "Orbit", false)], "42");
+            backend.done(true);
+            verify(!shell.play("42", "isolated"));
+            verify(shell.note.length > 0);
+            compare(backend.command, "ui-library-v3");
+            verify(!shell.launchModel.actions.some(a => a.available && a.choice));
+        }
+    }
+    function test_multiseat_launch_data() {
+        return [
+            {tag: "local-isolated", local: true, action: "gameIsolated", always: false, expected: "--seat=isolated"},
+            {tag: "local-default", local: true, action: "gamePlayButton", always: true, expected: "--seat=isolated"},
+            {tag: "local-console", local: true, action: "gameConsole", always: true, expected: "--seat=console"},
+            {tag: "console-default", action: "gamePlayButton", always: false, expected: "--seat=console"},
+            {tag: "isolated-override", action: "gameIsolated", always: false, expected: "--seat=isolated:48189"},
+            {tag: "isolated-default", action: "gamePlayButton", always: true, expected: "--seat=isolated:48189"},
+            {tag: "console-override", action: "gameConsole", always: true, expected: "--seat=console"}
+        ];
+    }
+    function test_quit_isolated_keeps_same_console_title_separate() {
+        const backend = services.backend;
+        const generation = "1234567890abcdef1234567890abcdef";
+        backend.seatState = {state: "local", port: 0, isolatedGame: "42", generation: generation};
+        shell.browse("192.0.2.63");
+        backend.snapshot("Studio", [game("42", "Orbit", true), game("43", "Other", false)], "42");
+        backend.done(true);
+        shell.showDetails("43");
+        tryCompare(control("gameDetails"), "opened", true);
+        verify(!control("gameQuitIsolatedButton").visible);
+        control("gameDetails").close();
+        tryCompare(control("gameDetails"), "visible", false);
+        shell.showDetails("42");
+        tryCompare(control("gameDetails"), "opened", true);
+        verify(control("gameQuitHostButton").visible);
+        verify(control("gameQuitIsolatedButton").visible);
+        control("gameQuitIsolatedButton").clicked();
+        tryCompare(control("quitHostSession"), "opened", true);
+        compare(control("quitHostSession").title, "Quit isolated game?");
+        tryVerify(() => shell.activeFocusItem?.text === "Cancel");
+        shell.routePadButton("standard", "down");
+        tryVerify(() => shell.activeFocusItem?.text === "Quit isolated game");
+        shell.routePadButton("standard", "south");
+        compare(backend.command, "ui-quit-session-v1");
+        compare(backend.lastArgs, ["42", "core.multiseat", generation]);
+    }
+    function test_multiseat_launch(data) {
+        const backend = services.backend;
+        backend.seatState = {state: data.local ? "local" : "ready", port: data.local ? 0 : 48189, always: data.always};
+        shell.browse("192.0.2.63");
+        backend.snapshot("Studio", [game("42", "Orbit", true)], "42");
+        backend.done(true);
+        shell.showDetails("42");
+        tryCompare(control("gameDetails"), "opened", true);
+        const button = control(data.action);
+        verify(button.visible && button.enabled);
+        button.clicked();
+        compare(backend.command, "stream");
+        compare(backend.lastArgs[0], "42");
+        verify(backend.lastArgs.includes(data.expected));
+        compare(backend.lastArgs.includes("--resume"), data.expected === "--seat=console");
+        compare(backend.seatState.always, data.always);
+        backend.done(false);
+    }
+    function test_multiseat_console_only_blocks_default_and_keeps_explicit_console() {
+        const backend = services.backend;
+        backend.seatState = {state: "console-only", port: 0, always: true};
+        shell.browse("192.0.2.63");
+        backend.snapshot("Studio", [game("42", "Orbit", false)], "42");
+        backend.done(true);
+        verify(!shell.play("42"));
+        compare(backend.command, "ui-library-v3");
+        shell.showDetails("42");
+        tryCompare(control("gameDetails"), "opened", true);
+        verify(!control("gameIsolated").visible);
+        verify(control("gameConsole").visible);
+        control("gameConsole").clicked();
+        compare(backend.command, "stream");
+        verify(backend.lastArgs.includes("--seat=console"));
+        backend.done(false);
+    }
+    function test_multiseat_preference_and_withdrawal() {
+        const backend = services.backend;
+        backend.seatState = {state: "ready", port: 48189, always: false};
+        shell.browse("192.0.2.63");
+        backend.snapshot("Studio", [game("42", "Orbit", false)], "42");
+        backend.done(true);
+        shell.category = 3;
+        shell.navigate("settings");
+        const toggle = control("alwaysIsolated");
+        tryCompare(toggle, "visible", true);
+        for (const value of [true, false, true]) {
+            toggle.click();
+            compare(backend.seatState.always, value);
+        }
+        shell.navigate("library");
+        backend.seatState = {state: "disabled", always: true};
+        shell.browse("192.0.2.63");
+        backend.snapshot("Studio", [game("42", "Orbit", false)], "42");
+        backend.done(true);
+        verify(!shell.play("42"));
+        compare(backend.command, "ui-library-v3");
+        shell.showDetails("42");
+        tryCompare(control("gameDetails"), "opened", true);
+        verify(control("configureMultiseat").visible);
+        verify(!control("gameConsole").visible && !control("gameIsolated").visible);
     }
     function test_resume_without_paired_session_extension() {
         const backend = services.backend;

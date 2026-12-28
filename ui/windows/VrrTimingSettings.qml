@@ -8,21 +8,26 @@ ConsoleSettingsSection {
     id: root
     title: qsTr("VRR timing")
     property var settingsNavigation: null
-    property int bufferPerMille: 1000
+    property int bufferMs: 8
+    property real legacyFrames: 0
     property int targetHundredths: 9950
     property int historySeconds: 120
     property int toleranceUs: 500
     readonly property var rows: [presetRow, bufferRow, targetRow, historyRow, toleranceRow]
-    signal presetPicked(int mode)
+    signal presetPicked(int index)
     signal bufferEdited(int value)
     signal targetEdited(int value)
     signal historyEdited(int value)
     signal toleranceEdited(int value)
     readonly property int lowHistory: Qt.platform.os === "linux" ? 120 : 60
     readonly property int smoothHistory: Qt.platform.os === "linux" ? 120 : 300
-    readonly property int presetIndex: bufferPerMille === 500 && targetHundredths === 9900 && historySeconds === lowHistory && toleranceUs === 500 ? 0 :
-                                       bufferPerMille === 1000 && targetHundredths === 9950 && historySeconds === 120 && toleranceUs === 500 ? 1 :
-                                       bufferPerMille === 4000 && targetHundredths === 9995 && historySeconds === smoothHistory && toleranceUs === 500 ? 2 : 3
+    readonly property var presets: [[4, 9900, lowHistory, 500], [8, 9950, 120, 500],
+                                    [16, 9995, smoothHistory, 500]]
+    readonly property int presetIndex: {
+        const match = presets.findIndex(p => p[0] === bufferMs && p[1] === targetHundredths &&
+                                             p[2] === historySeconds && p[3] === toleranceUs);
+        return legacyFrames || match < 0 ? 3 : match;
+    }
 
     ColumnLayout {
         width: parent.width
@@ -41,7 +46,7 @@ ConsoleSettingsSection {
             model: [qsTr("Low Latency"), qsTr("Balanced"), qsTr("Smooth"), qsTr("Custom")]
             currentIndex: root.presetIndex
             onActivated: {
-                if (currentIndex < 3) root.presetPicked([2, 1, 0][currentIndex])
+                if (currentIndex < 3) root.presetPicked(currentIndex)
                 // Custom describes the current values; selecting it changes nothing.
                 currentIndex = Qt.binding(function() { return root.presetIndex })
             }
@@ -51,17 +56,19 @@ ConsoleSettingsSection {
         ConsoleSettingRow {
             id: bufferRow
             settingsNavigation: root.settingsNavigation
-            description: Qt.platform.os === "linux"
-                ? qsTr("Timed Vulkan on Wayland limits the estimated 95th percentile of added delay over five seconds. The allowance is in source frames. Reconnect to apply.")
-                : qsTr("The maximum buffering allowance, measured in source frames. Actual delay can be below this allowance. Reconnect the stream after changing this setting.")
+            description: root.legacyFrames
+                ? qsTr("Saved allowance of %1 source frames. The editor rounds to the nearest millisecond at the selected frame rate, within 1–50 ms. Edit to use a fixed latency budget.").arg(root.legacyFrames)
+                : Qt.platform.os === "linux"
+                    ? qsTr("Timed Vulkan on Wayland limits the estimated 95th percentile of added delay over five seconds. Changing the budget switches to Custom and keeps the other settings. Reconnect to apply.")
+                    : qsTr("Maximum added delay. Changing the budget switches to Custom and keeps the other settings. Reconnect to apply.")
             Layout.fillWidth: true
-            labelItem: ConsoleText { text: qsTr("Buffer allowance (source frames)");  wrapMode: Text.Wrap }
+            labelItem: ConsoleText { text: qsTr("Buffer allowance (ms)"); wrapMode: Text.Wrap }
             editor: ConsoleSpinBox {
             id: buffer
             objectName: "vrrBuffer"
             width: parent.width
-            from: 250; to: Qt.platform.os === "linux" ? 6000 : 4000; stepSize: 250
-            value: root.bufferPerMille
+            from: 1; to: 50; stepSize: 1
+            value: root.bufferMs
             editable: true
             Component.onCompleted: {
                 // Handle adjustment keys before the editor moves its text cursor.
@@ -69,14 +76,11 @@ ConsoleSettingsSection {
                 contentItem.Keys.leftPressed.connect(function(event) { buffer.Keys.leftPressed(event) })
                 contentItem.Keys.rightPressed.connect(function(event) { buffer.Keys.rightPressed(event) })
             }
-            validator: DoubleValidator { bottom: 0.25; top: buffer.to / 1000; decimals: 2; locale: buffer.locale.name }
-            textFromValue: function(value, locale) { return Number(value / 1000).toLocaleString(locale, 'f', 2) }
-            valueFromText: function(text, locale) { return Math.round(Number.fromLocaleString(locale, text) * 1000) }
             onValueModified: root.bufferEdited(value)
             onSettingsCommitted: function(newValue) { root.bufferEdited(newValue) }
             Keys.onLeftPressed: function(event) { if (!settingsRowHost || !settingsRowHost.settingsNavigation || !settingsRowHost.settingsNavigation.handleRowKey(settingsRowHost, event)) root.bufferEdited(Math.max(from, value - stepSize)) }
             Keys.onRightPressed: function(event) { if (!settingsRowHost || !settingsRowHost.settingsNavigation || !settingsRowHost.settingsNavigation.handleRowKey(settingsRowHost, event)) root.bufferEdited(Math.min(to, value + stepSize)) }
-            Accessible.name: qsTr("Buffer allowance in source frames")
+            Accessible.name: qsTr("Buffer allowance in milliseconds")
         }
         }
 

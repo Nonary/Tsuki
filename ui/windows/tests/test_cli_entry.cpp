@@ -96,6 +96,122 @@ esac
     QVERIFY(!CliRequest::parse({"pair", "--unknown"}).valid);
   }
 
+  void service() {
+    const QString identity(64, '6');
+    const QString endpoint = "127.0.0.1:48089";
+    auto service = CliRequest::parse({"--amaterasu-service", "48089", identity, "99"});
+    QVERIFY(service.valid);
+    if (!acceptsLaunchRows) {
+      Client standalone(dir.filePath("client"));
+      QVERIFY(!standalone.configureService(service.properties, "test-grant"));
+      QVERIFY(!standalone.launchContext().hosted);
+      return;
+    }
+    QVERIFY(!CliRequest::parse({"--amaterasu-service", "65536", identity, "99"}).valid);
+    QVERIFY(!CliRequest::parse({"--amaterasu-service", "48089", "61", "99"}).valid);
+    QVERIFY(!CliRequest::parse({"--amaterasu-service", "48089", identity, "1"}).valid);
+
+    QFile fake(dir.filePath("local"));
+    QVERIFY(fake.open(QIODevice::WriteOnly));
+#ifndef Q_MOC_RUN
+    fake.write(R"(#!/bin/sh
+case "$1" in
+ui-library-v3)
+    [ "$AMATERASU_LAUNCH_V1" = test-grant ] || exit 1
+    echo 'host 6666666666666666666666666666666666666666666666666666666666666666 5043 1'
+    echo 'meta 0 47984 1 1    '
+    echo 'multiseat local 0'
+    echo '42 0 47616d65'
+    echo '99 0 5473756b69';;
+stream)
+    printf '%s\n' "$@" > "$0.args"
+    echo 'live media connection started'
+    read -r line || echo 'ui-disconnect-and-exit';;
+*) exit 3;;
+esac
+)");
+#endif
+    fake.close();
+    QVERIFY(fake.setPermissions(QFileDevice::ReadOwner | QFileDevice::ExeOwner));
+    QSettings().setValue("lastLibraryEndpoint", "192.0.2.99:47989");
+    QSettings().setValue("library/v1/" + identity + "/direct", "42");
+    Client wrong(fake.fileName());
+    auto mismatch = service.properties;
+    mismatch["serviceIdentity"] = QString(64, 'a');
+    QVERIFY(wrong.configureService(mismatch, "test-grant"));
+    QSignalSpy failed(&wrong, &Client::done);
+    QVERIFY(wrong.run("ui-library-v3", endpoint, {}));
+    QTRY_COMPARE(failed.size(), 1);
+    QVERIFY(!failed.first().first().toBool());
+    QVERIFY(wrong.libraryIdentity().isEmpty());
+
+    Client backend(fake.fileName());
+    QVERIFY(!backend.configureService(service.properties, {}));
+    QVERIFY(backend.configureService(service.properties, "test-grant"));
+    CliDiscovery discovery;
+    CliArtwork artwork;
+    QNetworkAccessManager network;
+    QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty("backend", &backend);
+    engine.rootContext()->setContextProperty("discovery", &discovery);
+    engine.rootContext()->setContextProperty("artwork", &artwork);
+    auto *preferences = new LauncherPreferences(engine);
+    preferences->setParent(&engine);
+    auto *updates = new LauncherUpdates(network, {}, "0.1.0", "x64");
+    updates->setParent(&engine);
+    engine.setInitialProperties(
+        {{"cliRequest", service.properties},
+         {"launcherPreferences", QVariant::fromValue(preferences)},
+         {"launcherUpdates", QVariant::fromValue(updates)}});
+    QSignalSpy snapshots(&backend, &Client::snapshot);
+    QSignalSpy connected(&backend, &Client::streamConnected);
+    engine.load(QUrl("qrc:/Main.qml"));
+    QCOMPARE(engine.rootObjects().size(), 1);
+    auto *root = engine.rootObjects().first();
+    QTRY_COMPARE(snapshots.size(), 1);
+    QCOMPARE(snapshots.first().at(1).toList().size(), 1);
+    QCOMPARE(root->property("route").toString(), "library");
+    QCOMPARE(root->property("visibility").toInt(), int(QWindow::FullScreen));
+    QCOMPARE(root->property("task").toString(), QString());
+    QCOMPARE(discovery.scans, 0);
+    QVERIFY(!backend.checkAddress("192.0.2.1:48089"));
+    QVERIFY(!backend.run("ui-library-v3", "192.0.2.1:48089", {}));
+    QVERIFY(backend.launchContext().hosted);
+    QVERIFY(!backend.launchOptions().contains("always"));
+    QVERIFY(!backend.setLaunchPreference(true));
+    QVERIFY(!backend.run("stream", endpoint, {"42"}));
+    QVERIFY(!backend.run("stream", endpoint, {"42", "--seat=isolated", "--seat=console"}));
+    QVERIFY(!backend.run("sleep", endpoint, {}));
+    QVERIFY(!backend.run("ui-quit-session-v1", endpoint, {"42"}));
+    for (const auto &flag : {"--launch", "--resume", "--seat=console", "--seat=isolated:48189"})
+      QVERIFY(!backend.run("stream", endpoint, {"42", flag}));
+    for (const auto &id : {"99", "23"})
+      QVERIFY(!backend.run("stream", endpoint, {id, "--seat=isolated"}));
+    QVERIFY(QMetaObject::invokeMethod(root, "play", Q_ARG(QVariant, QVariant("42")),
+                                      Q_ARG(QVariant, QVariant(""))));
+    QTRY_COMPARE(connected.size(), 1);
+    QFile args(fake.fileName() + ".args");
+    QVERIFY(args.open(QIODevice::ReadOnly));
+    const auto flags = args.readAll().split('\n');
+    QCOMPARE(flags.mid(0, 3), QList<QByteArray>({"stream", endpoint.toUtf8(), "42"}));
+    QVERIFY(flags.contains("--seat=isolated"));
+    QVERIFY(flags.contains("--managed-plugins"));
+    QVERIFY(flags.contains("--library-host=" + identity.toUtf8()));
+    QVERIFY(!flags.contains("--resume") && !flags.contains("--launch"));
+    QVERIFY(std::any_of(flags.begin(), flags.end(), [](const QByteArray &arg) {
+      return arg.startsWith("--presentation=borderless,") || arg.startsWith("--presentation=fullscreen,");
+    }));
+    backend.disconnectLocal();
+    QTRY_COMPARE(snapshots.size(), 2);
+    QCOMPARE(root->property("visibility").toInt(), int(QWindow::FullScreen));
+    QVERIFY(QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QVariant("settings"))));
+    QCOMPARE(root->property("route").toString(), "settings");
+    QVERIFY(QMetaObject::invokeMethod(root, "navigate", Q_ARG(QVariant, QVariant("home"))));
+    QTRY_COMPARE(snapshots.size(), 3);
+    QCOMPARE(root->property("route").toString(), "library");
+    QCOMPARE(QSettings().value("lastLibraryEndpoint").toString(), "192.0.2.99:47989");
+  }
+
   void routes_data() {
     QTest::addColumn<QString>("scenario");
     QTest::addColumn<QStringList>("args");

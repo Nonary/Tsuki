@@ -110,6 +110,24 @@ private slots:
             {"key":"en","label":"English"},{"key":"en","label":"duplicate"}]})").languages.isEmpty());
   }
 
+  void coreSandboxPreference() {
+    QQmlEngine engine;
+    QSettings().setValue("launcher/v1/sandboxedPlugins", false);
+    QSettings().setValue(coreSandboxKey, "");
+    LauncherPreferences prefs(engine);
+    QVERIFY(prefs.sandboxCorePlugins());
+    QVERIFY(prefs.activeCoreSandbox());
+    QSignalSpy changed(&prefs, &LauncherPreferences::sandboxCorePluginsChanged);
+    prefs.setSandboxCorePlugins(false);
+    prefs.setSandboxCorePlugins(false);
+    QCOMPARE(changed.size(), 1);
+    LauncherPreferences saved(engine);
+    QVERIFY(!saved.sandboxCorePlugins());
+    QVERIFY(saved.activeCoreSandbox());
+    saved.setSandboxCorePlugins(true);
+    QVERIFY(saved.sandboxCorePlugins());
+  }
+
   void languageAndWindowPreferences() {
     QQmlEngine engine;
     {

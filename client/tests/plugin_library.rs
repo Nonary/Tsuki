@@ -499,7 +499,7 @@ fn only_plugins_that_want_the_same_thing_need_a_choice() {
         "video-draw",
         "zoom",
         "1.0.0",
-        json!({"claims": ["picture.view"]}),
+        json!({"source": "https://github.com/example/zoom", "claims": ["picture.view"]}),
     );
     add(
         "video-draw",
@@ -554,13 +554,25 @@ fn only_plugins_that_want_the_same_thing_need_a_choice() {
         json!({"claims": ["picture.view"], "supports": {(zoom.clone()): ">=1.0, <2"}}),
     );
     assert_eq!(choices(&c), Vec::<Value>::new());
+    // The updated lens yields this one claim only to compatible zoom versions.
+    add(
+        "video-draw",
+        "lens",
+        "1.2.0",
+        json!({
+            "claims": ["picture.view"],
+            "optionalDependencies": {"https://github.com/example/zoom": ">=1.0, <2"},
+            "yieldTo": {"picture.view": "https://github.com/example/zoom"}
+        }),
+    );
+    assert_eq!(choices(&c), Vec::<Value>::new());
     // The old one moves past the versions it was made for. The answer from
     // before still holds.
     add(
         "video-draw",
         "zoom",
         "2.0.0",
-        json!({"claims": ["picture.view"]}),
+        json!({"source": "https://github.com/example/zoom", "claims": ["picture.view"]}),
     );
     assert_eq!(choices(&c)[0]["needed"], false);
     assert_eq!(choices(&c)[0]["active"], json!([zoom]));
@@ -827,5 +839,73 @@ fn stream_accepts_a_signed_controller_map_and_rejects_a_second_mapping() {
     assert!(
         cli.stream(endpoint, &[map, trust])
             .contains("could not be verified")
+    );
+}
+
+#[test]
+fn release_zip_is_reviewed_installed_disabled_and_verified_offline() {
+    use std::io::Write;
+    let c = Cli::fresh();
+    let path = c.home.path().join("signed plugin.zip");
+    let root =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../sdk/plugins/assets/plugin-collection");
+    let make = |damage| {
+        let mut zip = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+        let entries = fs::read_dir(root.join("artifacts"))
+            .unwrap()
+            .map(|f| f.unwrap().path());
+        for file in std::iter::once(root.join("index.json")).chain(entries) {
+            zip.start_file(
+                file.strip_prefix(&root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/"),
+                zip::write::SimpleFileOptions::default()
+                    .compression_method(zip::CompressionMethod::Deflated),
+            )
+            .unwrap();
+            let mut bytes = fs::read(&file).unwrap();
+            if damage && file.extension().unwrap() == "sig" {
+                bytes[0] ^= 1;
+            }
+            zip.write_all(&bytes).unwrap();
+        }
+        zip.finish().unwrap();
+    };
+    make(false);
+    let file = path.to_str().unwrap();
+    let preview = c.manage(&["preview", file, "zip"], true);
+    let p = &preview["preview"];
+    let pin = p["pin"].as_str().unwrap();
+    assert!(p["items"].as_array().unwrap().len() > 1);
+    assert!(rows(&c.state(), "installed").is_empty());
+    let bad_pin = "a".repeat(64);
+    assert_eq!(
+        c.manage(&["install-release", file, "zip", &bad_pin, FILTER], false)["code"],
+        "release_changed"
+    );
+    make(true);
+    let args = ["install-release", file, "zip", pin, FILTER];
+    assert_eq!(c.manage(&args, false)["code"], "bad_signature");
+    assert_eq!(rows(&c.state(), "repositories").len(), 1);
+    make(false);
+    let installed = c.state_after(&args);
+    assert_eq!(item(&installed, "installed", FILTER)["enabled"], false);
+    assert_eq!(item(&installed, "installed", FILTER)["repo"], p["address"]);
+    fs::remove_file(&path).unwrap();
+    let second = p["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["id"] != FILTER)
+        .unwrap()["id"]
+        .as_str()
+        .unwrap();
+    let installed = c.state_after(&["install", p["address"].as_str().unwrap(), second]);
+    assert_eq!(item(&installed, "installed", second)["enabled"], false);
+    let enabled = c.state_after(&["enable", FILTER]);
+    assert_eq!(
+        item(&enabled, "installed", FILTER)["packageStatus"],
+        "verified"
     );
 }

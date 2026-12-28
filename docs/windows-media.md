@@ -136,8 +136,9 @@ frame is skipped instead of waiting for retirement. Only independent-flip
 records matching the surface, output and present ID feed display timestamps
 back to the pacer. A successful enqueue by itself is not a displayed frame.
 Unsupported configurations log the DXGI fallback. The additional Windows-only Rust
-bindings are pinned in Cargo.lock; refresh offline vendors with
-`cargo vendor --locked` when upgrading. No presenter DLL needs to be shipped.
+bindings and embedded worker use separate Cargo lockfiles. Refresh the offline
+vendor tree from the application root with
+`cargo vendor --locked --sync sdk/runtime/Cargo.toml`. No presenter DLL needs to be shipped.
 
 On an interactive, independent-flip-capable 4K Windows desktop with no stream
 active, run `ui\windows\tests\test-vrr-presentation.ps1 -Backend <exe>` to

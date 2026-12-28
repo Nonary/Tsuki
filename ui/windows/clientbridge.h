@@ -112,6 +112,7 @@ public:
     return QSettings().value("lastLibraryEndpoint").toString();
   }
   Q_INVOKABLE QVariantMap lastInfo(QString ep) const {
+    if (launchContext().hosted) return ep == serviceAddress() ? librarySnapshot().info : QVariantMap{};
     return validEndpoint(ep) ? QSettings().value("pcInfo/" + ep).toMap()
                              : QVariantMap{};
   }
@@ -126,7 +127,7 @@ public:
     return QSettings().value(libraryKey("hidden")).toStringList();
   }
   Q_INVOKABLE void setDirect(QString id) {
-    if (!libraryIdentity().isEmpty() && !hiddenApps().contains(id))
+    if (!launchContext().hosted && !libraryIdentity().isEmpty() && !hiddenApps().contains(id))
       QSettings().setValue(libraryKey("direct"), id);
   }
   Q_INVOKABLE void setHidden(QString id, bool hide) {
@@ -218,7 +219,7 @@ public:
       QSettings().setValue(key, value);
   }
   Q_INVOKABLE QString vrr(const QString &endpoint) {
-    return readSetting(QSettings(), endpoint, "vrr", "0,1000,9950,120,500,1").toString();
+    return readSetting(QSettings(), endpoint, "vrr", "0,8ms,9950,120,500,1").toString();
   }
   Q_INVOKABLE void saveVrr(const QString &endpoint, const QString &value) {
     const auto key = settingsKey(endpoint, "vrr");

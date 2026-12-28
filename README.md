@@ -1,6 +1,10 @@
 # Tsuki
 
-Tsuki is a game streaming client for desktops and handhelds. Its minimal Qt Quick launcher connects to a Rust backend for pairing, playback, and input.
+Tsuki is a game streaming client for desktops and handhelds. It’s the successor to Nonary’s Moonlight VRR fork, built on a new codebase. A Qt Quick launcher connects to a Rust backend for pairing, playback and input.
+
+The rewrite makes it possible to try new ideas without maintaining a separate fork. A [frame pacing plugin](docs/core-plugins.md) can change when frames appear on screen while keeping the existing decoder and renderer. You can even replace the entire streaming protocol.
+
+**When does Tsuki use `moonlight-common-c`?** Tsuki [chooses a transport](https://github.com/Nonary/Streaming-SDK/blob/main/runtime/stream-providers.md#choosing-a-gamestream-transport) for each session. Standard GameStream and Sunshine sessions use the unmodified library. When a compatible host supports a requested extension such as PyroWave or capture timing, Tsuki uses its own transport for session negotiation, video, audio and input.
 
 [Launcher guide](ui/windows/README.md) · [Screenshots](docs/ui-captures/README.md) · [Linux build guide](docs/linux-runbook.md) · [Windows dependencies](docs/windows-media.md)
 

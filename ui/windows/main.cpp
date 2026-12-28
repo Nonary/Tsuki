@@ -9,6 +9,7 @@
 #include "coreupdates.h"
 #include <qt/launcherscene.h>
 #include "pluginsettingshost.h"
+#include <qt/pluginsandbox.h>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QIcon>
@@ -32,7 +33,7 @@ using StreamingQt::LauncherPlugins;
 #endif
 
 static int runLauncher(LauncherApplication &a, Client &c, const QString &backend = {}) {
-  StreamingQt::LauncherInput::PadDevices devices(backend);
+  StreamingQt::LauncherInput::PadDevices devices(coreSandboxActive() ? QString{} : backend);
   StreamingQt::LauncherInput::PadRouter router;
   QTimer pad;
 
@@ -59,16 +60,16 @@ static int runLauncher(LauncherApplication &a, Client &c, const QString &backend
 }
 
 int main(int argc, char **argv) {
+  // Keep the launch grant out of unrelated helpers and plugin processes.
+  const auto grant = qgetenv("AMATERASU_LAUNCH_V1");
+  qunsetenv("AMATERASU_LAUNCH_V1");
   // The console controls provide custom backgrounds and delegates.
   if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE"))
     qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
-  LauncherApplication a(argc, argv);
-  a.setOrganizationName("Tsuki");
-  a.setApplicationName("Tsuki");
-  a.setApplicationDisplayName("Tsuki");
-  a.setWindowIcon(QIcon(":/m7-settings/assets/tsuki.svg"));
-  const auto commandLine = a.arguments().mid(1);
-  const bool smoke = commandLine == QStringList{"--smoke-test"};
+  QCoreApplication::setOrganizationName("Tsuki");
+  QCoreApplication::setApplicationName("Tsuki");
+  const bool nativeSmoke = argc == 2 && QByteArray(argv[1]) == "--smoke-test-native";
+  const bool smoke = nativeSmoke || (argc == 2 && QByteArray(argv[1]) == "--smoke-test");
   // Loading the real scene normally restores the remembered host and starts
   // discovery. A packaging check must not use or change the user's profile.
   std::unique_ptr<QTemporaryDir> smokeProfile;
@@ -79,7 +80,17 @@ int main(int argc, char **argv) {
     QSettings::setDefaultFormat(QSettings::IniFormat);
     for (auto scope : {QSettings::UserScope, QSettings::SystemScope})
       QSettings::setPath(QSettings::IniFormat, scope, smokeProfile->path());
+    if (nativeSmoke) QSettings().setValue(coreSandboxKey, false);
   }
+  // Create the optional local filter namespace before Qt starts threads.
+  const bool internalTest = (argc == 3 && QByteArray(argv[1]) == "--test-artwork") ||
+                            (argc == 2 && QByteArray(argv[1]) == "--test-settings");
+  if (!initializePluginRuntime(smoke || internalTest)) return 1;
+  LauncherApplication a(argc, argv);
+  a.setApplicationDisplayName("Tsuki");
+  a.setWindowIcon(QIcon(":/m7-settings/assets/tsuki.svg"));
+  const auto commandLine = a.arguments().mid(1);
+
   Discovery discovery(launcherBackendPath());
   Client c;
   if (smoke)
@@ -111,7 +122,7 @@ int main(int argc, char **argv) {
     c.saveVrr("192.0.2.1", "1,500,9900,60,500,1");
     Client other;
     bool ok = other.vrr("192.0.2.1:47989") == "1,500,9900,60,500,1" &&
-              other.vrr("192.0.2.1:47990") == "0,1000,9950,120,500,1" &&
+              other.vrr("192.0.2.1:47990") == "0,8ms,9950,120,500,1" &&
               other.preference("192.0.2.1:47989", "overlay") &&
               !other.preference("192.0.2.2", "overlay") &&
               !other.preference("192.0.2.1:47990", "overlay") &&
@@ -119,6 +130,7 @@ int main(int argc, char **argv) {
     QSettings().clear();
     return ok ? 0 : 3;
   }
+  if (internalTest) return 2;
   if (commandLine == QStringList{"--test-discovery"}) {
     int n = 0;
     QObject::connect(&discovery, &Discovery::candidate, [&](QString ep) {
@@ -155,13 +167,31 @@ int main(int argc, char **argv) {
               qPrintable(QFileInfo(a.applicationFilePath()).fileName()));
     return 2;
   }
+  if (cli.properties.contains("serviceEndpoint") && (grant.isEmpty() || !c.configureService(cli.properties, grant))) {
+    qCritical("Open Tsuki from Amaterasu with a compatible launch provider enabled.");
+    return 2;
+  }
   const auto uiDirectory = QDir(QCoreApplication::applicationDirPath() + "/core-plugins");
-  const auto ui = StreamingQt::loadLauncherUi(uiDirectory, launcherBackendPath());
+  // The trusted display shell and a native, package-selected scene both
+  // occupy qrc:/. Remove the former before registering a native replacement.
+  if (!coreSandboxActive()) {
+    Q_CLEANUP_RESOURCE(ui);
+  }
+  const auto ui = StreamingQt::loadLauncherUi(uiDirectory, launcherBackendPath(), coreSandboxActive());
   if (ui.scene.isEmpty()) {
     qCritical().noquote() << "Missing or incompatible launcher-ui/1 provider in" << uiDirectory.path();
-    return 1;
+    if (smoke || !args.isEmpty()) return 1;
+    // Keep the opt-out reachable even on a system without isolation support.
+    // No launcher resources or plugin-selected code run in the recovery view.
+    QQmlApplicationEngine recovery;
+    LauncherPreferences preferences(recovery, {}, LauncherDefaults::load());
+    recovery.setInitialProperties({{"launcherPreferences", QVariant::fromValue(&preferences)}});
+    recovery.load(QUrl(QStringLiteral("qrc:/m7-settings/LauncherRecovery.qml")));
+    return recovery.rootObjects().isEmpty() ? 1 : a.exec();
   }
   Artwork artwork(launcherBackendPath());
+  if (cli.properties.contains("serviceEndpoint"))
+    artwork.configureService(cli.properties.value("serviceEndpoint").toString(), grant);
   QNetworkAccessManager releaseNetwork;
   CoreUpdates coreUpdates(launcherBackendPath());
   QQmlApplicationEngine e;
@@ -182,9 +212,11 @@ int main(int argc, char **argv) {
   auto *updates = new LauncherUpdates(releaseNetwork, QStringLiteral(TSUKI_UPDATE_REPO),
                                       QStringLiteral(TSUKI_VERSION), arch);
   updates->setParent(&e);
-  e.setInitialProperties({{"launcherPreferences", QVariant::fromValue(preferences)},
-                          {"launcherUpdates", QVariant::fromValue(updates)},
-                          {"cliRequest", cli.properties}});
+  QVariantMap initial{{"launcherPreferences", QVariant::fromValue(preferences)},
+                      {"launcherUpdates", QVariant::fromValue(updates)},
+                      {"cliRequest", cli.properties}};
+  if (!ui.layout.isEmpty()) initial.insert("launcherLayout", ui.layout);
+  e.setInitialProperties(initial);
   QObject::connect(&e, &QQmlEngine::exit, &a, [&a](int code) { a.exit(code); },
                    Qt::QueuedConnection);
   PluginSettingsHost settings(e, *c.plugins());
@@ -194,7 +226,7 @@ int main(int argc, char **argv) {
   e.load(ui.scene);
   if (e.rootObjects().isEmpty())
     return 1;
-  a.launcher = qobject_cast<QWindow *>(e.rootObjects().first());
+  a.setLauncherWindow(qobject_cast<QWindow *>(e.rootObjects().first()));
   if (!a.launcher) {
     qCritical("The launcher-ui/1 root must be a Window");
     return 1;

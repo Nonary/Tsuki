@@ -1,4 +1,5 @@
 #pragma once
+#include <QRegularExpression>
 #include <QStringList>
 #include <QVariantMap>
 
@@ -11,6 +12,16 @@ struct CliRequest {
     if (args.isEmpty())
       return {};
     const auto command = args.first();
+    if (command == "--amaterasu-service") {
+      const auto port = args.value(1).toUShort();
+      const auto tile = args.value(3).toUInt();
+      static const QRegularExpression identity(R"(\A[0-9a-f]{64}\z)");
+      if (args.size() != 4 || !port || QString::number(port) != args[1] ||
+          !identity.match(args[2]).hasMatch() || tile <= 1 || QString::number(tile) != args[3])
+        return {{}, false};
+      return {{{"serviceEndpoint", "127.0.0.1:" + args[1]},
+               {"serviceIdentity", args[2]}, {"serviceTile", args[3]}}, true};
+    }
     const auto endpoint = args.value(1);
     const auto selector = args.value(2);
     if (!((command == "pair" && args.size() <= 2) ||

@@ -100,7 +100,9 @@ public slots:
 #ifdef Q_OS_WIN
     if (!directory.cd("UI")) qFatal("Missing UI directory in the Windows test package");
 #endif
-    const auto ui = StreamingQt::loadLauncherUi(QDir(directory.filePath("core-plugins")), launcherBackendPath());
+    // Theme tests run the native package scene with the disposable companion.
+    const auto ui = StreamingQt::loadLauncherUi(QDir(directory.filePath("core-plugins")),
+                                                qEnvironmentVariable("M7_FIXTURE_BACKEND"), false);
     auto *prefs = new LauncherPreferences(*engine, ui.id);
     prefs->setParent(engine);
     prefs->setControllerFullscreen(false);

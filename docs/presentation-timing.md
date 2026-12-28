@@ -7,10 +7,12 @@ tsuki demo-video --stats-layout=examples/timing/tv.json --timing-feed=run01.json
 ```
 
 ```powershell
-tsuki.exe demo-video --stats-layout=tv.json --timing-feed=run01.jsonl --presentation=fullscreen,1,0 --vrr=1,1000,9950,120,500,1
+tsuki.exe demo-video --stats-layout=tv.json --timing-feed=run01.jsonl --presentation=fullscreen,1,0 --vrr=1,8ms,9950,120,500,1
 ```
 
 **In-game display (`stats-layout/1`).** Start with [the TV example](../examples/timing/tv.json). Choose 1–5 distinct entries from `stream_stats`, `compact_vrr`, `capture_latency_estimate`, `capture_latency`, `vrr_policy`, `frametime_graph`, `cpu_submit_interval`, `cpu_prepare`, `independent_flip_interval`, `flip_minus_target`, `buffer_busy_skips`. The default (`stream_stats`, `compact_vrr`, `capture_latency_estimate`) follows the Windows Moonlight Qt `4c64ebf9` compact overlay. To see the previously displayed detailed interval, input coverage and capture data, request `vrr_policy` and `capture_latency` explicitly. `frametime_graph` adds the graph above the text, as in Moonlight; all text entries retain their declared order. `scale_percent` is 75–175 relative to the reference overlay size, clamped to fit the output. Unknown keys, metric IDs, duplicate rows and layouts over 4 KiB are rejected. A layout enables stats at startup; Ctrl+Alt+Shift+S still toggles visibility. The presenter draws into the video target (no overlay HWND). No executable plugin or repository approval is needed for a local layout file.
+
+When [Tsuki runs inside a managed stream](../ui/windows/README.md#tsuki-as-a-service), the network rows show the outer client’s connection. The host reports received FPS, unusable and repaired frames, round trip, frame receipt time, recoveries and keyframe requests once per second. After three seconds without a report, the viewer returns to local statistics. These reports cannot measure the outer client’s decode or display timing.
 
 **External tools (`presentation-timing/1`).** `--timing-feed=NEW-FILE` creates a JSON Lines file. Tail it live, use [the Python reader](../examples/timing/read.py), or deserialize into Rust's `tsuki::timing_feed::TimingSnapshot`. Check `contract` and tolerate additive fields and unknown presenter strings. The built-in presenters supply observations even when the HUD is hidden. The feed and the in-game panel share the same snapshot calculation. The feed runs at up to 4 Hz, uses a bounded nonblocking queue, drops snapshots under pressure, and stops writing at 64 MiB. It never overwrites an existing file. No pixels, app titles, host addresses or input are included.
 
@@ -58,7 +60,8 @@ The ordinary Core VRR planner uses the vendored Moonlight Qt interval-feedback
 controller (`VrrTimingController` + `IntervalBuffer`). The source clock unwraps
 RTP at 90 kHz, tracks clock drift, and separates source cadence from network
 delivery, decode readiness and display spacing. The profile allowance caps the
-adaptive reserve in current source frames while `MaskedReserve` releases
+adaptive reserve. Fixed millisecond budgets stay constant as source cadence
+changes. Legacy frame budgets follow the fitted source period. `MaskedReserve` releases
 reserves that are fully masked by late delivery or the display floor.
 On presenters without timed Vulkan feedback, Core VRR's `effective_plan`
 reports the delay left after preparation, readiness and display spacing.
@@ -78,15 +81,28 @@ without frame repair. The renderer requests five swapchain images where
 available and the scheduler works with as few as three. Until RTP locks,
 the worker uses the provider's ordinary deadline.
 
-The Linux presets share a 120 second score window and 500 µs tolerance.
-The launcher recognizes the old Low Latency and Smooth preset tuples
-on restore. Changing the window to another value selects Custom.
+The launcher presets use the same time budgets at every stream rate.
+Each uses 500 µs tolerance. Linux uses a 120-second window for all three.
+Windows uses 60, 120 and 300 seconds respectively.
 
-| Preset | Smoothness target | P95 allowance in source frames |
+| Preset | Smoothness target | Added delay budget |
 |---|---:|---:|
-| Low Latency | 99.00% | 0.5 |
-| Balanced | 99.50% | 1 |
-| Smooth | 99.95% | 4 |
+| Low Latency | 99.00% | 4 ms |
+| Balanced | 99.50% | 8 ms |
+| Smooth | 99.95% | 16 ms |
+
+Editing **Buffer allowance (ms)** selects **Custom** and keeps the current
+target, history, tolerance and Smooth VRR timing setting. Reconnect to apply.
+For example, increasing Low Latency to 7 ms on Linux with smoothing enabled
+gives `--vrr=1,7ms,9900,120,500,1`. The launcher accepts 1–50 whole ms.
+The independent queue and age limits can restrict how much can be used.
+
+The launcher recognizes complete saved preset combinations, including the
+earlier Linux 60/300-second windows, and maps them to these defaults. Other
+saved frame budgets stay relative until the user edits the allowance.
+Bare CLI numbers still mean thousandths of a source frame. The native
+pacing API receives the equivalent value at the negotiated stream FPS
+with `M7_FIXED_BUFFER_TIME` for millisecond profiles.
 
 At startup the worker estimates one refresh for GPU work, half a refresh
 for presentation and up to two tolerances of the configured allowance.
@@ -99,6 +115,14 @@ Growth requires fresh matched feedback, a measured smoothness deficit
 and room under the P95 limit. Changes to the reserve share the
 tolerance with source retiming. Projections count in the score and
 occupy a slot without contributing an original GPU sample.
+
+Timed slots also bound the reserve using the last five seconds of
+matched originals. After 32 samples, take the 95th percentile of the
+estimated unbuffered display offsets from the source slot and allow one
+more refresh for a late picture. If the current offset exceeds that
+bound, release it gradually even while an old miss keeps the longer
+smoothness score below goal. Sustained increases in service time raise
+the bound again. All presets retain their own latency and score limits.
 
 The trace field `fifo_age` in this mode measures the offset from the
 source slot, including ordinary service. Use the matched buffer estimate
@@ -129,9 +153,9 @@ service time does not change the estimated cost of earlier holds.
 Core VRR 1.9.0 exports `m7_vrr_playout_v6`. Without a timed slot callback,
 the presenter uses this clock with at least five swapchain images and a
 buffer allowance above 25 ms. The viewer still
-supports v4, v5 and smaller surfaces. Linux accepts up to six source
-frames. Older providers and the Windows control retain the four-frame
-limit. Raising the ceiling does not change a preset or the score tolerance.
+supports v4, v5 and smaller surfaces. Legacy frame-based inputs accept
+0.25–6 frames on Linux and 0.25–4 on Windows. Older providers may still
+apply their original frame-based limits.
 
 Core VRR 1.9.1 adds `m7_vrr_playout_v6_smooth` for **Smooth VRR timing**.
 The final deadline, previews and buffer trials all use the selected planner.
@@ -161,9 +185,9 @@ The readiness and refresh floors still apply.
 #### Added delay and score feedback
 
 The Wayland timed FIFO presenter treats the profile as a limit on the
-**95th percentile of estimated added delay** over five seconds. At 116 FPS,
-half a frame is 4,310 µs, one frame is 8,620 µs and four frames are
-34,482 µs. Individual holds can exceed the allowance.
+**95th percentile of estimated added delay** over five seconds. At both
+116 and 157 FPS, Low Latency uses 4,000 µs. Individual holds can exceed
+the allowance.
 
 For each matched original the controller estimates immediate presentation
 from assembly, GPU work, minimum compositor delay and the previous
@@ -176,6 +200,26 @@ behind held frames does not inflate the baseline. Added delay ends at
 the earlier of the deadline and confirmed flip. Projections and missing
 GPU samples contribute no latency votes. The HUD shows the median of
 these same estimates. The controller uses their P95.
+
+On fast displays, the measured GPU-to-flip time plus the early phase
+of timed requests can exceed the initial five-sixths-refresh estimate.
+After four blocks and at least two late flips clear of the refresh
+floor in the last block, use the measured minimum GPU-to-flip time
+directly, capped at five sixths of a refresh. Convert to request time
+separately. If a consecutive original arrived after the prior submit
+and its decode did not overlap the prior GPU work, include its dispatch
+time in this baseline. An original waiting behind the gate gets no such
+credit.
+
+When that correction applies and the recent P95–P5 readiness spread
+exceeds the allowance, a single offset cannot cover the spread. Near
+refresh, project the last matched unbuffered flip forward by one or two
+refreshes. At 157 FPS on 165 Hz, each frame can recover only about
+310 µs of a preceding delay. The scheduler can use that temporary room
+while below both the score goal and the delay limit. It leaves one
+tolerance for phase variation, respects the same source retiming limits,
+and releases the extra room as the display catches up. The five-second
+P95 readiness ceiling plus one refresh still limits persistent buffering.
 
 The controller needs 32 latency samples and 32 comparisons to grow.
 It uses the preset history for smoothness and the nearest rank for P95.
@@ -190,9 +234,17 @@ a new block of latency measurements.
 
 With Ultra Low Latency the next picture can be prepared while the
 previous presentation retires. Only fresh display feedback extends
-admission for contiguous pictures, up to 25 ms. Actual added latency can
-exceed the estimate when repair changes GPU load, the previous display
-slot or which originals survive. Use paired replay to check those effects.
+admission for contiguous pictures, up to 25 ms. On the Vulkan timed
+FIFO path, an independent compute queue can decode one fresh consecutive
+PyroWave original while the presentation worker waits for a flip.
+The viewer checks the queue at handoff and then polls input. If the
+queue was empty, the viewer can wake as soon as the picture is assembled
+or the previous flip frees the worker. The worker never waits for a new
+packet. Shared graphics queues and frame repair skip this overlap.
+
+Actual added latency can exceed the estimate when repair changes GPU
+load, the previous display slot or which originals survive. Use paired
+replay to check those effects.
 
 The viewer runs timing-only versions of the same scheduler at 1 ms steps
 inside the allowance. They share the observed arrivals, packet assembly,
@@ -209,7 +261,7 @@ display events always use the full timing variation.
 - The trials guide reductions after the score reaches its goal.
   Prefer the shallowest qualifying trial, then the lowest loss fraction
   if none qualifies. Ties favor the shallower trial. The predicted
-  scores cannot veto growth below the goal.
+  scores cannot veto growth below the goal within the active bounds.
 - Keep the startup reserve until there are 32 pairs of consecutive
   originals to support a reduction. During the first two seconds, require
   a clean block at every trial depth before reducing it. After a miss during the first five

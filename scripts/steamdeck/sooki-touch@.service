@@ -1,0 +1,10 @@
+[Unit]
+Description=Sooki DualSense touchpad reader
+
+[Service]
+ExecStart=/usr/bin/python3 -I %h/.local/libexec/sooki-touch.py
+StandardInput=socket
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectSystem=strict
+ProtectHome=read-only

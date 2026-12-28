@@ -6,7 +6,8 @@ ColumnLayout {
     id: root
     property var settingsNavigation: null
     spacing: 0
-    property string savedMode: "fullscreen"
+    readonly property string defaultMode: ["osx", "macos"].includes(Qt.platform.os) ? "windowed" : "fullscreen"
+    property string savedMode: defaultMode
     property bool vsync: true
     property bool pacing: false
     property bool vrr: false
@@ -21,7 +22,7 @@ ColumnLayout {
     readonly property var rows: [display, sync, ultra, pace]
     signal edited
     function restore(profile) {
-        savedMode = ["fullscreen", "borderless", "windowed"].includes(profile.display) ? profile.display : "fullscreen";
+        savedMode = ["fullscreen", "borderless", "windowed"].includes(profile.display) ? profile.display : defaultMode;
         vsync = profile.vsync !== false;
         pacing = profile.pacing === true;
         ultraLowLatency = profile.ultraLowLatency === true;

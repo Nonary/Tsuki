@@ -5,7 +5,11 @@ ColumnLayout {
     id: root
     spacing: 0
     property var settingsNavigation: null
-    property var values: [0, 1000, 9950, 120, 500, 1]
+    property int streamFps: 120
+    property var values: [0, "8ms", 9950, 120, 500, 1]
+    // Bare numbers are saved thousandths of a frame. Keep custom profiles
+    // rate-relative until their owner explicitly changes the allowance.
+    readonly property bool legacyBuffer: typeof values[1] === "number"
     readonly property bool active: values[0] === 1
     // Keep saved VRR preferences for reconnect, never attach them to fixed playback.
     readonly property string request: active ? values.join(",") : "0"
@@ -14,12 +18,18 @@ ColumnLayout {
 
     function restore(text) {
         // Ignore the retired seventh (Absorb) flag in existing profiles.
-        const next = text.split(",").slice(0, 6).map(Number);
-        // Recognize the two former Linux presets without rewriting custom windows.
-        if (Qt.platform.os === "linux" && next[4] === 500 &&
-                ((next[1] === 500 && next[2] === 9900 && next[3] === 60) ||
-                 (next[1] === 4000 && next[2] === 9995 && next[3] === 300)))
-            next[3] = 120;
+        const next = text.split(",").slice(0, 6).map((v, i) =>
+            i === 1 && v.endsWith("ms") ? v : Number(v));
+        const oldPreset = [500, 1000, 4000].indexOf(next[1]);
+        if (oldPreset >= 0) {
+            const preset = timing.presets[oldPreset];
+            const oldWindow = Qt.platform.os === "linux" &&
+                ((oldPreset === 0 && next[3] === 60) || (oldPreset === 2 && next[3] === 300));
+            if (next[2] === preset[1] && (next[3] === preset[2] || oldWindow) && next[4] === preset[3]) {
+                next[1] = preset[0] + "ms";
+                next[3] = preset[2];
+            }
+        }
         values = next;
     }
     function change(index, value) {
@@ -29,10 +39,9 @@ ColumnLayout {
         values = next;
         edited(next.join(","), index === 0);
     }
-    function preset(mode) {
-        const presets = [[4000, 9995, timing.smoothHistory, 500], [1000, 9950, 120, 500],
-                         [500, 9900, timing.lowHistory, 500]];
-        values = [values[0], ...presets[mode], values[5]];
+    function preset(index) {
+        const preset = timing.presets[index];
+        values = [values[0], preset[0] + "ms", ...preset.slice(1), values[5]];
         edited(values.join(","), false);
     }
 
@@ -51,12 +60,14 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: root.active
         settingsNavigation: root.settingsNavigation
-        bufferPerMille: root.values[1]
+        legacyFrames: root.legacyBuffer ? root.values[1] / 1000 : 0
+        bufferMs: root.legacyBuffer ? Math.round(root.values[1] / Math.max(1, root.streamFps))
+                                    : parseInt(root.values[1], 10)
         targetHundredths: root.values[2]
         historySeconds: root.values[3]
         toleranceUs: root.values[4]
         onPresetPicked: mode => root.preset(mode)
-        onBufferEdited: value => root.change(1, value)
+        onBufferEdited: value => root.change(1, value + "ms")
         onTargetEdited: value => root.change(2, value)
         onHistoryEdited: value => root.change(3, value)
         onToleranceEdited: value => root.change(4, value)

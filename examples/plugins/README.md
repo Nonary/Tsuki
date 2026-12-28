@@ -2,6 +2,8 @@
 
 A repository is a static HTTPS directory, not an executable plugin server. This example builds one containing **Luma Negative**, a signed 8/10-bit video filter. You need Python 3.9+, OpenSSL 3 or later, and a private Ed25519 signing key that **you** control. No signing key is included here. Neither building the client nor installing a plugin requires a private key.
 
+Upload `tsuki-plugins.zip` from the example below as a GitHub release asset. Publish the fingerprint separately. Mark preview builds as prereleases in GitHub. Increment the catalog serial across both channels, keeping plugin versions monotonic. If the release includes multiple ZIPs, give just one a name containing `tsuki`. A flat release containing `index.json` and each digest-named `.m7` and `.sig` file also works and takes precedence.
+
 ## Build a release
 
 Run these commands from the project root in a POSIX shell. Set `KEY` to an **existing off-tree** private key; keep it away from the checkout, web root, CI logs and host-pairing credentials. For production, use a dedicated, backed-up repository key. `publish.py` invokes OpenSSL with a filename, not a key or password on the command line.
@@ -14,10 +16,10 @@ python3 examples/plugins/make-invert.py "$work/modules/example.invert"
 python3 examples/plugins/publish.py \
   --key "$KEY" --serial 1 \
   --catalog examples/plugins/example-catalog.json --modules "$work/modules" \
-  "$work/site-1"
+  --release-zip "$work/tsuki-plugins.zip" "$work/site-1"
 ```
 
-The last command prints the SHA-256 fingerprint of the **raw** 32-byte Ed25519 public key. It produces **only public files**:
+The last command prints the SHA-256 fingerprint of the **raw** 32-byte Ed25519 public key. The release ZIP contains the same public files as the site directory.
 
 ```text
 site-1/
@@ -27,9 +29,21 @@ site-1/
     <same digest>.sig
 ```
 
-To create your own collection, copy `example-catalog.json`, choose your own publisher and stable lowercase plugin IDs (never `core.*`), and supply `<id>/module.m7` for each descriptor. Set real names, concise descriptions, fuller plain-text details, a symbolic icon, a category and a semantic version. No file paths or remote artwork links are taken from the catalog. Use `platforms: []` for a portable luma LUT, `["linux", "windows"]` for a controller map that supports both platforms. `dependencies` and `conflicts` are arrays of plugin IDs. Multiple luma filters, or multiple controller maps, cannot be enabled together even without explicit conflicts.
+To create your own collection, copy `example-catalog.json`, choose your own publisher and stable lowercase plugin IDs (never `core.*`), and supply `<id>/module.m7` for each descriptor. Set real names, concise descriptions, fuller plain-text details, a symbolic icon, a category and a semantic version. No file paths or remote artwork links are taken from the catalog. Use `platforms: []` for a portable luma LUT or `["linux", "windows"]` for a controller map supporting both platforms. Use `source` to identify each plugin by its GitHub repository or JSON binding. Declare required and optional GitHub URLs as version maps in `dependencies` and `optionalDependencies`. Each managed operation still accepts a single data plugin.
 
 [`make-collection.py`](make-collection.py) demonstrates both operation contracts, including a **strength** setting (`kind: "integer"`, 0–100) for a LUT. 0 is identity; 100 is the full signed curve. Do not declare settings the host cannot bind to a real operation. See the [package contract](../../docs/plugins.md#package-contract) for module header and payload layouts. The publisher checks these two v1 layouts; the client's catalog validator is authoritative for compatibility.
+
+## Review a local release
+
+Preview a ZIP by its absolute path. Compare `preview.fingerprint` with the independently published key fingerprint. After verifying the publisher, use `preview.pin` from that response to select the exact release you reviewed. Installation leaves the plugin disabled.
+
+```sh
+target/debug/tsuki plugins manage preview "$work/tsuki-plugins.zip" zip
+target/debug/tsuki plugins manage install-release "$work/tsuki-plugins.zip" zip "$REVIEWED_PIN" example.invert
+target/debug/tsuki plugins manage enable example.invert
+```
+
+For a GitHub release, replace the ZIP path with the repository URL and use `stable` or `prerelease` in place of `zip` in both commands.
 
 ## Deploy and trust
 

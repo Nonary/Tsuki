@@ -13,6 +13,8 @@
     <file>FullscreenLaunchView.qml</file>
     <file>StreamWarningCard.qml</file>
     <file>Main.qml</file>
+    <file>LaunchPlugins.js</file>
+    <file>plugins/Multiseat.js</file>
     <file>ConsoleBackdrop.qml</file>
     <file>Washi.qml</file>
     <file>PcFrame.qml</file>
@@ -70,6 +72,7 @@
     <file>PluginEditors.qml</file>
     <file>PluginCopy.qml</file>
     <file>PluginDetailsPane.qml</file>
+    <file>PluginDependencies.qml</file>
     <file>PluginConfigPane.qml</file>
     <file>PluginSourcePane.qml</file>
     <file>assets/material/LICENSE</file>

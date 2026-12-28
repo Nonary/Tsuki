@@ -30,7 +30,7 @@ TestCase {
         return Object.assign({id: lutId, name: "Soft Light", description: "Soften highlights",
             details: "A host-applied luminance curve.", repo: official, version: "1.0.0", sha256: "ef".repeat(32),
             publisher: "Test Studio", category: "Video", icon: "tune", contract: lutContract, conflictingPreference: "grayscale",
-            platforms: [], dependencies: [], conflicts: [], min_version: "", enabled: false, revision: "ab".repeat(32),
+            platforms: [], dependencies: {}, optionalDependencies: {}, min_version: "", enabled: false, revision: "ab".repeat(32),
             compatible: true, configurable: true, reason: "", status: "available", updateAvailable: false, config: {strength: 65},
             settings: [{key: "strength", label: "Strength", help: "Intensity", kind: "integer",
                         default: 65, min: 0, max: 100, choices: []}]}, extra || {});
@@ -106,6 +106,54 @@ TestCase {
         compare(manager.busy, true);
         compare(manager.calls[manager.calls.length - 1].args, args);
     }
+    function test_local_filter_import_requires_a_selected_pair_and_starts_disabled() {
+        manager.localFiltersAllowed = true;
+        openPlugins(snapshot(), 800, 600);
+        click("pluginTabAvailable");
+        click("pluginLocal");
+        verify(!item("pluginLocalInstall").visible);
+        manager.localFiles = ["first", "levels"];
+        click("pluginLocalScan");
+        click("pluginLocalNext");
+        click("pluginLocalInstall");
+        expectRequest("install-native", ["levels"]);
+        manager.finish({ok:true, message:"Installed", state:snapshot([
+            {id:"local.video-filter.levels", name:"Levels", packageStatus:"local", enabled:false}
+        ])});
+        verify(item("pluginViewInstalled").visible);
+        compare(manager.calls.length, 2);
+    }
+    function test_local_filter_permissions_are_opt_in_and_scoped_to_the_local_pane() {
+        manager.localFiltersAllowed = true;
+        const pane = openPlugins(snapshot(), 800, 600);
+        const admin = item("pluginGuestAdminToggle"), gpu = item("pluginGpu");
+        verify(!admin.visible && !gpu.visible);
+        pad("right"); focused("pluginTabAvailable"); pad("south");
+        pad("down"); focused("pluginSearch");
+        pad("right"); focused("pluginFilter");
+        pad("right"); focused("pluginLocal");
+        verify(!admin.visible && !gpu.visible);
+        pad("south");
+        pad("down"); focused("pluginLocalScan");
+        pad("down"); focused("pluginGuestAdminToggle");
+        verify(!admin.checked && gpu.currentIndex === 0 && gpu.currentText === "No GPU");
+        pad("south");
+        tryCompare(services.prefs, "pluginGuestAdmin", true);
+        pad("down"); focused("pluginGpu");
+        gpu.activated(2);
+        compare(services.prefs.pluginGpu, "0000:01:00.0");
+        compare(gpu.currentIndex, 2);
+        compare(gpu.currentText, "NVIDIA · 0000:01:00.0");
+        services.prefs.pluginGpu = "0000:02:00.0";
+        tryCompare(gpu, "currentIndex", 3);
+        verify(gpu.currentText.includes("Unavailable"));
+        gpu.activated(0);
+        compare(services.prefs.pluginGpu, "");
+        pad("up"); focused("pluginGuestAdminToggle");
+        pane.changeTab("core");
+        verify(!admin.visible && !gpu.visible);
+        verify(!pane.rows.includes(admin) && !pane.rows.includes(gpu));
+    }
     function test_core_plugins_are_visible_but_not_managed_installations() {
         const state = snapshot();
         state.providers = [{id:"core.vrr", name:"Variable refresh rate (VRR)", version:"1.2.3", contract:"video-pacing/1", packaged:true},
@@ -133,6 +181,18 @@ TestCase {
         tryCompare(item("pluginEmptyState"), "visible", true);
         pane.changeTab("installed");
         tryVerify(() => item("corePlugin_core.vrr").visible && !item("pluginEmptyState").visible);
+    }
+    function test_github_requirements_explain_ownership() {
+        const state = snapshot();
+        state.providers = [{id:"core.vrr.example", name:"Pacing example", version:"1.0.0",
+            contract:"video-pacing/1", packaged:true, delegated:{"video-pacing":"core.vrr"},
+            dependencyStatus:[{source:"https://github.com/example/vrr", requirement:"^1", optional:true,
+                               status:"ready", version:"1.9.7"}]}];
+        openPlugins(state,640,480);
+        const label=item("pluginDependency_core.vrr.example");
+        verify(label.visible && label.text.includes("example/vrr") && label.text.includes("1.9.7"));
+        verify(!item("pluginRelease_core.vrr.example").visible);
+        compare(manager.calls.length,1);
     }
     function test_plugins_that_want_the_same_thing_are_the_only_question() {
         const state = snapshot(), claim = "picture.effect";
@@ -603,6 +663,30 @@ TestCase {
         verify(item("pluginRow_studio.id0").visible);
         compare(manager.calls.length, 1);
     }
+    function test_github_release_preview_and_install() {
+        const pane = openPlugins(snapshot());
+        click("pluginTabAvailable");
+        click("pluginAddRepository");
+        const dialog = item("pluginEditors");
+        tryCompare(dialog, "opened", true);
+        const url = "https://github.com/studio/catalog";
+        item("repoAddress").text = url;
+        verify(item("releaseChannel").text.includes("Stable"));
+        click("releaseChannel");
+        click("repoPreview");
+        expectRequest("preview", [url, "prerelease"]);
+        const release = Object.assign(repo("release:" + url), {pin: "f1".repeat(32), label:"v2 · Prerelease",
+            items: [{name:"First", id:"test.first", version:"1.0.0"}, row()]});
+        manager.finish({ok:true, preview:release});
+        tryCompare(dialog, "screen", "trust");
+        verify(item("repoFingerprint").visible);
+        click("releaseNextPlugin");
+        click("repoTrust");
+        expectRequest("install-release", [url, "prerelease", release.pin, lutId]);
+        manager.finish({ok:true, state:snapshot([row({repo:release.address})], [], [repo(official),release])});
+        tryCompare(pane, "tab", "installed");
+    }
+
     function test_repository_preview_cancel_and_trust() {
         const address = "https://studio.example/plugins", third = repo(address);
         const pane = openPlugins(snapshot());

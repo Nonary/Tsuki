@@ -107,17 +107,21 @@ try {
     $marker = Join-Path $stage 'portable.dat'
     New-Item -ItemType File -Path $marker | Out-Null
     Push-Location $stage
+    $oldSandbox = $env:M7_CORE_SANDBOX
     try {
-        # Check both ends of the optional timing API for this bundled pair.
-        # Older backends reject the flag. Older DLLs lack the callback.
+        # Verify the isolated worker and the packaged DLLs independently.
+        # The embedded policies can still run when an external DLL is broken.
+        $pacing = @('plugins','check-pacing')
         if (Test-Path -LiteralPath '.\core-plugins\core.video-repair.fsr3.dll') {
-            & '.\tsuki-ui-backend.exe' plugins check-pacing --require-timing-proposals
-        } else {
-            & '.\tsuki-ui-backend.exe' plugins check-pacing
+            $pacing += '--require-timing-proposals'
         }
-        if ($LASTEXITCODE -ne 0) { throw 'Pacing provider check failed' }
-        & '.\tsuki-ui-backend.exe' plugins check-media
-        if ($LASTEXITCODE -ne 0) { throw 'Media provider check failed' }
+        foreach ($mode in 'off','on') {
+            $env:M7_CORE_SANDBOX = $mode
+            & '.\tsuki-ui-backend.exe' @pacing
+            if ($LASTEXITCODE -ne 0) { throw "Pacing provider check failed (sandbox $mode)" }
+            & '.\tsuki-ui-backend.exe' plugins check-media
+            if ($LASTEXITCODE -ne 0) { throw "Media provider check failed (sandbox $mode)" }
+        }
         # A scene may load in Qt even if its own settings declaration is
         # unusable. The companion must recognize that exact binding too.
         $inventory = @(& '.\tsuki-ui-backend.exe' plugins list)
@@ -134,7 +138,7 @@ try {
         }
         & '.\tsuki-ui-backend.exe' fixture
         if ($LASTEXITCODE -ne 0) { throw 'Backend fixture failed' }
-        foreach ($check in '--smoke-test','--test-plugin-settings') {
+        foreach ($check in '--smoke-test','--smoke-test-native','--test-plugin-settings') {
             # Preserve the failing QML component and line for replacement UI authors.
             $start = New-Object System.Diagnostics.ProcessStartInfo
             $start.FileName = "$stage\UI\Tsuki.exe"
@@ -153,7 +157,10 @@ try {
                 }
             } finally { $p.Dispose() }
         }
-    } finally { Pop-Location }
+    } finally {
+        $env:M7_CORE_SANDBOX = $oldSandbox
+        Pop-Location
+    }
     Remove-Item -LiteralPath $marker
     if ($StageOnly) {
         if ($StageOutput) {

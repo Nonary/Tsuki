@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs as Dialogs
 import Moonlight.Ui 1.0 as Ui
 import QtQuick.Layouts
 import "ConsoleStyle.js" as Style
@@ -9,6 +10,13 @@ ColumnLayout {
     id: form
     required property var editor
     property alias address: addressField.text
+    property bool prerelease: false
+    property int choice: 0
+    readonly property var selected: reviewing && sourceRow.items ? sourceRow.items[choice] : null
+    readonly property bool github: /^https:\/\/github\.com\/[^/]+\/[^/]+(?:\/releases)?\/?$/i.test(address.trim())
+    property alias fileControl: fileButton
+    property alias channelControl: channelButton
+    property alias choiceControl: nextButton
     property alias addressControl: addressField
     property alias advancedControl: advancedButton
     readonly property var sourceRow: editor.screen === "trust" ? editor.review : editor.row
@@ -19,7 +27,8 @@ ColumnLayout {
     PluginCopy {
         visible: form.adding || form.reviewing
         role: "secondary"
-        text: form.adding ? qsTr("Enter the HTTPS address provided by the collection owner. You’ll review the source before adding it.")
+        text: form.adding ? qsTr("Choose a signed plugin ZIP or paste a GitHub repository URL. You can also add an HTTPS catalog.")
+                          : form.selected ? qsTr("Check the signing fingerprint with the publisher. New plugins start disabled. Updates keep your current settings.")
                           : qsTr("Add this source only if you recognize the address and trust its owner. Nothing will be installed automatically.")
     }
     PluginCopy { visible: form.adding; role: "caption"; text: qsTr("Repository address") }
@@ -32,7 +41,7 @@ ColumnLayout {
         enabled: !form.editor.pendingAction
         Accessible.name: qsTr("Repository address")
         selectByMouse: true; maximumLength: 2048
-        placeholderText: "https://example.org/collection"
+        placeholderText: "https://github.com/owner/repository"
         inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
         font.family: TsukiTheme.face; font.pixelSize: Style.typeSize("body", form.editor.hostWindow)
         implicitHeight: form.editor.px(50)
@@ -48,6 +57,37 @@ ColumnLayout {
         Keys.onDownPressed: form.editor.stepFocus(1)
         Keys.onUpPressed: form.editor.stepFocus(-1)
         onTextEdited: form.editor.feedback = ""
+    }
+    ConsoleButton {
+        id: channelButton
+        objectName: "releaseChannel"
+        visible: form.adding && form.github
+        text: form.prerelease ? qsTr("Channel · Prerelease") : qsTr("Channel · Stable")
+        onClicked: form.prerelease = !form.prerelease
+    }
+    ConsoleButton {
+        id: fileButton
+        objectName: "choosePluginZip"
+        visible: form.adding
+        text: qsTr("Choose ZIP…")
+        onClicked: picker.open()
+    }
+    Dialogs.FileDialog {
+        id: picker
+        title: qsTr("Choose a signed plugin ZIP")
+        nameFilters: [qsTr("Plugin ZIP files (*.zip *.ZIP)")]
+        onAccepted: form.editor.previewRelease(selectedFile.toString(), "zip")
+    }
+    PluginCopy {
+        visible: !!form.selected
+        text: form.selected ? form.sourceRow.label + "\n" + form.selected.name + "  " + form.selected.version + "\n" + form.selected.id : ""
+    }
+    ConsoleButton {
+        id: nextButton
+        objectName: "releaseNextPlugin"
+        visible: !!form.selected && form.sourceRow.items.length > 1
+        text: qsTr("Next plugin")
+        onClicked: form.choice = (form.choice + 1) % form.sourceRow.items.length
     }
     Washi {
         visible: !form.adding
@@ -87,7 +127,7 @@ ColumnLayout {
     PluginCopy {
         id: fingerprint
         objectName: "repoFingerprint"
-        visible: !form.adding && form.editor.advanced
+        visible: !form.adding && (form.editor.advanced || !!form.selected)
         role: "secondary"
         text: qsTr("Signing fingerprint\n%1").arg(form.sourceRow.fingerprint || qsTr("Not available"))
     }

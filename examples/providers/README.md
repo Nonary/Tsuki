@@ -3,11 +3,11 @@
 These examples use the same backend and store. The native filter changes luma, the Python program edits any settings page, and the Qt scene delegates form rendering to the host. Neither frontend knows the filter's keys. The example scene is a settings browser only. It has no pairing or streaming controls.
 
 
-The standalone editor above is running without a launcher scene. The test companion reads the filter declaration and the installed Shadow Lift manifest from a disposable package. Editing the form requires no video device.
+The standalone editor is running without a launcher scene. The test companion reads the filter declaration and the installed Shadow Lift manifest from a disposable package. Editing the form requires no video device.
 
 ## Try the native provider on Linux
 
-Start at the repository root with a [working native build](../../docs/linux-runbook.md). Use a private, disposable package to avoid changing your preferences.
+Start at the repository root with a [working native build](../../docs/linux-runbook.md). Use a private, disposable package to avoid changing your preferences. The commands that load the native library turn off isolation for that invocation only. Use native mode only with trusted code.
 
 ```sh
 cargo build --workspace --locked --offline
@@ -18,16 +18,16 @@ mkdir "$pkg/core-plugins"
 cc -std=c11 -shared -fPIC -O2 -Isdk/client/include sdk/client/examples/levels.c \
     -o "$pkg/core-plugins/core.video-filter.levels.so"
 cp sdk/client/examples/video-filter.json "$pkg/core-plugins/"
-"$pkg/tsuki" plugins check-media
+M7_CORE_SANDBOX=off "$pkg/tsuki" plugins check-media
 python3 sdk/client/examples/providers/settings.py "$pkg/tsuki"
 python3 sdk/client/examples/providers/settings.py "$pkg/tsuki" core.video-filter.levels \
     --set direction=Darker --set strength=9
-SDL_VIDEODRIVER=dummy "$pkg/tsuki" video-fixture sdk/runtime/assets/sweep-720p.h264au
+M7_CORE_SANDBOX=off SDL_VIDEODRIVER=dummy "$pkg/tsuki" video-fixture sdk/runtime/assets/sweep-720p.h264au
 ```
 
 Set `--set enabled=false` and run the fixture again. The canonical decoder hash stays the same. The renderer input should now match that hash. Use `--reset` to remove this provider's overrides. Each change takes effect on the next open.
 
-The [binding](https://github.com/Nonary/Streaming-SDK/blob/main/client/examples/video-filter.json) declares three controls. The [C implementation](https://github.com/Nonary/Streaming-SDK/blob/main/client/examples/levels.c) reads their effective values in `open` using [provider_settings.h](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/provider_settings.h). To make a new filter, change the ID consistently in the binding, table and filename. Keep `video-filter/1` as the contract. Rename the binding to `video-filter.<name>.json` to install it beside other filters. The user picks one, unless yours [supports](../../docs/core-plugins.md#support-another-plugin) the other. See [provider lifetimes and ABI](../../docs/core-plugins.md).
+The [binding](https://github.com/Nonary/Streaming-SDK/blob/main/client/examples/video-filter.json) declares three controls. The [C implementation](https://github.com/Nonary/Streaming-SDK/blob/main/client/examples/levels.c) reads their effective values in `open` using [provider_settings.h](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/provider_settings.h). To make a new filter, change the ID consistently in the binding, table and filename. Keep `video-filter/1` as the contract. Rename the binding to `video-filter.<name>.json` to install it beside other filters. The user picks one unless the filters [opt into stacking](../../docs/core-plugins.md#stack-an-operation) or declare compatible [support](../../docs/core-plugins.md#support-another-plugin). See [provider lifetimes and ABI](../../docs/core-plugins.md).
 
 ## Draw on the picture
 
@@ -39,15 +39,15 @@ On Linux, add the portable zoom provider to the same private package. Use a disp
 cc -std=c11 -shared -fPIC -O2 -Isdk/client/include sdk/client/examples/draw/zoom.c \
     -o "$pkg/core-plugins/core.video-draw.zoom.so"
 cp sdk/client/examples/draw/video-draw.zoom.json "$pkg/core-plugins/"
-"$pkg/tsuki" plugins check-media
-"$pkg/tsuki" video-fixture sdk/runtime/assets/sweep-720p.h264au
+M7_CORE_SANDBOX=off "$pkg/tsuki" plugins check-media
+M7_CORE_SANDBOX=off "$pkg/tsuki" video-fixture sdk/runtime/assets/sweep-720p.h264au
 ```
 
-The [guide](../../docs/draw-plugins.md) explains the contract.
+Warm colours and Vignette both opt into stacking. Vignette declares an optional dependency on Warm colours so it can apply its effect after Warm colours. The [guide](../../docs/draw-plugins.md) explains the contract.
 
 ## Work with another plugin
 
-The [pacing example](https://github.com/Nonary/Streaming-SDK/blob/main/client/examples/pacing/cushion.c) shows each picture a little later than `core.vrr` would. It names `core.vrr` in its [binding](https://github.com/Nonary/Streaming-SDK/blob/main/client/examples/pacing/video-pacing.cushion.json) and calls it, so both run and `core.vrr` needs no change. `scripts/test-pacing-adapter.sh` runs the pair. See [how support works](../../docs/core-plugins.md#support-another-plugin).
+The [pacing example](https://github.com/Nonary/Streaming-SDK/blob/main/client/examples/pacing/cushion.c) shows each picture a little later than `core.vrr` would. Its [binding](https://github.com/Nonary/Streaming-SDK/blob/main/client/examples/pacing/video-pacing.cushion.json) requires the VRR provider. The package must opt both providers into [stacking](../../docs/core-plugins.md#stack-an-operation). Stock VRR stays exclusive. Run `scripts/test-pacing-adapter.sh` to test the pair.
 
 ## Add paired host preferences
 
@@ -67,18 +67,20 @@ The [element gallery](../../docs/ui-elements.md) runs directly from QML or in th
 
 ## Swap the UI
 
-With the package above, copy in a [built Qt host](../../ui/windows/README.md). On Linux the two executables share a directory. Adjust the source path in the first line.
+With the package above, copy in a [built Qt host](../../ui/windows/README.md). On Linux the two executables share a directory. Adjust the source path in the first line. Use a disposable Qt profile because custom QML runs in the host process.
 
 ```sh
 cp /path/to/built/tsuki-launcher "$pkg/"
-"$pkg/tsuki-launcher" --plugin-settings core.video-filter.levels
+XDG_CONFIG_HOME="$pkg/config" "$pkg/tsuki-launcher" --plugin-settings core.video-filter.levels
 "$(qmake6 -query QT_INSTALL_LIBEXECS)/rcc" --binary examples/providers/launcher/scene.qrc \
     -o "$pkg/core-plugins/core.launcher-ui.settings.rcc"
 cp examples/providers/launcher/launcher-ui.json "$pkg/core-plugins/"
-"$pkg/tsuki-launcher"
+XDG_CONFIG_HOME="$pkg/config" "$pkg/tsuki-launcher"
 ```
 
-The first invocation works before a launcher scene exists. The second uses [Main.qml](launcher/Main.qml), which imports only Qt modules. The scene contributes its own **Compact rows** setting and can edit the filter or any configurable installed plugin. To add one offline, run `"$pkg/tsuki" plugins manage install tsuki:collection tsuki.shadow-lift`. Reopen the browser. You can edit Shadow Lift while it is disabled.
+The first invocation opens the embedded editor before a launcher scene exists. The second opens Diagnostics because isolation blocks external QML. For a trusted package, clear **Sandbox core plugins**, close the window and repeat the last command. This gives all core plugins full client access in the disposable profile.
+
+The native launcher uses [Main.qml](launcher/Main.qml), which imports only Qt modules. The scene contributes its own **Compact rows** setting and can edit the filter or any configurable installed plugin. To add one offline, run `"$pkg/tsuki" plugins manage install tsuki:collection tsuki.shadow-lift`. Reopen the browser. You can edit Shadow Lift while it is disabled.
 
 A Qt scene can call `backend.plugins.showSettings()` for all pages or pass a plugin ID to focus one. To draw your own controls, request `backend.plugins.run("state", [])`, wait for `changed` with `!busy && ok`, then use `settingsPages`. Send the original page revision and full override map with `run("save-settings", [page.id, page.revision, JSON.stringify(overrides)])`. Serialize requests while the bridge is busy. Treat all labels as plain text.
 
@@ -92,7 +94,7 @@ scripts/test-launcher-provider.sh /path/to/built/tsuki-launcher target/debug/tsu
 scripts/test-pacing-adapter.sh
 ```
 
-The media test compiles real shared libraries in a private package, compares frame hashes and tests malformed bindings, ABI failures, devices, worker audio and partial cleanup. The launcher test removes the stock scene, runs the embedded settings editor, checks the example scene and edits a managed setting from an independent scene. It then restores the stock scene and checks the saved value. The pacing replay tests a configurable native provider without a monitor.
+The media test compiles real shared libraries in a private package, compares frame hashes and tests malformed bindings, ABI failures, devices, worker audio and partial cleanup. The launcher test starts the SDK worker without a native scene and rejects invalid layout data. In a disposable profile with isolation disabled it checks the example scene and edits a managed setting. It then restores the stock launcher and checks the saved value. The pacing replay tests a configurable native provider without a monitor.
 
 On Windows, run from the release workspace with MSYS2 UCRT64 GCC and Python 3 on the path. Supply the directory containing the matching runtime DLLs if they are separate from the new backend.
 
@@ -114,4 +116,4 @@ mkdir "$build/frames"
     ./plugin-settings-test)
 ```
 
-The test writes the screenshot above as `frames/default.png` and captures the compact editor before and after saving. It also verifies that a second frontend's change survives a stale save and that an invalidated setting can be left untouched or explicitly repaired.
+The test saves a screenshot as `frames/default.png` and captures the compact editor before and after saving. It also verifies that a second frontend's change survives a stale save and that an invalidated setting can be left untouched or explicitly repaired.

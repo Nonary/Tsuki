@@ -28,6 +28,133 @@ class LibraryBridgeTest : public QObject {
   }
 private slots:
   void initTestCase() { QStandardPaths::setTestModeEnabled(true); }
+#ifdef TSUKI_NO_LAUNCH_PLUGIN
+  void libraryWithoutLaunchProvider() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const auto exe = tmp.filePath("backend");
+    QVERIFY(write(exe, R"SH(#!/bin/sh
+test "$1" = ui-library-v3 && test -z "$TSUKI_LIBRARY_FEATURES" || exit 1
+printf 'host 61 5043 0\nmeta 0 48084 1 0     1\n42 0 41\n'
+)SH", true));
+    Client client(exe);
+    QSignalSpy done(&client, &Client::done);
+    QVERIFY(client.run("ui-library-v3", "127.0.0.1:48089", {}));
+    QVERIFY(done.wait() && done.takeFirst().first().toBool());
+    QCOMPARE(client.libraryIdentity(), QString("61"));
+    QVERIFY(client.launchOptions().isEmpty());
+    QVERIFY(!client.setLaunchPreference(true));
+  }
+#else
+  void isolatedQuitRequiresCurrentLibraryGeneration() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const auto exe = tmp.filePath("backend");
+    QVERIFY(write(exe, R"SH(#!/bin/sh
+case "$1" in
+  ui-library-v3) cat "$0.reply";;
+  ui-quit-session-v1) printf '%s\n' "$@" > "$0.args";;
+  *) exit 1;;
+esac
+)SH", true));
+    const QByteArray library = "host 61 5043 0\nmeta 42 48084 1 0     1\nmultiseat local 0 42 ";
+    const QByteArray app = "\n42 1 41\n";
+    const QString ep = "127.0.0.1:48089";
+    const QString generation(32, 'a');
+    const QStringList quit{"42", "core.multiseat", generation};
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, tmp.path());
+    Client client(exe);
+    QSignalSpy done(&client, &Client::done);
+    auto run = [&](const QString &cmd, const QStringList &args = {}) {
+      return client.run(cmd, ep, args) && done.wait() && done.takeFirst().first().toBool();
+    };
+    QVERIFY(write(exe + ".reply", library + generation.toLatin1() + app));
+    QVERIFY(run("ui-library-v3"));
+    QVERIFY(!client.run("ui-quit-session-v1", ep, {"43", "core.multiseat", generation}));
+    QVERIFY(!client.run("ui-quit-session-v1", ep, {"42", "core.other", generation}));
+    QVERIFY(!client.run("ui-quit-session-v1", "127.0.0.1:48090", quit));
+    QVERIFY(run("ui-quit-session-v1", quit));
+    QFile args(exe + ".args");
+    QVERIFY(args.open(QIODevice::ReadOnly));
+    QCOMPARE(args.readAll(), "ui-quit-session-v1\n127.0.0.1:48089\n42\ncore.multiseat\n" +
+                                 generation.toLatin1() + "\n61\n");
+    args.close();
+    QVERIFY(write(exe + ".reply", library + QByteArray(32, 'b') + app));
+    QVERIFY(run("refresh-library"));
+    QVERIFY(!client.run("ui-quit-session-v1", ep, quit));
+    // The console's independent action must still address the same app.
+    QVERIFY(run("ui-quit-session-v1", {"42"}));
+    QVERIFY(args.open(QIODevice::ReadOnly));
+    QCOMPARE(args.readAll(), QByteArray("ui-quit-session-v1\n127.0.0.1:48089\n42\n61\n"));
+  }
+  void concurrentSeatViewers() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString exe = tmp.filePath("backend");
+    QCoreApplication::setOrganizationName("TsukiTest");
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, tmp.path());
+    QCoreApplication::setApplicationName("seat-test-" + QUuid::createUuid().toString());
+    QVERIFY(write(exe, R"SH(#!/bin/sh
+case "$1" in
+  ui-library-v3)
+    test "$TSUKI_LIBRARY_FEATURES" = 1 || exit 4
+    cat "$0.reply";;
+  stream)
+    case "$4" in
+      --seat=isolated:48189) role=isolated;;
+      --resume) role=console;;
+      *) exit 3;;
+    esac
+    printf '%s\n' "$@" > "$0.$role"
+    echo "live media connection started"
+    read -r _ || exit 0;;
+  *) exit 1;;
+esac
+)SH", true));
+    const QByteArray library = "host 61 5043 0\nmeta 42 48084 1 0     1\n";
+    const QByteArray app = "run " + QByteArray(64, 'a') + "\n42 1 41\n";
+    QVERIFY(write(exe + ".reply", library + "multiseat ready 48189\n" + app));
+    LibrarySnapshot invalid;
+    QVERIFY(!LibrarySnapshot::parse(library + "multiseat ready 0\n" + app, invalid));
+    QVERIFY(!LibrarySnapshot::parse(library + "multiseat ready https://invalid\n" + app, invalid));
+    const QString ep = "127.0.0.1:48089";
+    Client a(exe), b(exe);
+    QSignalSpy left(&a, &Client::done), right(&b, &Client::done);
+    QSignalSpy playingA(&a, &Client::streamConnected), playingB(&b, &Client::streamConnected);
+    QVERIFY(a.run("ui-library-v3", ep, {}));
+    QVERIFY(left.wait() && left.takeFirst().first().toBool());
+    QCOMPARE(a.launchOptions()["state"].toString(), QString("ready"));
+    QVERIFY(!a.launchOptions()["always"].toBool());
+    QVERIFY(a.setLaunchPreference(true));
+    QVERIFY(a.run("stream", ep, {"42", "--seat=isolated:48189"}));
+    QVERIFY(playingA.wait());
+    QVERIFY(b.run("ui-library-v3", ep, {}));
+    QVERIFY(right.wait() && right.takeFirst().first().toBool());
+    QVERIFY(b.launchOptions()["viewingElsewhere"].toBool());
+    QVERIFY(b.launchOptions()["always"].toBool());
+    QVERIFY(b.run("stream", ep, {"42", "--resume", "--seat=console"}));
+    QVERIFY(playingB.wait());
+    QFile child(exe + ".isolated"), console(exe + ".console");
+    QVERIFY(child.open(QIODevice::ReadOnly) && console.open(QIODevice::ReadOnly));
+    QVERIFY(!child.readAll().contains("--invocation="));
+    QVERIFY(console.readAll().contains("--invocation="));
+    b.disconnectLocal();
+    QVERIFY(right.wait());
+    QVERIFY(left.isEmpty());
+    a.disconnectLocal();
+    QVERIFY(left.wait());
+    QVERIFY(!b.launchOptions()["viewingElsewhere"].toBool());
+    QVERIFY(write(exe + ".reply", library + app));
+    QVERIFY(b.run("refresh-library", ep, {}));
+    QVERIFY(right.wait());
+    QVERIFY(b.launchOptions()["state"].toString().isEmpty());
+    QVERIFY(b.launchOptions()["always"].toBool());
+    QVERIFY(!b.run("stream", ep, {"42", "--seat=isolated:48189"}));
+    QVERIFY(b.setLaunchPreference(false));
+  }
+#endif
   void providerLibraryAndOpaqueHandles() {
     QTemporaryDir tmp;
     QVERIFY(tmp.isValid());
@@ -694,6 +821,11 @@ esac
     const QString id = "tsuki.shadow-lift", repo = "tsuki:collection";
     expectSuccess(plugins, "state");
     QVERIFY(plugins.loaded());
+    const auto archive = dir.filePath("Invalid plugin.zip");
+    QVERIFY(write(archive, "invalid zip"));
+    plugins.run("preview", {QUrl::fromLocalFile(archive).toString(), "zip"});
+    QTRY_VERIFY_WITH_TIMEOUT(!plugins.busy(), 10000);
+    QCOMPARE(plugins.code(), QString("invalid_package"));
     QVERIFY(plugins.installed().isEmpty());
     QVERIFY(!plugins.available().isEmpty());
     QVERIFY(!plugins.repositories().isEmpty());
@@ -770,7 +902,7 @@ case "$1" in
 ui-library-v3)
   case "$2" in a) id=61;; b) id=62;; *) exit 1;; esac
   printf 'host %s 5043 1\nmeta 0 47984 1 0    \n4294967294 0 41\n3 0 42\n' "$id";;
-ui-pair-v1) printf 'Enter PIN 0037 on the verified host now (this client waits up to 9 minutes).\n' >&2; exit 1;;
+ui-pair-v1) printf 'Enter PIN 0037 on the verified host now (this client waits up to 9 minutes).\nui-pair-qr %0441d\nui-pair-qr malformed\n' 0 >&2; exit 1;;
 stream)
   if [ "$3" = 3 ] && [ "$4" = --wait ]; then
     echo 'ui-warning vrr'; echo 'ui-warning ullm-rate 144 144 130 1 1'
@@ -792,10 +924,12 @@ esac
       return client.run(cmd, ep, args) && done.wait(3000) &&
              done.first().first().toBool();
     };
-    QSignalSpy pin(&client, &Client::pairingPin),
+    QSignalSpy qr(&client, &Client::pairingQr), pin(&client, &Client::pairingPin),
         messages(&client, &Client::message);
     QVERIFY(!run("pair", "a"));
     QCOMPARE(pin.first().first().toString(), QString("0037"));
+    QCOMPARE(qr.count(), 1);
+    QCOMPARE(qr.first()[1].toInt(), 21);
     QVERIFY(messages.isEmpty());
     QVERIFY(run("ui-library-v3", "a"));
     QCOMPARE(snapshots.count(), 1);

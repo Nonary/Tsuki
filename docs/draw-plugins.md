@@ -12,7 +12,7 @@ Include [draw_provider.h](https://github.com/Nonary/Streaming-SDK/blob/main/clie
 | --- | --- | --- |
 | `layer` | Menus, pointers, counters, a second picture | Always. Every plugin draws on its own surface. |
 | `viewport` | Zoom (`picture.view`) or split screen (`picture.place`) | A zoom and a split screen work together. Two zooms need a choice. |
-| `effect` | Changing the whole picture (`picture.effect`) | One at a time, unless one [supports](core-plugins.md#support-another-plugin) the other. |
+| `effect` | Changing the whole picture (`picture.effect`) | All claimants must [opt into stacking](core-plugins.md#stack-an-operation) when declaring claim modes. |
 
 The binding of a plugin with `viewport` or `effect` has to [claim](core-plugins.md#run-several-plugins-together) that part of the picture:
 

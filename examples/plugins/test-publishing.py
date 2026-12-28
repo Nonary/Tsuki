@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 
 EXAMPLES = Path(__file__).resolve().parent
 ROOT = EXAMPLES.parent.parent
@@ -97,7 +98,16 @@ class Publishing(unittest.TestCase):
             else:
                 self.assertNotIn("rotation", envelope)
             again = self.work / f"repeat-{serial}"
-            self.script("publish.py", *args, again)
+            release = self.work / f"release-{serial}.zip"
+            self.script("publish.py", *args, "--release-zip", release, again)
+            # The release contains only signed public artifacts, with the same paths
+            # and bytes as the independently verified HTTPS publication.
+            with zipfile.ZipFile(release) as archive:
+                expected = {f.relative_to(site).as_posix(): f.read_bytes()
+                            for f in site.rglob("*") if f.is_file()}
+                self.assertCountEqual(archive.namelist(), expected.keys())
+                for entry, data in expected.items():
+                    self.assertEqual(archive.read(entry), data)
             for f in site.rglob("*"):
                 if f.is_file():
                     self.assertEqual(f.read_bytes(), (again / f.relative_to(site)).read_bytes())

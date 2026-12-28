@@ -9,6 +9,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 # RFC 8410 SubjectPublicKeyInfo for Ed25519, up to and including the unused-bit count.
 ED25519_SPKI = bytes.fromhex("302a300506032b6570032100")
@@ -60,6 +61,8 @@ def publish(args):
         raise ValueError("serial must be a positive uint64")
     if args.output.exists():
         raise ValueError("choose a NEW output directory")
+    if getattr(args, "release_zip", None) and args.release_zip.resolve() == args.output.resolve():
+        raise ValueError("the ZIP must be separate from the site directory")
     key = public_key(args.key)
     catalog = json.loads(args.catalog.read_text(encoding="utf-8"))
     catalog.update(schema=1, serial=args.serial)
@@ -97,6 +100,13 @@ def publish(args):
         if len(index) > 512 * 1024:
             raise ValueError("index exceeds size limit")
         (site / "index.json").write_bytes(index)
+        if getattr(args, "release_zip", None):
+            with zipfile.ZipFile(args.release_zip, "x") as archive:
+                for path in sorted(site.rglob("*")):
+                    if path.is_file():
+                        # Keep the release independent of staging timestamps and permissions.
+                        entry = zipfile.ZipInfo(path.relative_to(site).as_posix())
+                        archive.writestr(entry, path.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
         site.rename(args.output)
     print(f"Built serial {args.serial}: {len(ids)} module(s)")
     print("SHA-256 fingerprint (raw Ed25519 public key):", hashlib.sha256(key).hexdigest())
@@ -104,6 +114,7 @@ def publish(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--release-zip", type=Path, help="Also write a signed collection ZIP for GitHub Releases")
     parser.add_argument("--catalog", required=True, type=Path, help="source catalog JSON (sha256 is computed)")
     parser.add_argument("--modules", required=True, type=Path, help="directory containing <plugin-id>/module.m7")
     parser.add_argument("--key", required=True, type=Path, help="path to your off-tree Ed25519 private key")

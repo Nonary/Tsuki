@@ -1,4 +1,5 @@
-# Build the package-selected scene as a sidecar, not qrc_ui.cpp in the host.
+# Keep the native launcher sidecar for the explicit Diagnostics opt-out.
+# SDK mode renders a checked layout with the host's own compiled controls.
 qtPrepareLibExecTool(QMAKE_RCC, rcc, _DEP)
 CORE_UI_DIR = $$OUT_PWD/core-plugins
 win32:CONFIG(debug, debug|release):CORE_UI_DIR = $$OUT_PWD/debug/core-plugins

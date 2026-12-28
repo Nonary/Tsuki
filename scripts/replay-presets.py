@@ -12,14 +12,14 @@ from pathlib import Path
 
 import numpy as np
 
-PRESETS = [('Low Latency', 500, 9900, 120), ('Balanced', 1000, 9950, 120),
-           ('Smooth', 4000, 9995, 120)]
+PRESETS = [('Low Latency', 4, 9900, 120), ('Balanced', 8, 9950, 120),
+           ('Smooth', 16, 9995, 120)]
 
 
 def replay(args, preset, path, baseline):
-    _, frames, goal, window = preset
+    _, budget_ms, goal, window = preset
     cmd = [str(args.replay.resolve()), f'--provider={args.provider.resolve()}', '--pending=1',
-           f'--buffer={frames}', f'--goals={goal}', f'--window={window}', '--tolerance=500',
+           f'--buffer-ms={budget_ms}', f'--goals={goal}', f'--window={window}', '--tolerance=500',
            '--events', f'--jitter={args.seeds}', f'--environment={path.with_suffix(".env")}',
            f'--costs={path.with_suffix(".cost")}', str(path)]
     if baseline:
@@ -65,7 +65,7 @@ def measure(args, preset, path):
             for key in ('first', 'end', 'rtp'):
                 assert np.array_equal(a[key][u], b[key][v])
             delta = a['flip'][u] - b['flip'][v]
-            limit = b['flip'][v] + preset[1]*1000//116
+            limit = b['flip'][v] + preset[1]*1000
             over = a['flip'][u] > limit
             # Independent 5 s P95 check. Count over-budget originals in
             # each full window, excluding unpaired pictures on either side.
@@ -103,8 +103,8 @@ def main():
     with ThreadPoolExecutor(max_workers=4) as pool:
         results = dict(zip(jobs, pool.map(run, jobs), strict=True))
     for preset in PRESETS:
-        name, frames, goal, window = preset
-        budget = frames * 1000 // 116
+        name, budget_ms, goal, window = preset
+        budget = budget_ms * 1000
         for group in zip(*(results[preset, path] for path in args.segments), strict=True):
             key = group[0][0]
             assert all(k == key for k, _, _ in group)

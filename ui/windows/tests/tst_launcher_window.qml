@@ -13,6 +13,15 @@ Item {
     Item { id: firstPage }
     Item { id: secondPage }
     LauncherPageFade { id: fade; ready: true }
+    Component {
+        id: recoveryWindow
+        LauncherRecovery {
+            launcherPreferences: QtObject {
+                readonly property bool activeCoreSandbox: true
+                property bool sandboxCorePlugins: true
+            }
+        }
+    }
     TestCase {
         name: "LauncherWindow"
         when: windowShown
@@ -39,6 +48,24 @@ Item {
             tryCompare(launcher, "visibility", Window.Windowed);
             compare(preferences.displayMode, "windowed");
         }
+        function test_worker_controls_display_policy() {
+            policy.ready = false;
+            policy.controllerSeen = false;
+            policy.override = -1;
+            preferences.displayMode = "maximized";
+            preferences.controllerFullscreen = true;
+            // Different automatic choices verify that the renderer consults
+            // the supplied table without changing the saved preference.
+            policy.modes = [0, 0, 2, 2, 1, 2, 0, 1, 0, 0, 1, 0, 2, 2, 2, 2, 2, 2];
+            policy.start();
+            tryCompare(launcher, "visibility", Window.Windowed);
+            policy.controllerConnected();
+            tryCompare(launcher, "visibility", Window.Maximized);
+            policy.toggle();
+            tryCompare(launcher, "visibility", Window.FullScreen);
+            compare(preferences.displayMode, "maximized");
+            policy.modes = null;
+        }
         function test_reduce_motion() {
             fade.activePage = firstPage;
             verify(fade.running);
@@ -51,6 +78,18 @@ Item {
             fade.activePage = firstPage;
             compare(fade.running, false);
             compare(firstPage.opacity, 1);
+        }
+        function test_recovery_needs_no_launcher_or_backend() {
+            const recovery = createTemporaryObject(recoveryWindow, null);
+            verify(recovery);
+            const toggle = findChild(recovery, "sandboxCorePluginsToggle");
+            verify(toggle.checked);
+            mouseClick(toggle);
+            compare(recovery.launcherPreferences.sandboxCorePlugins, false);
+            compare(recovery.launcherPreferences.activeCoreSandbox, true);
+            mouseClick(toggle);
+            compare(recovery.launcherPreferences.sandboxCorePlugins, true);
+            recovery.close();
         }
     }
 }

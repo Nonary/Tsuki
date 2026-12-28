@@ -16,6 +16,12 @@ copy /y release\core-plugins\launcher-ui.json "%DEST%\core-plugins\" || exit /b 
 if not exist "%DEST%\..\core-plugins" mkdir "%DEST%\..\core-plugins"
 copy /y ..\..\..\backend-target\release\core-plugins\core.vrr.dll "%DEST%\..\core-plugins\" || exit /b 1
 copy /y ..\..\..\backend-target\release\core-plugins\video-pacing.json "%DEST%\..\core-plugins\" || exit /b 1
+if exist ..\..\..\backend-target\release\core-plugins\video-repair.json (
+    for %%F in (core.video-repair.fsr3.dll video-repair.json) do (
+        copy /y "..\..\..\backend-target\release\core-plugins\%%F" "%DEST%\..\core-plugins\" || exit /b 1
+    )
+    copy /y ..\..\..\backend-target\release\LICENSE-FidelityFX.txt "%DEST%\..\" || exit /b 1
+)
 copy /y release\Tsuki.exe "%DEST%\Tsuki.exe" || exit /b 1
 if defined SDL3_DIR (
     copy /y "%SDL3_DIR%\lib\x64\SDL3.dll" "%DEST%\SDL3.dll" || exit /b 1

@@ -1,0 +1,12 @@
+[Unit]
+Description=Sooki DualSense touchpad input
+
+[Socket]
+ListenStream=%h/.var/app/io.github.Nonary.Sooki/data/sooki-touch.sock
+SocketMode=0600
+Accept=yes
+MaxConnections=4
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

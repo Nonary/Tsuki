@@ -18,10 +18,13 @@ only to show argument boundaries.
 | --- | --- |
 | `state` | Read, check installed packages, return `state`. No network. |
 | `preview ADDRESS` | Fetch and verify the signed index without trusting its key or saving it; return `preview`. |
+| `preview INPUT CHANNEL` | Review a local absolute ZIP path (`zip`) or public GitHub URL (`stable` or `prerelease`). The reply adds a release label, an opaque review pin and selectable items. |
+| `install-release INPUT CHANNEL PIN ID` | Reopen the source, match the reviewed catalog and release, verify the chosen operation and save the source and installation together. |
 | `trust ADDRESS FINGERPRINT` | Fetch again; add only if the fingerprint matches and this address is not already trusted. |
 | `refresh REPO` | Check this trusted repository for a newer index. Do not install updates. |
 | `remove-repo REPO` | Remove a third-party repository with no installed plugins. |
 | `install REPO ID` | Install a compatible package, initially disabled. |
+| `install-native BINDING LIBRARY` | On Linux, copy a local unsigned filter binding and its matching library (`video-filter/1`) or worker executable (`video-filter-worker/1`) into a disabled installation. No code runs during import. |
 | `update ID` | Install a strictly newer version from this plugin’s trusted source. Keep settings and selection or reject the change. |
 | `enable ID` / `disable ID` | Change the saved selection for subsequent streams. |
 | `save-settings ID REVISION JSON` | Replace one page’s overrides with a JSON object. Pass `{}` to restore defaults. |
@@ -80,10 +83,19 @@ Do not parse display strings to control operations. Allow newly added fields.
   `fingerprint`, `status`; boolean `official`; integer `pluginCount`, `serial`.
   `status` is “Built in”, “Trusted”, or “Not trusted” for a third-party preview.
   It describes the source in this operation, not connectivity or publisher vetting.
+* A release preview adds `label`, `pin` and `items`. Each item has an `id`, `name` and `version`.
+  Pass the selected ID and the opaque pin back with the original input and
+  channel. If the backend returns `release_changed`, review the new release
+  before requesting installation again. The review pin and the publisher
+  fingerprint have different purposes. Verify the fingerprint independently.
 * `installed[]` and `available[]` expose manifest strings `id`, `name`,
   `description`, `details`, `publisher`, `version`, `icon` (symbolic local
-  glyph key), `category`, `contract`, `sha256`, `min_version`; string arrays
-  `platforms`, `dependencies`, `conflicts`; and array `settings`. A setting has
+  glyph key), `category`, `contract`, `sha256` and `min_version`. Rows also carry
+  `platforms` and `settings` arrays. GitHub `source` is optional. The `dependencies`
+  and `optionalDependencies` maps associate GitHub URLs with version ranges.
+  Older receipts can have a required ID list. The `dependencyStatus` rows show
+  source, range, optional flag, status and installed version. Core rows also
+  report `claims`, `delegated` and `dependencyError`. A setting has
   strings `key`, `label`, `help`, `kind`; JSON `default`; integer-or-null
   `min`, `max`; string array `choices`. Unknown setting kinds are not executable.
   The `config` object contains the effective external settings, including defaults.
@@ -102,7 +114,10 @@ Do not parse display strings to control operations. Allow newly added fields.
   underlying operation contracts.
 * `packageStatus`: `not_installed` (index verified, package not yet admitted),
   `verified` (the **installed** bytes, digest, signature and signed identity
-  checked locally), or `damaged` (not usable; offer removal). Approval does not
+  checked locally), `local` (unsigned Linux filter with rechecked bytes and binding),
+  or `damaged` (unusable, offer removal). A local row has `repo` equal to
+  `local:sandbox`, no repository entry, an ID starting with `local.video-filter.`
+  and the contract `sandbox/video-filter/1`. Repository approval does not
   authorize native code. `enabled` is the saved preference, **not** proof of
   successful admission to an active stream. On a corrupt state/index that
   cannot be safely projected the command fails rather than inventing rows.
@@ -178,3 +193,37 @@ no managed operations). Each name is pinned plain text. Only an exact ID and
 revision match identifies an installed row as the one in that stream; use
 the report's name for session diagnostics, never a replacement row's name.
 This report is ephemeral; it contains no source addresses or setting values.
+
+## Host recommendations and Multiseat
+
+The [Multiseat worker](../sdk/runtime/multiseat/src/policy.rs) evaluates advertisements, proposes library actions and launch plans, and checks the source and destination again during preflight. In sandbox mode it runs at the SDK User level without additional grants. Requests carry only relevant feature rows, the hosted flag, selection or settings data, with a limit of 2 KiB. Replies are fixed choices of at most 128 bytes. The worker never receives credentials, host identities or app lists.
+
+The [Multiseat broker](../sdk/runtime/multiseat/src/lib.rs) binds each proposal to the selected action and local settings. Only the broker supplies route paths and the configured legacy port. The [client](../sdk/runtime/src/plugins/launch.rs) performs each lookup on the same PC, checks the pinned identity and verifies the app. A separate port requires a distinct pairing. A redirect cannot carry the original invocation. The [Qt adapter](../sdk/client/qt/plugins/multiseat.h) owns local preferences and viewer markers. The [launcher actions](../ui/windows/plugins/Multiseat.js) supply labels, arguments and availability.
+
+To add a launch provider, export a [`Module`](../sdk/runtime/launch-sdk/src/lib.rs) with an argument prefix and a prepare callback. The broker callbacks for projection, rendering, preparation and validation receive `&mut dyn Worker` and return a `Result`. Use `worker.request(input, max_reply)` to get bounded proposals and `Plan::new(Route::new(path, busy_message), validate)` for an approved action. Link the broker in the client manifest and [distribution list](../sdk/runtime/launch-providers.rs) and register the worker in the [core dispatcher](../sdk/runtime/native/core-builtin/dispatch.rs) under that same module ID. For graphical actions, select the companion adapter in the Qt and JavaScript launch registries. Rebuild the distribution. Server recommendations cannot install code.
+
+### Hosted launch context
+
+Read `worker.context().hosted` in a linked [launch SDK](../sdk/runtime/launch-sdk/src/lib.rs) callback. Standalone is the default, including ordinary loopback pairings. The client sets this flag for a Tsuki as a Service launch bound to the local endpoint. The Qt adapter receives `LaunchContext` and its JavaScript `project(snapshot, hostName, demo, context)` callback receives the frozen `context.hosted` flag. Pass only the facts your policy worker needs. Never include the service grant in a message or setting.
+
+The plugin chooses which actions to display and must recheck the selection during preparation. Multiseat offers only managed isolation in hosted mode, skips legacy pairing lookup and leaves standalone defaults untouched. A missing or stale action cannot launch the console. Host permissions and authenticated feature checks still apply.
+
+A provider that supports hosted playback sets `Module.hosted_status` to the game status resource and returns that same resource in `Target::Status`. The launcher requires exactly one such provider and keeps the original endpoint. Use `None` for standalone-only modules. Set `Route.local_video` only for routes supporting negotiated shared frames. `Route::new` leaves it off. The transport checks loopback and media compatibility before requesting the handoff.
+
+The Tsuki ABI build includes Multiseat by default. To test the SDK runtime without it, run `cargo test --manifest-path sdk/runtime/Cargo.toml --no-default-features --lib`. Define `TSUKI_NO_LAUNCH_PLUGIN` when building a corresponding Qt launcher. This combination hides seat actions and rejects seat arguments.
+
+Only the pinned paired serverinfo reader evaluates direct children of a single version 1 envelope. A typical console advertises the following contract.
+
+```xml
+<VibeshinePlugins version="1">
+  <Feature provider="multiuser" id="multiseat" client="core.multiseat" version="1" capability="console"/>
+</VibeshinePlugins>
+```
+
+Unknown features do nothing. Ambiguous, oversized and malformed envelopes cannot enable an action. Each local provider matches the exact tuple and supported contract. The core settings page controls consent. No host-provided package or code runs. A managed console with an available worker can advertise `multiseat-managed` version 1 with capability `session-worker` from the same provider and client. Tsuki requires that contract at discovery and preflight. It produces `multiseat local 0`, keeps the console pin and library, and passes `--seat=isolated`. Only `seat-v1/isolated/serverinfo` supplies activity for the launch or resume decision. Console activity and run stamps stay on the console. The shared desktop feature `multiseat-local` version 2 alone never enables isolation.
+
+Independent legacy hosts use a locally configured port and a separate pin. The launcher opts into a bounded `multiseat STATE PORT` row after the normal v3 metadata by setting `TSUKI_LIBRARY_FEATURES=1`. This row is transient. The per-PC default is keyed to the authenticated console library identity.
+
+Streams still use the selected library’s `--library-host` and app ID. The console action uses `--seat=console`. Only legacy destinations use `--seat=isolated:PORT`. An isolated launch verifies the console selection, then uses the destination’s pairing, current activity, run stamp, app identity and resume mode throughout negotiation. Only the versioned seat paths can serve a seat request. A refusal never triggers a legacy retry, cancellation or switch to another seat. Old backend and host combinations retain normal streaming without the extra actions.
+
+On Linux run `python3 scripts/test-multiseat.py target/debug/tsuki` with KWin Wayland, dbus-run-session and OpenSSL installed. The paired peers hold both HTTP operations open, then refuse them to check teardown and fallback behavior. The host checkout also includes a paired integration test with real Amaterasu listeners.

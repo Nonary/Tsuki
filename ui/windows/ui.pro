@@ -3,9 +3,9 @@ CONFIG += c++17 release
 win32:TARGET = Tsuki
 else:TARGET = tsuki-launcher
 SOURCES += main.cpp
-RESOURCES += plugin-settings.qrc ../../sdk/client/qml/elements.qrc
+RESOURCES += plugin-settings.qrc ../../sdk/client/qml/elements.qrc ui.qrc
 include(core-ui/package.pri)
-HEADERS += pluginsettingshost.h
+HEADERS += pluginsettingshost.h ../../sdk/client/qt/pluginsandbox.h
 include(../../sdk/client/qt/client.pri)
 win32:isEmpty(MDNS):MDNS = $$clean_path($$(USERPROFILE)/sources/moonlight-qt/qmdnsengine)
 include(../../sdk/client/qt/discovery.pri)

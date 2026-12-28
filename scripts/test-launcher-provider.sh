@@ -4,21 +4,56 @@ set -euo pipefail
 examples=$(cd "$(dirname "$0")/../examples/providers" && pwd)
 host=$(realpath "${1:?usage: test-launcher-provider.sh /path/to/built/tsuki-launcher [path/to/tsuki]}")
 backend=$(realpath -m "${2:-$(dirname "$host")/tsuki}")
-if [[ $# -gt 1 && ! -x $backend ]]; then echo "Missing backend: $backend" >&2; exit 1; fi
+if [[ ! -x $backend ]]; then echo "Missing backend: $backend" >&2; exit 1; fi
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 cp "$host" "$work/"
 cp -r "$(dirname "$host")/core-plugins" "$work/"
 export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
 export HOME="$work/home" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" XDG_CACHE_HOME="$work/cache"
 run() { "$work/tsuki-launcher" --smoke-test; }
-reject() { if run; then echo 'Unexpected UI provider accepted' >&2; exit 1; fi; }
+native() { "$work/tsuki-launcher" --smoke-test-native; }
+reject() {
+    if "$@"; then
+        echo 'Unexpected UI provider accepted' >&2
+        exit 1
+    else
+        test "$?" -eq 1
+    fi
+}
+# Exercise the launcher’s own per-host defaults and thumbnail decoder.
+"$work/tsuki-launcher" --test-settings
+"$work/tsuki-launcher" --test-artwork
+# The default must require the worker, ignore shell opt-outs, and work even
+# if the native sidecar is removed. Native mode requires the actual sidecar.
+M7_CORE_SANDBOX=off reject run
+native
+cat > "$work/tsuki" <<'PY'
+#!/usr/bin/env python3
+import os, sys
+assert sys.argv[1:] == ["plugins", "launcher-layout"]
+assert sys.stdin.buffer.read() == b"launcher-ui/1\n"
+# Correct length and tag, but the worker omitted Diagnostics or chose
+# an unsupported display mode.
+layout = bytearray(b"M7UI1") + bytes([0, 1, 2, 1, 2, 0, 0, 2, *range(9)] + [0] * 18)
+if os.getenv("BAD_MODE"):
+    layout[-1] = 3
+else:
+    layout[18] = 4
+sys.stdout.buffer.write(layout)
+PY
+chmod u+x "$work/tsuki"
+reject run
+BAD_MODE=1 reject run
+cp "$backend" "$work/tsuki"
 run
 rm "$work/core-plugins/core.launcher-ui.rcc"
-reject # No copy of the production scene is linked into the executable.
+run
+reject native
 # The gallery imports Moonlight.Ui from the host with the stock scene absent.
 "$(qmake6 -query QT_INSTALL_LIBEXECS)/rcc" --binary "$examples/gallery/scene.qrc" -o "$work/core-plugins/core.launcher-ui.gallery.rcc"
 cp "$examples/gallery/launcher-ui.json" "$work/core-plugins/"
-run
+reject run
+native
 rm "$work/core-plugins/core.launcher-ui.gallery.rcc"
 cat > "$work/Main.qml" <<'QML'
 import QtQuick
@@ -34,14 +69,27 @@ QML
 cd "$work"
 printf '<RCC><qresource prefix="/"><file>Main.qml</file></qresource></RCC>\n' > test.qrc
 "$(qmake6 -query QT_INSTALL_LIBEXECS)/rcc" --binary test.qrc -o core-plugins/core.launcher-ui.test.rcc
-bind() { printf '{"id":"%s","name":"Test","contract":"%s"}\n' "$1" "$2" > core-plugins/launcher-ui.json; }
-bind core.launcher-ui.test launcher-ui/1; run
-bind core.launcher-ui.test launcher-ui/2; reject
-bind ../core-plugins/core.launcher-ui.test launcher-ui/1; reject
+write_launcher_binding() {
+    local extra=""
+    if [[ $# -eq 3 ]]; then extra=',"privileges":'"$3"; fi
+    printf '{"id":"%s","name":"Test","contract":"%s"%s}\n' "$1" "$2" "$extra" > core-plugins/launcher-ui.json
+}
+write_launcher_binding core.launcher-ui.test launcher-ui/1; native
+for request in '{}' '{"level":"user"}' '{"level":"user","required":[],"optional":[]}'; do
+    write_launcher_binding core.launcher-ui.test launcher-ui/1 "$request"; native
+    write_launcher_binding core.launcher-ui launcher-ui/1 "$request"; run
+done
+for request in null '[]' '{"level":"root"}' '{"level":"admin"}' '{"required":null}' '{"unknown":true}' \
+               '{"required":[{"interface":"vibeshine.worker","major":1,"operation":"gpu"}]}' \
+               '{"optional":[{"interface":"vibeshine.worker","major":1,"operation":"network"}]}'; do
+    write_launcher_binding core.launcher-ui.test launcher-ui/1 "$request"; reject native
+    write_launcher_binding core.launcher-ui launcher-ui/1 "$request"; reject run
+done
+write_launcher_binding core.launcher-ui.test launcher-ui/2; reject native
+write_launcher_binding ../core-plugins/core.launcher-ui.test launcher-ui/1; reject native
 
-# Use a real companion when one is supplied or installed alongside the host.
-if [[ -x $backend ]]; then
-    cp "$backend" tsuki
+# Exercise native scene replacement only in an explicitly opted-out profile.
+(
     touch portable.dat
     ./tsuki plugins manage install tsuki:collection tsuki.shadow-lift >install.jsonl
     # The editor is also available with a broken launcher binding and no stock RCC.
@@ -50,7 +98,7 @@ if [[ -x $backend ]]; then
     "$(qmake6 -query QT_INSTALL_LIBEXECS)/rcc" --binary "$examples/launcher/scene.qrc" -o core-plugins/core.launcher-ui.settings.rcc
     cp "$examples/launcher/launcher-ui.json" core-plugins/
     python3 "$examples/settings.py" ./tsuki core.launcher-ui.settings --set compact=true | grep -F 'compact=true'
-    run
+    native
     rm core-plugins/core.launcher-ui.settings.rcc
     # This scene imports only host controls and knows no managed plugin ID
     # or setting key. It renders the portable contract, commits one edit, and
@@ -115,6 +163,8 @@ QML
 {"id":"core.launcher-ui.test","name":"Test","contract":"launcher-ui/1","settings":[
   {"key":"compact","kind":"boolean","label":"Compact view","default":true}]}
 JSON
+    mkdir -p "$XDG_CONFIG_HOME/Tsuki"
+    printf '[launcher]\nv1\\sandboxCorePlugins=false\n' > "$XDG_CONFIG_HOME/Tsuki/Tsuki.conf"
     ./tsuki-launcher
     # Return to the shipped scene, removing every trace of the test binding.
     cp "$(dirname "$host")/core-plugins/"{launcher-ui.json,core.launcher-ui.rcc} core-plugins/
@@ -128,4 +178,4 @@ assert pages["tsuki.shadow-lift"]["config"] == {"strength": 43}
 assert "core.launcher-ui.test" not in pages
 assert state["installed"][0]["enabled"] is False'
     echo 'Alternate launcher saved managed settings and opened the built-in editor.'
-fi
+)

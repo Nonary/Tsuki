@@ -6,7 +6,19 @@ Tsuki uses a single minimal dark interface with [Inter](assets/Inter-OFL.txt) an
 * **Library** shows the selected title, host, stream settings and **Play** or **Resume**. Press **Ctrl+F** to filter a multi-game library by words in the title. Press **Esc** to clear the filter and return to the previous selection. **Menu** or **X** opens details.
 * **Settings** has a searchable desktop layout and a larger controller layout. With a controller attached, use a controller or touch to open the larger form. **Ctrl+F** searches desktop settings. The footer follows the controller family and face button mapping.
 
-Tsuki uses the [SDK Qt adapter](../../sdk/client/qt/README.md) with its Rust backend. Keep `sdk/client/qt` and `sdk/client/qml` beside the app source when copying build inputs. On Linux, the launcher opens `tsuki` in its own directory. On Windows, `UI\Tsuki.exe` opens `tsuki-ui-backend.exe` in the package root. Switching hosts clears the library. Only an authenticated response supplies app IDs. Qt preferences never store pairing PINs or keys.
+Tsuki uses the [SDK Qt adapter](../../sdk/client/qt/README.md) with its Rust backend. Keep the SDK submodule at the revision pinned by this checkout. The Linux launcher also uses `sdk/plugins/native/plugin_guest.h`. On Linux, the launcher opens `tsuki` in its own directory. On Windows, `UI\Tsuki.exe` opens `tsuki-ui-backend.exe` in the package root. Switching hosts clears the library. Only an authenticated response supplies app IDs. Qt preferences never store pairing PINs or keys.
+
+## Tsuki as a Service
+
+Amaterasu can start Tsuki full screen on the host. Use a build with the GameStream and Multiseat providers. In the host’s copy of Tsuki, check **Settings → Plugins → Core → Multiseat**. Enable managed desktops in Amaterasu and enter the full launcher path under **Settings → Host & diagnostics → Tsuki as a Service**.
+
+Choose **Tsuki** from the app list on a paired client. Amaterasu gives the full-screen launcher temporary access to that client's library and managed seat. It requires no local pairing. **Play** starts the selected game on the isolated desktop. In **More options**, Multiseat shows **Launch in isolated session** or **Resume isolated session**. It hides the console choice and the saved desktop preference while hosted. Standalone Tsuki keeps its usual choices. Exit the viewer to return to the library on the original stream.
+
+With compatible SDR settings, the Linux SDL and Windows DXGI renderers can process shared frames for the original stream's encoder. The viewer log shows `local video: SDK v1 composited first picture` on this path. Unsupported configurations use local encoded video. The [network statistics](../../docs/presentation-timing.md) show the remote client while fresh reports are available.
+
+## Plugin and stream settings
+
+On Linux and Windows, **Settings → Diagnostics → Sandbox core plugins** is on by default. Stock core plugins share one [SDK User worker](../../docs/decisions/0008-plugin-sandbox.md). Clear the checkbox and restart to run trusted core providers natively with full client access. Restart again after re-enabling it. This setting leaves unsigned local filters isolated.
 
 Enable **Settings → Diagnostics → Test mode** to add an already-paired **Demo PC**
 to the PCs page. **Demo PC → Test Stream → Play** opens the real viewer for ten
@@ -26,7 +38,7 @@ from application releases. GitHub builds default to **Stable**. **Nightly**
 checks main daily. Maintainers manually promote tested builds to **Stable**. Until the first promotion, Tsuki uses the
 bundled modules. Each channel keeps its own selections and rollback history.
 Switching channels takes effect the next time each module starts. Restart
-Tsuki when convenient to pick up all changes. The current stream continues.
+Tsuki to pick up changes to enabled components. External scene updates require [native mode](#launcher-module-updates). The current stream continues.
 
 Check all configured modules or choose one to inspect its version, update it
 or roll it back. The launcher shows failed checks independently. If an operator
@@ -42,19 +54,21 @@ It does not need a separate service running after exit.
 repositories. The bundled collection can be browsed and installed offline. Install a
 plugin, then enable it when you want to use it in a stream. Configuration and enablement
 are saved by the companion backend, not in the launcher’s session. No module folders or
-key files are needed. See [plugins, storage and trust](../../docs/plugins.md).
+key files are needed. See [installing a release](../../docs/plugins.md#install-a-release), [Multiseat](../../docs/plugins.md#multiseat) and [storage and trust](../../docs/plugins.md#storage-and-portability).
 
 **Ctrl+Shift+P** opens the host's plugin settings editor. Run `UI\Tsuki.exe --plugin-settings [ID]` to use it independently of the launcher scene. Custom scenes can call `backend.plugins.showSettings()` or read [portable settings pages](../../docs/plugin-protocol.md#portable-plugin-settings) to build their own forms.
 
 Use `ui\windows\install-rebuild.ps1 -StageOnly` from a Windows release workspace to test the selected bindings, backend, scene and embedded editor in a temporary package. This leaves the installed launcher and shortcut alone.
 
 Open `UI\Tsuki.exe` in the stable package. The separate [`core.vrr` timing DLL and `core.launcher-ui` scene bundle](../../docs/core-plugins.md) must travel with their bindings.
-`--smoke-test` loads the native QML scene with temporary settings and discovery disabled, inserts a fixture app, and checks
+`--smoke-test` checks the default launcher scene with temporary settings and discovery disabled, inserts a fixture app, and checks
 that its full-width ID is selected and the shelf is enabled. Real pairing
-uses a PIN entered on the selected host’s Sunshine PIN page. Close the video window to stop.
+uses a PIN entered on the selected host or QR approval on a compatible Amaterasu host. Close the video window to stop.
+
+On Linux and Windows, use `--smoke-test-native` to exercise the external scene in a temporary native-mode profile.
 
 In **Settings → Video**, enable **VRR** to show the timing profiles, four
-numeric controls, and **Smooth VRR timing** inline. Changes are saved per endpoint
+numeric controls, and **Smooth VRR timing** inline. [Low Latency, Balanced and Smooth](../../docs/presentation-timing.md#adaptive-playout-on-wayland) use 4, 8 and 16 ms respectively. You can edit **Buffer allowance (ms)** to select a custom budget. Changes are saved per endpoint
 and apply on the next connection. On a 120 Hz display the maximum preset is
 120 FPS at fixed refresh, including with **Ultra Low Latency** enabled.
 Enabling **VRR** changes the maximum to 116 FPS. Disabling it restores
@@ -106,6 +120,8 @@ sections; F11 is launcher-only. On an empty launcher, section cycling skips
 Home until a library is available. The PC chooser accepts explicit IPv4 routes
 and bounded mDNS suggestions. PC options can probe, rename or forget a local
 entry (not revoke pairing). Pairing requests a transient four-digit PIN; the user does not need to type a host ID or fingerprint. Discovery alone never supplies app IDs.
+
+With a compatible Amaterasu LAN host, the pairing dialog also displays a QR code for up to two minutes. Scan it from Tsuki with a phone on the same private IPv4 subnet. Verify the host address and certificate before signing in. The web interface reuses a valid session. Review the request, enter a client name and approve it. Wait for Tsuki to verify the host. Keep the QR code private and use the four-digit PIN on the host console if the phone cannot reach or verify the host.
 
 `ui-library-v3` returns a complete pinned snapshot. Host identity is encoded as
 hex UTF-8, not derived from the display name or address. App IDs stay decimal
@@ -294,6 +310,8 @@ warning must state what was skipped, retried or substituted. Never include PINs,
 keys, launch URLs, media payloads or raw command lines in new incident fields.
 
 ### Launcher module updates
+
+An external scene requires [native mode](../../docs/core-plugins.md#choosing-the-execution-mode). The isolated launcher uses its compiled scene even when a signed external update is available.
 
 The signed `core.launcher-ui` resource includes `launcher-defaults.json`.
 The optional version 1 document lists language choices and can set initial

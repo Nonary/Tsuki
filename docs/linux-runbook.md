@@ -21,9 +21,17 @@ To revoke the extra access while keeping input and graphics, run
 `flatpak override --user --nodevice=all --device=input --device=dri io.github.Nonary.Sooki`
 and restart Tsuki.
 
+### DualSense touch after reconnecting
+
+If buttons return after a reconnect but touch or click is missing, check access to the same controller’s touch device. The [Linux input adapter](../sdk/runtime/src/input/sdl/linux_touch.rs) can read the separate evdev touch surface. SteamOS may inhibit that surface while Steam owns the device. The optional [touch helper](../scripts/steamdeck/) reads the corresponding hidraw reports and supplies touch data over a user socket.
+
+For the packaged Flatpak, the user socket unit targets the app’s data directory. For other installations, check that the socket path matches the viewer’s `XDG_DATA_HOME`. The helper uses the session user’s existing device access. Verify touch, click, release and reconnect independently during a stream. The Deck’s built-in controller can also move SDL polling onto a worker to keep synchronous USB updates off the event thread.
+
 ## Local build and offline checks
 
-Install the [SDK runtime prerequisites](../sdk/runtime/README.md#run-without-an-application-checkout). The SDK includes pinned transport and Linux PyroWave sources. Set `M7_PYRO_LIB_DIR=''` to build only standard codecs. Offline Cargo builds require cached dependencies.
+Install the [SDK runtime prerequisites](../sdk/runtime/README.md#run-without-an-application-checkout). The SDK includes pinned transport and Linux PyroWave sources. Set `M7_PYRO_LIB_DIR=''` to build only standard codecs. Offline Cargo builds require cached dependencies. On a new machine, fetch the dependencies for both the application and the SDK runtime before going offline. Cargo builds the embedded worker separately from the runtime lockfile.
+
+Default [SDK isolation](decisions/0008-plugin-sandbox.md) needs Python 3, Bubblewrap, libseccomp and working user namespaces. Check that the runtime can start workers inside any outer container.
 
 ```sh
 cd Tsuki
@@ -57,6 +65,22 @@ It passes Tsuki's backend and storage identity to the [SDK harness](../sdk/runti
 The harness uses a temporary profile and private virtual displays. See
 [SDK validation](../sdk/runtime/README.md#verify-on-linux) for optional audio,
 resume and VA-API recovery checks.
+
+## Check Wayland presentation feedback
+
+On a responsive Wayland desktop with SDL2 and Wayland development support, collect a combined client and compositor protocol trace for the synthetic clip. Use a disposable directory and keep the trace local.
+
+```sh
+fixture_dir=$(mktemp -d)
+scripts/make-video-fixture.sh "$fixture_dir/units.bin"
+WAYLAND_DEBUG=client SDL_VIDEODRIVER=wayland target/debug/tsuki \
+    video-fixture "$fixture_dir/units.bin" --wayland-feedback --absolute-pacing \
+    >"$fixture_dir/wayland.log" 2>&1
+python3 scripts/check-wayland-feedback-trace.py "$fixture_dir/wayland.log" --report-cadence
+scripts/check-wayland-feedback-lifecycle.sh
+```
+
+The fixture uses absolute deadlines at the configured frame rate, 60 FPS by default. `--absolute-pacing` also counts deadlines already past when the wait began. Keep timestamp coverage alongside cadence percentiles. A late deadline alone cannot establish whether a frame reached the display. The optional `--require-resize`, `--require-visibility`, `--require-pending-hide` and `--require-replacement` checks require traces from tests that actually exercised those surface changes.
 
 ## Compare PyroWave decoding on Steam Deck
 
@@ -96,7 +120,7 @@ length. Run from the directory containing the inputs and both build directories.
 
 ```sh
 set -e
-export SOOKI_PYRO_ASYNC_COMPUTE=1
+export SOOKI_PYRO_ASYNC_COMPUTE=1 SOOKI_BENCH_DECK_HOLD=1
 for build in reference candidate; do
     SOOKI_BENCH_DUMP="$build/detail.raw" "$build/test_present" detail.pw 360
     for n in 359 360; do
@@ -112,7 +136,7 @@ done
 The dump replaces the CPU reference stage after timing. Each file contains
 the final RGB10 target followed by three full-resolution R16 planes, totaling
 82,944,000 bytes. Odd and even runs cover the two alternating pictures.
-Repeat in reverse order to check for thermal or clock drift.
+Repeat in reverse order to check for thermal or clock drift. The hold flag requests the viewer’s scoped performance setting for this benchmark. To compare without it, repeat with `SOOKI_DECK_GPU_HOLD=0`.
 For a fixed workload at 116 FPS, add `SOOKI_BENCH_116=1`. Compare the
 `sum GPU us` span from first decode work to draw completion. To check clocks,
 log the amdgpu `freq1_input` sensor

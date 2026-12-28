@@ -8,6 +8,7 @@ import "ConsoleKeyboardService.js" as Keyboard
 ColumnLayout {
     id: root
     required property var manager
+    required property var preferences
     property var settingsNavigation
     property var activeIds: []
     property var activeRevisions: ({})
@@ -15,6 +16,13 @@ ColumnLayout {
     property bool faceSwap: false
     property string tab: "installed"
     property bool filtered: false
+    property var inbox: null
+    property int inboxIndex: 0
+    function scanInbox() {
+        inboxIndex = 0;
+        inbox = manager.localFilters();
+    }
+    onTabChanged: inbox = null
     readonly property bool desktop: !!settingsNavigation && settingsNavigation.desktopPreferences === true
     readonly property real density: desktop ? 1 : Math.max(0.88, Style.windowScale(Window.window))
     readonly property int bodySize: Math.round((desktop ? 14 : 17) * density)
@@ -132,7 +140,8 @@ ColumnLayout {
     function liveStops(group) { return group.filter(i => i && i.visible && i.enabled); }
     function neighbor(group, item, delta) { const stops = liveStops(group); return stops[stops.indexOf(item) + delta] || null; }
     readonly property var groups: {
-        const g = [[installedTab, availableTab, coreTab, repoTab], [search, filter, add], [retryState, viewInstalled]];
+        const g = [[installedTab, availableTab, coreTab, repoTab], [search, filter, localButton, add],
+                   [scanFiles, nextFile, installFile], [guestToggle], [pluginGpu], [retryState, viewInstalled]];
         // itemAdded/Removed can follow countChanged. The revision makes this
         // binding observe the ready delegate, including its sibling actions.
         const revision = entries.revision + coreEntries.revision + choiceEntries.revision;
@@ -253,7 +262,8 @@ ColumnLayout {
         onReturning: key => {
             const showConfirmation = !!newlyInstalled && key === newlyInstalled;
             newlyInstalled = "";
-            Qt.callLater(root.restoreEditorFocus, showConfirmation);
+            if (showConfirmation && manager.action === "install-release") Qt.callLater(root.visitInstalled, key);
+            else Qt.callLater(root.restoreEditorFocus, showConfirmation);
         }
     }
 
@@ -265,7 +275,14 @@ ColumnLayout {
             font.pixelSize: Math.round((root.desktop ? 27 : 30) * root.density); renderType: Text.NativeRendering
         }
         Text {
-            Layout.fillWidth: true; text: qsTr("Discover and manage extensions for your stream.")
+            Layout.fillWidth: true
+            text: {
+                if (root.tab !== "core") return qsTr("Discover and manage extensions for your stream.");
+                if (!root.preferences.activeCoreSandbox) return qsTr("Core plugins run natively with full client access.");
+                if (Qt.platform.os !== "linux" && Qt.platform.os !== "windows")
+                    return qsTr("External core plugins are blocked because isolated workers are unavailable on this platform.");
+                return qsTr("Core plugins share one sandbox. Change this in Diagnostics.");
+            }
             font.family: TsukiTheme.face; font.pixelSize: root.bodySize; color: TsukiTheme.muted; wrapMode: Text.Wrap; renderType: Text.NativeRendering
         }
     }
@@ -344,19 +361,104 @@ ColumnLayout {
         }
         PluginAction {
             id: filter; objectName: "pluginFilter"; page: root; visible: search.visible && root.tab !== "core"; previousInGroup: search
+            nextInGroup: localButton.visible ? localButton : add
             text: root.tab === "installed" ? qsTr("Updates only") : qsTr("Compatible only")
             iconName: root.filtered ? "check_circle" : "tune"; selected: root.filtered
             Accessible.checkable: true; Accessible.checked: selected
             onClicked: { root.filtered = !root.filtered; forceActiveFocus(); }
+        }
+        PluginAction {
+            id: localButton; objectName: "pluginLocal"; page: root
+            visible: root.tab === "available" && !!root.manager && !!root.manager.localFiltersAllowed
+            enabled: !root.busy && !root.needsReload
+            previousInGroup: filter; nextInGroup: add
+            text: qsTr("Local filter")
+            selected: !!root.inbox
+            onClicked: { if (root.inbox) root.inbox = null; else root.scanInbox(); }
         }
         Text {
             Layout.fillWidth: true; visible: root.tab === "repositories"; text: qsTr("Trusted sources"); color: TsukiTheme.text
             font.family: TsukiTheme.headingFace; font.pixelSize: root.titleSize + 2; font.weight: Font.DemiBold; renderType: Text.NativeRendering
         }
         PluginAction {
-            id: add; objectName: "pluginAddRepository"; page: root; visible: root.tab === "repositories"; enabled: !root.busy && !root.needsReload
-            text: qsTr("Add repository"); iconName: "add"; prominent: true
+            id: add; objectName: "pluginAddRepository"; page: root; visible: root.tab === "repositories" || root.tab === "available"; enabled: !root.busy && !root.needsReload
+            previousInGroup: localButton.visible ? localButton : filter
+            text: root.tab === "repositories" ? qsTr("Add repository") : qsTr("ZIP or GitHub"); iconName: "add"; prominent: true
             onClicked: { root.recoverFocus = false; root.editorOrigin = objectName; editors.addRepository(); }
+        }
+    }
+    ColumnLayout {
+        Layout.fillWidth: true
+        visible: localButton.visible && !!root.inbox
+        readonly property var files: root.inbox && root.inbox.names || []
+        id: localPane
+        PluginCopy {
+            text: root.inbox && root.inbox.path
+                ? qsTr("Copy a .worker or .so file and its matching .json into %1, then rescan. Unsigned filters start disabled.").arg(root.inbox.path)
+                : qsTr("The local filter folder is unavailable.")
+        }
+        PluginCopy {
+            visible: localPane.files.length > 0
+            text: qsTr("Selected filter %1").arg(localPane.files[root.inboxIndex] || "")
+        }
+        RowLayout {
+            PluginAction {
+                id: scanFiles; objectName: "pluginLocalScan"; page: root
+                text: qsTr("Rescan"); enabled: !root.busy
+                nextInGroup: nextFile.visible ? nextFile : installFile
+                onClicked: root.scanInbox()
+            }
+            PluginAction {
+                id: nextFile; objectName: "pluginLocalNext"; page: root
+                text: qsTr("Next file"); enabled: !root.busy; visible: localPane.files.length > 1
+                previousInGroup: scanFiles; nextInGroup: installFile
+                onClicked: root.inboxIndex = (root.inboxIndex + 1) % localPane.files.length
+            }
+            PluginAction {
+                id: installFile; objectName: "pluginLocalInstall"; page: root
+                text: qsTr("Install filter"); prominent: true; visible: localPane.files.length > 0
+                previousInGroup: nextFile.visible ? nextFile : scanFiles
+                enabled: !root.busy && !root.needsReload
+                onClicked: root.manager.run("install-native", [localPane.files[root.inboxIndex]])
+            }
+        }
+        PluginCopy {
+            text: qsTr("Each filter runs in its own sandbox. Only .so libraries use the permissions below. Restart Tsuki after changing guest access.")
+        }
+        ConsoleCheckBox {
+            id: guestToggle
+            objectName: "pluginGuestAdminToggle"
+            settingsNavigation: root.settingsNavigation
+            Layout.fillWidth: true
+            text: qsTr("Guest administrator for local filters")
+            description: qsTr("Run .so filters as root inside a private user namespace. File and device limits still apply.")
+            checked: !!root.preferences.pluginGuestAdmin
+            onToggled: root.preferences.pluginGuestAdmin = checked
+        }
+        ConsoleSettingRow {
+            settingsNavigation: root.settingsNavigation
+            Layout.fillWidth: true
+            editorFocusStop: true
+            labelItem: ConsoleText { text: qsTr("GPU for local filters") }
+            description: qsTr("Allow .so filters to use one GPU on the next stream. This leaves the display GPU unchanged.")
+            editor: AutoResizingComboBox {
+                id: pluginGpu
+                objectName: "pluginGpu"
+                readonly property string saved: root.preferences.pluginGpu || ""
+                readonly property var devices: visible ? Array.from(root.preferences.pluginGpus || []) : []
+                model: [qsTr("No GPU")].concat(devices.map(pci => root.preferences.pluginGpuLabel(pci)),
+                    saved && !devices.includes(saved) ? [qsTr("Unavailable (%1)").arg(saved)] : [])
+                function savedIndex() {
+                    return !saved ? 0 : devices.includes(saved) ? devices.indexOf(saved) + 1 : devices.length + 1;
+                }
+                currentIndex: savedIndex()
+                onActivated: index => {
+                    if (index <= devices.length)
+                        root.preferences.pluginGpu = index === 0 ? "" : devices[index - 1];
+                    currentIndex = Qt.binding(savedIndex);
+                }
+                onModelChanged: Qt.callLater(recalculateWidth)
+            }
         }
     }
     Rectangle {
@@ -376,6 +478,7 @@ ColumnLayout {
                         if (root.needsReload) return root.feedbackText();
                         if (!root.ready || m.action === "state") return root.busy ? qsTr("Loading your collection…") : m.action === "state" && !m.ok ? root.feedbackText() : "";
                         if (!m.action || m.action === "preview" || editors.visible) return "";
+                        if (root.tab === "available" && m.action === "install-native") return root.feedbackText();
                         if (root.tab === "available" && m.action === "install" && !root.busy && m.ok) return root.feedbackText();
                         if ((root.tab === "core" || root.tab === "installed") && m.action === "choose") return root.feedbackText();
                         if (root.tab === "installed" && m.action === "uninstall" || root.tab === "repositories" && m.action === "remove-repo") return root.feedbackText();
@@ -392,7 +495,7 @@ ColumnLayout {
             }
             PluginAction {
                 id: viewInstalled; objectName: "pluginViewInstalled"; page: root; text: qsTr("View installed"); iconName: "inventory_2"
-                visible: root.tab === "available" && !!root.manager && root.manager.action === "install" && root.manager.ok && !root.busy
+                visible: root.tab === "available" && !!root.manager && ["install", "install-native"].includes(root.manager.action) && root.manager.ok && !root.busy
                 onClicked: root.visitInstalled(root.manager.target)
             }
         }
@@ -476,22 +579,28 @@ ColumnLayout {
                 readonly property Item focusStop: editable ? configure : coreRow
                 readonly property string uid: modelData.id
                 Layout.fillWidth: true; spacing: 8
-                ConsoleText {
-                    id: coreRow
-                    objectName: "corePlugin_" + coreEntry.uid
-                    Layout.fillWidth: true; Layout.minimumWidth: 0
-                    padding: 5; wrapMode: Text.WrapAnywhere; textFormat: Text.PlainText
-                    text: coreEntry.modelData.name + (coreEntry.repairState ? "  ·  " + coreEntry.repairState : "") +
-                          "  ·  " + (coreEntry.modelData.version ?
-                          qsTr("Version %1").arg(coreEntry.modelData.version) : qsTr("Version not reported")) +
-                          "\n" + coreEntry.uid + "  ·  " + coreEntry.modelData.contract
-                    Accessible.role: Accessible.StaticText; Accessible.name: text
-                    activeFocusOnTab: root.tab === "core" && !coreEntry.editable
-                    readonly property string settingsLabel: coreEntry.modelData.name
-                    readonly property string settingsHelp: coreEntry.modelData.packaged ? qsTr("Plugin supplied by the application package.") : qsTr("Component built into this backend.")
-                    function activateSetting() {}
-                    background: ConsoleFocus { focused: parent.activeFocus; radius: 4 }
-                    Keys.onPressed: event => { event.accepted = root.handleKey(coreRow, event); }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    spacing: 0
+                    ConsoleText {
+                        id: coreRow
+                        objectName: "corePlugin_" + coreEntry.uid
+                        Layout.fillWidth: true; Layout.minimumWidth: 0
+                        padding: 5; wrapMode: Text.WrapAnywhere; textFormat: Text.PlainText
+                        text: coreEntry.modelData.name + (coreEntry.repairState ? "  ·  " + coreEntry.repairState : "") +
+                              "  ·  " + (coreEntry.modelData.version ?
+                              qsTr("Version %1").arg(coreEntry.modelData.version) : qsTr("Version not reported")) +
+                              "\n" + coreEntry.uid + "  ·  " + coreEntry.modelData.contract
+                        Accessible.role: Accessible.StaticText; Accessible.name: text
+                        activeFocusOnTab: root.tab === "core" && !coreEntry.editable
+                        readonly property string settingsLabel: coreEntry.modelData.name
+                        readonly property string settingsHelp: coreEntry.modelData.packaged ? qsTr("Plugin supplied by the application package.") : qsTr("Component built into this backend.")
+                        function activateSetting() {}
+                        background: ConsoleFocus { focused: parent.activeFocus; radius: 4 }
+                        Keys.onPressed: event => { event.accepted = root.handleKey(coreRow, event); }
+                    }
+                    PluginDependencies { row: coreEntry.modelData }
                 }
                 PluginAction {
                     id: configure; page: root

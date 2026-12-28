@@ -11,6 +11,44 @@ Open **Settings → Plugins**. You don’t need to select a PC or pair a host.
 
 Press **Ctrl+Shift+P** to open the host's plugin settings window from a Qt launcher. If the scene is missing, run the [plugin settings command](cli.md#plugin-settings) for your platform. You can add an ID such as `core.grayscale` to focus a page. Use **Defaults** and then **Save** to follow the provider's defaults again. Changes apply on the next use. A running game keeps its current settings.
 
+## Install a release
+
+Open **Available → ZIP or GitHub**. Choose a publisher’s release ZIP or paste a public repository URL such as `https://github.com/owner/repo`. For GitHub, choose **Stable** or **Prerelease**, then **Review source**. Tsuki checks the newest published release in that channel among the latest 100 entries. It skips drafts and stays on your chosen channel. The release must contain signed catalog assets or a plugin ZIP. If several ZIPs are present, Tsuki looks for a single one with “Tsuki” in its name.
+
+Compare the signing fingerprint with the one the publisher supplies independently. For a collection, use **Next plugin** to choose an item, then **Trust and install**. Enable it in **Installed** when ready. Other items from the same ZIP appear in **Available** and work offline. Open the same source again to install a newer release. Updates keep settings and the enabled state.
+
+Use a [signed Tsuki collection](../examples/plugins/README.md). The ZIP size limit is 4 MiB. GitHub’s source archives and loose native libraries cannot be installed this way. Keep using the same source for updates. A local ZIP uses the publisher fingerprint as its identity, and GitHub uses the repository address.
+
+## Multiseat
+
+Multiseat is enabled by default. Pair a supported Amaterasu host and choose **Launch in isolated session** in the game’s options. If you previously disabled Multiseat, enable it in **Settings → Plugins → Core** and reopen the library. The same console pairing opens a separate Windows desktop with its own display, sound and input. Reopen the same app within the host’s grace period to resume. Save your work before leaving because the host can sign out the desktop when that period ends. Hosts with shared Windows profiles alone remain console-only.
+
+**Always launch in an isolated session** blocks Play when isolation is unavailable. Choose **Launch in console session** in the app’s options to override the preference once. An unavailable isolated launch or resume never redirects to the console. Only an independent host on a separate port needs its own pairing. [Tsuki as a Service](../ui/windows/README.md#tsuki-as-a-service) always uses the managed desktop.
+
+## Core plugin sandbox
+
+Tsuki runs stock core plugins in one shared [SDK User worker](decisions/0008-plugin-sandbox.md) by default on Linux and Windows. The client handles devices and network connections. Even the GPU plugins get no direct device grant.
+
+To troubleshoot a trusted package or use a legacy native provider, clear **Settings → Diagnostics → Sandbox core plugins** and restart Tsuki. Native code has full access to the client. Re-enable the setting and restart to restore isolation. This choice only affects core plugins.
+
+## Local Linux filters
+
+Local filters always run in restricted workers. Each [executable filter](decisions/0008-plugin-sandbox.md#local-linux-filters) uses its own SDK sandbox. Legacy shared libraries require Landlock ABI 3 or later.
+
+To try an unsigned Linux `video-filter/1` shared library, open **Plugins → Available → Local filter**. Copy a matching pair such as `levels.json` and `levels.so` to the folder shown. Select **Rescan**, choose the file and select **Install filter**. Review the plugin in **Installed** before enabling it. The worker receives decoded pictures and frame timing. Use a playback mode that supports CPU filters.
+
+The **Local filter** page also contains two optional permissions for legacy libraries. **Guest administrator for local filters** gives the worker UID 0 in a private Linux user namespace after restart. It grants no host administrator rights. **GPU for local filters** defaults to **No GPU**. Select a PCI address to let local filters open that GPU’s render node on the next stream. If the selected GPU is unavailable, the filter cannot start. These choices leave the core plugins and viewer’s display GPU unchanged.
+
+You can also import the existing example directly. The CLI accepts distinct filenames for the binding and library.
+
+```sh
+cc -shared -fPIC -Isdk/client/include sdk/client/examples/levels.c -o target/levels.so
+target/debug/tsuki plugins manage install-native sdk/client/examples/video-filter.json target/levels.so
+target/debug/tsuki plugins manage enable local.video-filter.levels
+target/debug/tsuki video-fixture sdk/runtime/assets/sweep-720p.h264au --managed-plugins
+target/debug/tsuki plugins manage uninstall local.video-filter.levels
+```
+
 ## Storage and portability
 
 The backend owns the library, configuration, repository pins and validated catalog cache. It stores core overrides in `core-settings-v1.json` next to the managed library, keyed by provider ID. Replacing a UI leaves these files in place. Windows uses the current user’s Local App Data; Linux uses `$XDG_DATA_HOME` (by default `~/.local/share`), including the private data home provided by Flatpak; macOS uses the user’s Application Support directory. The app-specific directory is `tsuki/plugins`. For a portable package, place `portable.dat` beside the backend executable. The plugin library then lives in the package’s `data/plugins`. All plugin references survive moving that directory tree together. This does not move host pairing identities. Relative XDG paths are ignored. Keep a portable installation on storage writable only by users you trust: signatures cannot protect locally saved repository approvals from someone who can replace both the application and its state. Managed directories reject links and reparse points rather than following them outside the data root.
@@ -23,9 +61,9 @@ The built-in repository is pinned in the backend. For an added source, HTTPS aut
 
 The signed catalog binds the manifest to a version and artifact digest. Tsuki also verifies the artifact’s Ed25519 signature and checks that the signed operation really has the advertised ID and contract. Installation, updates, configuration and selections are local transactions: a rejected replacement does not overwrite the previous working one. Starting a managed stream rechecks the enabled programs locally **before contacting the host**; verification does not rely on the GUI preview, a live repository, or a previous success message. Each running session keeps the admitted in-memory operation. No download, script, DLL, archive extraction, or UI from a repository executes on the streaming path.
 
-There is no universal add-on execution privilege. The supported contracts below carry fixed-size data only. A plugin can declare requirements and settings, but the host decides whether those settings, operating systems and combinations are meaningful for the compiled contract. For example, two filters cannot independently own the single luma lookup stage. Disable the conflicting plugin yourself; installing another plugin never changes an unrelated setting.
+There is no universal add-on execution privilege. The signed repository contracts below carry fixed-size data only. A plugin can declare requirements and settings, but the host decides whether those settings, operating systems and combinations are meaningful for the compiled contract. For example, two filters cannot independently own the single luma lookup stage. Disable the conflicting plugin yourself; installing another plugin never changes an unrelated setting.
 
-Repository publishers: see [build and sign a repository](../examples/plugins/README.md). Integrators: see the [launcher/backend protocol](plugin-protocol.md) and validation and screenshots.
+Repository publishers: see [build and sign a repository](../examples/plugins/README.md). Integrators: see the [launcher/backend protocol](plugin-protocol.md) for the commands and response format.
 
 ## Sign and try a video module locally
 

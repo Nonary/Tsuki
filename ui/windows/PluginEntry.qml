@@ -177,7 +177,7 @@ ColumnLayout {
             PluginAction {
                 pluginIdentity: entry.uid
                 id: refresh; page: entry.page; objectName: "pluginRefresh_" + entry.key
-                visible: entry.repository; enabled: entry.canChange
+                visible: entry.repository && !entry.key.startsWith("release:") && !entry.key.startsWith("zip:"); enabled: entry.canChange
                 text: entry.failed ? qsTr("Retry refresh") : qsTr("Refresh"); iconName: "refresh"
                 previousInGroup: entry.previousAction(this); nextInGroup: entry.nextAction(this)
                 Accessible.name: qsTr("Refresh %1").arg(entry.record.name)
