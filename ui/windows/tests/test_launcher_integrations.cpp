@@ -72,7 +72,7 @@ static QJsonObject release(QString version, bool pre = false,
                {"state", state},
                {"size", 10},
                {"name",
-                QString("Tsuki-Windows-%1-%2.zip").arg(arch, version)}}}}};
+                QString("Tsuki-%1-%2-%3.zip").arg(LauncherUpdates::platformName(), arch, version)}}}}};
 }
 
 class LauncherIntegrations : public QObject {
@@ -254,7 +254,7 @@ private slots:
     QTRY_VERIFY(updates.operation().isEmpty());
     QVERIFY(!channel->property("visible").toBool());
     QVERIFY(!details->property("visible").toBool());
-    QVERIFY(!updates.run("channel", "nightly"));
+    QVERIFY(!updates.run("channel", "pre-release"));
 
     // Switch to the fixture's GitHub inventory with automatic updates off.
     QVERIFY(updates.run("policy", "off"));
@@ -263,7 +263,7 @@ private slots:
     QCOMPARE(channel->property("count").toInt(), 2);
     QVERIFY(details->property("visible").toBool());
     QVERIFY(!updates.run("channel", "canary"));
-    const QStringList names{"stable", "nightly"};
+    const QStringList names{"stable", "pre-release"};
     for (const int index : {1, 0}) {
       QVERIFY(channel->setProperty("currentIndex", index));
       QVERIFY(QMetaObject::invokeMethod(channel, "activated", Q_ARG(int, index)));
@@ -351,6 +351,42 @@ private slots:
     QTRY_COMPARE(recreated.pendingVersion(), "7.0.0");
   }
 
+  void tsukiSetupAndPreview() {
+    ReleaseServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    ReleaseNetwork network(server.serverPort());
+    auto installer = [](QString version, bool preview) {
+      auto item = release(version, preview);
+      item["assets"] = QJsonArray{QJsonObject{{"name", "TsukiSetup.exe"},
+                                             {"state", "uploaded"}, {"size", 42}}};
+      return item;
+    };
+    const QJsonArray items{installer("1.1.0", false), installer("1.2.0-rc.1", true)};
+    QUrl opened;
+    LauncherUpdates win(network, "Nonary/Tsuki", "1.0.0", "x64",
+                        [&](const QUrl &url) { opened = url; return true; }, "Windows");
+    win.setNotifyPrereleases(false);
+    server.releases(items);
+    win.check();
+    QTRY_COMPARE(win.pendingVersion(), "1.1.0");
+    QVERIFY(win.openDownload());
+    QCOMPARE(opened, QUrl("https://github.com/Nonary/Tsuki/releases/tag/v1.1.0"));
+    win.setNotifyPrereleases(true);
+    server.releases(items);
+    win.check();
+    QTRY_COMPARE(win.pendingVersion(), "1.2.0-rc.1");
+    QVERIFY(win.openDownload());
+    QCOMPARE(opened, QUrl("https://github.com/Nonary/Tsuki/releases/tag/v1.2.0-rc.1"));
+    LauncherUpdates arm(network, "Nonary/Tsuki", "1.0.0", "arm64", {}, "Windows");
+    server.releases(items);
+    arm.check();
+    QTRY_COMPARE(arm.state(), LauncherUpdates::Current);
+    LauncherUpdates linuxBuild(network, "Nonary/Tsuki", "1.0.0", "x64", {}, "Linux");
+    server.releases(items);
+    linuxBuild.check();
+    QTRY_COMPARE(linuxBuild.state(), LauncherUpdates::Current);
+  }
+
   void failureAndRetry() {
     ReleaseServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost));
@@ -400,7 +436,7 @@ static int moduleFixture(const QStringList &args) {
   const bool policy = args == QStringList{"policy", "check"};
   const bool channels = args == QStringList{"policy", "off"} ||
                         (args.size() == 2 && args.first() == "channel" &&
-                         QStringList{"stable", "nightly"}.contains(args.last()));
+                         QStringList{"stable", "pre-release"}.contains(args.last()));
   if (!installed && !offer && !rollback && !policy && !channels && args != QStringList{"tick"})
     return 3;
   const QJsonObject row{

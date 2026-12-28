@@ -13,7 +13,7 @@ Press **Ctrl+Shift+P** to open the host's plugin settings window from a Qt launc
 
 ## Install a release
 
-Open **Available → ZIP or GitHub**. Choose a publisher’s release ZIP or paste a public repository URL such as `https://github.com/owner/repo`. For GitHub, choose **Stable** or **Prerelease**, then **Review source**. Tsuki checks the newest published release in that channel among the latest 100 entries. It skips drafts and stays on your chosen channel. The release must contain signed catalog assets or a plugin ZIP. If several ZIPs are present, Tsuki looks for a single one with “Tsuki” in its name.
+Open **Available → ZIP or GitHub**. Choose a publisher’s release ZIP or paste a public repository URL such as `https://github.com/owner/repo`. Choose **Stable** or **Pre-Release**, then **Review source**. Stable skips previews in a signed catalog. Pre-Release accepts the highest signed version for each plugin ID, including preview versions. For GitHub, Tsuki checks the newest published release in that channel among the latest 100 entries. It skips drafts and stays on your chosen channel. The release must contain signed catalog assets or a plugin ZIP. If several ZIPs are present, Tsuki looks for a single one with “Tsuki” in its name.
 
 Compare the signing fingerprint with the one the publisher supplies independently. For a collection, use **Next plugin** to choose an item, then **Trust and install**. Enable it in **Installed** when ready. Other items from the same ZIP appear in **Available** and work offline. Open the same source again to install a newer release. Updates keep settings and the enabled state.
 
@@ -24,6 +24,8 @@ Use a [signed Tsuki collection](../examples/plugins/README.md). The ZIP size lim
 Multiseat is enabled by default. Pair a supported Amaterasu host and choose **Launch in isolated session** in the game’s options. If you previously disabled Multiseat, enable it in **Settings → Plugins → Core** and reopen the library. The same console pairing opens a separate Windows desktop with its own display, sound and input. Reopen the same app within the host’s grace period to resume. Save your work before leaving because the host can sign out the desktop when that period ends. Hosts with shared Windows profiles alone remain console-only.
 
 **Always launch in an isolated session** blocks Play when isolation is unavailable. Choose **Launch in console session** in the app’s options to override the preference once. An unavailable isolated launch or resume never redirects to the console. Only an independent host on a separate port needs its own pairing. [Tsuki as a Service](../ui/windows/README.md#tsuki-as-a-service) always uses the managed desktop.
+
+Choose **Quit isolated game** on the active game to close that session. The launcher checks the device, game and session generation before sending the request. Refresh the library if the session has changed. The console game stays open.
 
 ## Core plugin sandbox
 

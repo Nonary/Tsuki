@@ -647,6 +647,40 @@ cat "$0.reply"
     QTRY_VERIFY(!plugins.busy());
     QVERIFY(plugins.ok());
   }
+  void pluginChannelAndZipArguments() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto exe = dir.filePath("backend");
+    QVERIFY(write(exe, R"SH(#!/bin/sh
+printf '%s\n' "$@" > "$0.args"
+cat "$0.reply"
+)SH", true));
+    QVERIFY(write(exe + ".reply", snapshotFrame()));
+    LauncherPlugins manager(exe);
+    const QString id = "studio.test", pin(64, 'a');
+    const auto path = dir.filePath("Test package.ZIP");
+    const auto url = QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded);
+    auto call = [&](const QString &action, const QVariantList &args, const QStringList &forwarded) {
+      manager.run(action, args);
+      QTRY_VERIFY(!manager.busy());
+      QVERIFY2(manager.ok(), qPrintable(manager.message()));
+      QFile log(exe + ".args");
+      QVERIFY(log.open(QIODevice::ReadOnly));
+      const auto expected = QStringList{"plugins", "manage", action} + forwarded;
+      QCOMPARE(log.readAll(), expected.join('\n').toUtf8() + '\n');
+    };
+    for (const QString &channel : QStringList{"stable", "pre-release"})
+      call("channel", {id, "tsuki:collection", channel}, {id, "tsuki:collection", channel});
+    for (const QString &selector : QStringList{"zip", "zip-prerelease"}) {
+      call("install-release", {url, selector, pin, id}, {path, selector, pin, id});
+      for (const auto &invalid : QStringList{"file://remote/data.zip", "file:///bad%00path.zip", "file:///other.txt"}) {
+        manager.run("preview", {invalid, selector});
+        QCOMPARE(manager.code(), QString("invalid_arguments"));
+      }
+    }
+    manager.run("channel", {id, "tsuki:collection", "zip-prerelease"});
+    QCOMPARE(manager.code(), QString("invalid_arguments"));
+  }
   void pluginProgressAndCancellation() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
@@ -823,9 +857,11 @@ esac
     QVERIFY(plugins.loaded());
     const auto archive = dir.filePath("Invalid plugin.zip");
     QVERIFY(write(archive, "invalid zip"));
-    plugins.run("preview", {QUrl::fromLocalFile(archive).toString(), "zip"});
-    QTRY_VERIFY_WITH_TIMEOUT(!plugins.busy(), 10000);
-    QCOMPARE(plugins.code(), QString("invalid_package"));
+    for (const QString &selector : QStringList{"zip", "zip-prerelease"}) {
+      plugins.run("preview", {QUrl::fromLocalFile(archive).toString(), selector});
+      QTRY_VERIFY_WITH_TIMEOUT(!plugins.busy(), 10000);
+      QCOMPARE(plugins.code(), QString("invalid_package"));
+    }
     QVERIFY(plugins.installed().isEmpty());
     QVERIFY(!plugins.available().isEmpty());
     QVERIFY(!plugins.repositories().isEmpty());
@@ -860,6 +896,9 @@ esac
     auto row = plugins.installed().first().toMap();
     QCOMPARE(row["id"].toString(), id);
     QCOMPARE(row["enabled"].toBool(), false);
+    QCOMPARE(row["channel"].toString(), QString("stable"));
+    expectSuccess(plugins, "channel", {id, repo, "pre-release"});
+    QCOMPARE(plugins.installed().first().toMap()["channel"].toString(), QString("pre-release"));
     const auto initialRevision = row["revision"].toString();
     QVERIFY(StreamingQt::PluginWire::fingerprint(initialRevision));
     expectSuccess(plugins, "enable", {id});
@@ -878,6 +917,7 @@ esac
     QCOMPARE(nextLaunch.installed().size(), 1);
     row = nextLaunch.installed().first().toMap();
     QCOMPARE(row["revision"].toString(), changedRevision);
+    QCOMPARE(row["channel"].toString(), QString("pre-release"));
     QCOMPARE(row["enabled"].toBool(), true);
     QCOMPARE(row["config"].toMap()["strength"].toInt(), 42);
     nextLaunch.run("configure", {id, "{\"strength\":101}"});

@@ -29,7 +29,7 @@ using StreamingQt::Discovery;
 using StreamingQt::LauncherPlugins;
 
 #ifndef TSUKI_UPDATE_REPO
-#define TSUKI_UPDATE_REPO ""
+#define TSUKI_UPDATE_REPO "Nonary/Tsuki"
 #endif
 
 static int runLauncher(LauncherApplication &a, Client &c, const QString &backend = {}) {

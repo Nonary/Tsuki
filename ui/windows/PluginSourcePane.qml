@@ -8,9 +8,13 @@ import "ConsoleKeyboardService.js" as Keyboard
 
 ColumnLayout {
     id: form
+    objectName: "pluginSourcePane"
     required property var editor
     property alias address: addressField.text
     property bool prerelease: false
+    function previewZip(url) {
+        editor.previewRelease(url.toString(), prerelease ? "zip-prerelease" : "zip");
+    }
     property int choice: 0
     readonly property var selected: reviewing && sourceRow.items ? sourceRow.items[choice] : null
     readonly property bool github: /^https:\/\/github\.com\/[^/]+\/[^/]+(?:\/releases)?\/?$/i.test(address.trim())
@@ -61,14 +65,16 @@ ColumnLayout {
     ConsoleButton {
         id: channelButton
         objectName: "releaseChannel"
-        visible: form.adding && form.github
-        text: form.prerelease ? qsTr("Channel · Prerelease") : qsTr("Channel · Stable")
+        visible: form.adding
+        enabled: !form.editor.pendingAction
+        text: form.prerelease ? qsTr("GitHub and ZIP · Pre-Release") : qsTr("GitHub and ZIP · Stable")
         onClicked: form.prerelease = !form.prerelease
     }
     ConsoleButton {
         id: fileButton
         objectName: "choosePluginZip"
         visible: form.adding
+        enabled: !form.editor.pendingAction
         text: qsTr("Choose ZIP…")
         onClicked: picker.open()
     }
@@ -76,16 +82,20 @@ ColumnLayout {
         id: picker
         title: qsTr("Choose a signed plugin ZIP")
         nameFilters: [qsTr("Plugin ZIP files (*.zip *.ZIP)")]
-        onAccepted: form.editor.previewRelease(selectedFile.toString(), "zip")
+        onAccepted: form.previewZip(selectedFile)
     }
     PluginCopy {
+        objectName: "reviewedPluginVersion"
         visible: !!form.selected
-        text: form.selected ? form.sourceRow.label + "\n" + form.selected.name + "  " + form.selected.version + "\n" + form.selected.id : ""
+        text: form.selected ? form.sourceRow.label + "\n" + form.selected.name + "  " + form.selected.version +
+              (form.selected.channel === "pre-release" ? qsTr(" · Pre-Release") :
+               form.selected.channel === "stable" ? qsTr(" · Stable") : "") + "\n" + form.selected.id : ""
     }
     ConsoleButton {
         id: nextButton
         objectName: "releaseNextPlugin"
         visible: !!form.selected && form.sourceRow.items.length > 1
+        enabled: !form.editor.pendingAction
         text: qsTr("Next plugin")
         onClicked: form.choice = (form.choice + 1) % form.sourceRow.items.length
     }

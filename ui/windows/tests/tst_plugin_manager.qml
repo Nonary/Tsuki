@@ -360,6 +360,17 @@ TestCase {
         compare(rail.currentItem.text, "Plugins");
         compare(manager.calls.length, 1);
     }
+    function test_channel_is_per_repository_plugin() {
+        const a = row({status: "disabled", channel: "stable"});
+        openPlugins(snapshot([a]));
+        click("pluginChannel_" + a.id);
+        expectRequest("channel", [a.id, a.repo, "pre-release"]);
+        manager.finish({ok: true, state: snapshot([row({status: "disabled", channel: "pre-release"})])});
+        tryVerify(() => item("pluginChannel_" + a.id).text.includes("Pre-Release"));
+        click("pluginChannel_" + a.id);
+        expectRequest("channel", [a.id, a.repo, "stable"]);
+        manager.finish({ok: true, state: snapshot([a])});
+    }
     function test_enable_disable_and_update() {
         const a = row({status: "disabled", updateAvailable: true});
         openPlugins(snapshot([a]));
@@ -663,6 +674,36 @@ TestCase {
         verify(item("pluginRow_studio.id0").visible);
         compare(manager.calls.length, 1);
     }
+    function test_local_zip_version_preview_data() {
+        return [{tag: "stable", channel: "stable", selector: "zip", label: "Stable", version: "1.1.0"},
+                {tag: "preview", channel: "pre-release", selector: "zip-prerelease", label: "Pre-Release", version: "1.2.0-rc.1"}];
+    }
+    function test_local_zip_version_preview(data) {
+        const pane = openPlugins(snapshot());
+        click("pluginTabAvailable");
+        click("pluginAddRepository");
+        const dialog = item("pluginEditors");
+        tryCompare(dialog, "opened", true);
+        verify(item("releaseChannel").visible);
+        if (data.channel === "pre-release") click("releaseChannel");
+        verify(item("releaseChannel").text.includes(data.label));
+        const zip = "file:///tmp/Plugin%20Library.zip";
+        item("pluginSourcePane").previewZip(zip);
+        expectRequest("preview", [zip, data.selector]);
+        const release = Object.assign(repo("zip:" + "ab".repeat(32)), {
+            pin: "f1".repeat(32), label: "Plugin Library.zip", channel: data.channel,
+            items: [row({version: data.version, channel: data.channel})]
+        });
+        manager.finish({ok: true, preview: release});
+        tryCompare(dialog, "screen", "trust");
+        verify(item("reviewedPluginVersion").text.includes(data.version + " · " + data.label));
+        click("repoTrust");
+        expectRequest("install-release", [zip, data.selector, release.pin, lutId]);
+        manager.finish({ok: true, state: snapshot([row({repo: release.address, version: data.version, channel: data.channel})])});
+        tryCompare(pane, "tab", "installed");
+        focused("pluginRow_" + lutId);
+        verify(item("pluginChannel_" + lutId).text.includes(data.label));
+    }
     function test_github_release_preview_and_install() {
         const pane = openPlugins(snapshot());
         click("pluginTabAvailable");
@@ -675,14 +716,16 @@ TestCase {
         click("releaseChannel");
         click("repoPreview");
         expectRequest("preview", [url, "prerelease"]);
-        const release = Object.assign(repo("release:" + url), {pin: "f1".repeat(32), label:"v2 · Prerelease",
-            items: [{name:"First", id:"test.first", version:"1.0.0"}, row()]});
+        const release = Object.assign(repo("release:" + url), {pin: "f1".repeat(32), label:"v2 · Pre-Release",
+            channel: "pre-release", items: [{name:"First", id:"test.first", version:"1.0.0", channel:"stable"}, row()]});
         manager.finish({ok:true, preview:release});
         tryCompare(dialog, "screen", "trust");
         verify(item("repoFingerprint").visible);
+        verify(item("reviewedPluginVersion").text.includes("1.0.0 · Stable"));
         click("releaseNextPlugin");
         click("repoTrust");
         expectRequest("install-release", [url, "prerelease", release.pin, lutId]);
+        verify(!item("releaseNextPlugin").enabled);
         manager.finish({ok:true, state:snapshot([row({repo:release.address})], [], [repo(official),release])});
         tryCompare(pane, "tab", "installed");
     }

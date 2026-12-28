@@ -18,11 +18,12 @@ only to show argument boundaries.
 | --- | --- |
 | `state` | Read, check installed packages, return `state`. No network. |
 | `preview ADDRESS` | Fetch and verify the signed index without trusting its key or saving it; return `preview`. |
-| `preview INPUT CHANNEL` | Review a local absolute ZIP path (`zip`) or public GitHub URL (`stable` or `prerelease`). The reply adds a release label, an opaque review pin and selectable items. |
+| `preview INPUT CHANNEL` | Review an absolute local path (`zip` or `zip-prerelease`) or a public GitHub URL (`stable` or `prerelease`). The reply includes a release label, a review pin and the matching plugin versions. Use the same channel and pin for installation. |
 | `install-release INPUT CHANNEL PIN ID` | Reopen the source, match the reviewed catalog and release, verify the chosen operation and save the source and installation together. |
 | `trust ADDRESS FINGERPRINT` | Fetch again; add only if the fingerprint matches and this address is not already trusted. |
 | `refresh REPO` | Check this trusted repository for a newer index. Do not install updates. |
 | `remove-repo REPO` | Remove a third-party repository with no installed plugins. |
+| `channel ID REPO stable` / `channel ID REPO pre-release` | Save the channel for this plugin and repository. The change applies to future installs and updates. |
 | `install REPO ID` | Install a compatible package, initially disabled. |
 | `install-native BINDING LIBRARY` | On Linux, copy a local unsigned filter binding and its matching library (`video-filter/1`) or worker executable (`video-filter-worker/1`) into a disabled installation. No code runs during import. |
 | `update ID` | Install a strictly newer version from this plugin’s trusted source. Keep settings and selection or reject the change. |
@@ -99,6 +100,11 @@ Do not parse display strings to control operations. Allow newly added fields.
   strings `key`, `label`, `help`, `kind`; JSON `default`; integer-or-null
   `min`, `max`; string array `choices`. Unknown setting kinds are not executable.
   The `config` object contains the effective external settings, including defaults.
+* Both installed and available rows include `channel`. The default `stable`
+  excludes SemVer previews. With `pre-release`, the highest version across
+  both channels wins. A preview-only package stays visible on Stable with
+  `installable` set to false. Switching back never downgrades an installed
+  package. Removing a repository clears its channel choices.
 * Both plugin row types include strings `repo` (canonical address), `repoName`,
   `status` (display label), `reasonCode`, `reason`, `conflictingPreference`;
   booleans `enabled`,

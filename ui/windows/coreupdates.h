@@ -142,7 +142,7 @@ private:
   }
 
   static bool channel(const QString &value) {
-    return value == "stable" || value == "nightly";
+    return value == "stable" || value == "pre-release";
   }
 
   static bool valid(const QJsonObject &reply) {

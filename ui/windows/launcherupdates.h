@@ -32,10 +32,21 @@ public:
   Q_ENUM(State)
   using OpenUrl = std::function<bool(const QUrl &)>;
 
+  static QString platformName() {
+#if defined(Q_OS_WIN)
+    return "Windows";
+#elif defined(Q_OS_MACOS)
+    return "macOS";
+#else
+    return "Linux";
+#endif
+  }
+
   LauncherUpdates(QNetworkAccessManager &network, QString repo, QString version,
-                  QString arch, OpenUrl open = QDesktopServices::openUrl)
+                  QString arch, OpenUrl open = QDesktopServices::openUrl,
+                  QString platform = platformName())
       : network(network), repo(std::move(repo)), installed(std::move(version)),
-        arch(std::move(arch)), open(std::move(open)) {
+        arch(std::move(arch)), platform(std::move(platform)), open(std::move(open)) {
     deadline.setSingleShot(true);
     connect(&deadline, &QTimer::timeout, this, [this] { finish(Failed); });
   }
@@ -179,11 +190,12 @@ private:
           (!notifyPrereleases() &&
            (parsed.size() > 3 || release.value("prerelease").toBool())))
         continue;
-      const auto assetName =
-          QString("Tsuki-Windows-%1-%2.zip").arg(arch, version);
+      const auto portable = QString("Tsuki-%1-%2-%3.zip").arg(platform, arch, version);
       for (const auto &entry : release.value("assets").toArray()) {
         const auto asset = entry.toObject();
-        if (asset.value("name").toString() == assetName &&
+        const auto name = asset.value("name").toString();
+        const bool windows = platform == "Windows";
+        if ((name == portable || (windows && arch == "x64" && name == "TsukiSetup.exe")) &&
             asset.value("state").toString() == "uploaded" &&
             asset.value("size").toDouble() > 0) {
           best = {tag, version};
@@ -274,7 +286,7 @@ private:
     emit changed();
   }
   QNetworkAccessManager &network;
-  const QString repo, installed, arch;
+  const QString repo, installed, arch, platform;
   OpenUrl open;
   QSettings settings;
   QTimer deadline;

@@ -1,7 +1,7 @@
 {
   "repository": "Nonary/Tsuki-Modules",
   "keys": {
-    "nightly": "2da51ef55995a3857b549224dca51e145799204d90110824510e226ee57b9cd5",
+    "pre-release": "2da51ef55995a3857b549224dca51e145799204d90110824510e226ee57b9cd5",
     "stable": "743531638f26deb32a3f7368e0ac860b2e6c01a6492c92157731f5726b471071"
   },
   "modules": [

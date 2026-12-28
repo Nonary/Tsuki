@@ -64,7 +64,7 @@ ColumnLayout {
             id: channel
             objectName: "coreUpdateChannel"
             model: [{key: "stable", label: qsTr("Stable")},
-                    {key: "nightly", label: qsTr("Nightly")}]
+                    {key: "pre-release", label: qsTr("Pre-Release")}]
             enabled: !root.busy
             textRole: "label"; valueRole: "key"
             function savedIndex() { return Math.max(0, model.findIndex(m => m.key === root.report.channel)); }
@@ -83,7 +83,7 @@ ColumnLayout {
         role: "secondary"
         wrapMode: Text.Wrap
         visible: !!root.report.channel
-        text: qsTr("Nightly checks for changes daily. Maintainers choose which Nightly builds reach Stable. While waiting for the first promotion, Tsuki uses the bundled modules.")
+        text: qsTr("Pre-Release checks for changes daily. Maintainers choose which Pre-Release builds reach Stable. While waiting for the first promotion, Tsuki uses the bundled modules.")
     }
     ConsoleSettingRow {
         Layout.fillWidth: true

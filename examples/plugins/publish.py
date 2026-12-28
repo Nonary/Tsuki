@@ -42,7 +42,8 @@ def module_bytes(modules, descriptor):
             or re.fullmatch(r"(?:core|con|aux|nul|prn|com[0-9]|lpt[0-9])", parts[0])):
         raise ValueError(f"invalid or reserved module ID: {plugin_id!r}")
     contract = descriptor["contract"]
-    with (modules / plugin_id / "module.m7").open("rb") as f:
+    filename = "pre-release.m7" if "-" in descriptor["version"].split("+")[0] else "module.m7"
+    with (modules / plugin_id / filename).open("rb") as f:
         data = f.read(2561)
     header = f"tsuki-module/1\n{contract}\n{plugin_id}\n".encode("ascii")
     if len(data) > 2560 or not data.startswith(header):
@@ -75,9 +76,10 @@ def publish(args):
         artifacts.mkdir(parents=True)
         for plugin in catalog["plugins"]:
             data = module_bytes(args.modules, plugin)
-            if plugin["id"] in ids:
-                raise ValueError("duplicate module ID: " + plugin["id"])
-            ids.add(plugin["id"])
+            coordinate = (plugin["id"], "-" in plugin["version"].split("+")[0])
+            if coordinate in ids:
+                raise ValueError("duplicate module ID in channel: " + plugin["id"])
+            ids.add(coordinate)
             digest = hashlib.sha256(data).hexdigest()
             plugin["sha256"] = digest
             module = artifacts / (digest + ".m7")
@@ -116,7 +118,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--release-zip", type=Path, help="Also write a signed collection ZIP for GitHub Releases")
     parser.add_argument("--catalog", required=True, type=Path, help="source catalog JSON (sha256 is computed)")
-    parser.add_argument("--modules", required=True, type=Path, help="directory containing <plugin-id>/module.m7")
+    parser.add_argument("--modules", required=True, type=Path, help="directory containing <plugin-id>/module.m7 or <plugin-id>/pre-release.m7")
     parser.add_argument("--key", required=True, type=Path, help="path to your off-tree Ed25519 private key")
     parser.add_argument("--previous-key", type=Path, help="previous private key, ONLY for a planned rotation")
     parser.add_argument("--serial", required=True, type=int, help="increase with each publication")

@@ -45,7 +45,8 @@ class Publishing(unittest.TestCase):
         expected = json.loads(source.read_bytes())
         expected.update(schema=1, serial=serial)
         for p in expected["plugins"]:
-            data = (modules / p["id"] / "module.m7").read_bytes()
+            filename = "pre-release.m7" if "-" in p["version"].split("+")[0] else "module.m7"
+            data = (modules / p["id"] / filename).read_bytes()
             digest = p["sha256"] = hashlib.sha256(data).hexdigest()
             self.assertEqual(data, (site / "artifacts" / (digest + ".m7")).read_bytes())
             self.verify(key, data, (site / "artifacts" / (digest + ".sig")).read_bytes())
@@ -72,6 +73,37 @@ class Publishing(unittest.TestCase):
                     self.assertLess(samples[235 * scale], 210 * scale)
         pad = (modules / "tsuki.southpaw/module.m7").read_bytes().split(b"\n", 3)[3]
         self.assertEqual(bytes([0, 2, 1, 3]), pad)
+
+    def check_archive(self, release, site):
+        # Every ZIP entry must match the independently verified HTTPS publication.
+        with zipfile.ZipFile(release) as archive:
+            expected = {f.relative_to(site).as_posix(): f.read_bytes()
+                        for f in site.rglob("*") if f.is_file()}
+            self.assertCountEqual(archive.namelist(), expected.keys())
+            for entry, data in expected.items():
+                self.assertEqual(archive.read(entry), data)
+
+    def test_two_signed_channels_for_one_plugin(self):
+        source = self.work / "catalog.json"
+        catalog = json.loads((EXAMPLES / "example-catalog.json").read_bytes())
+        entry = catalog["plugins"][0]
+        catalog["plugins"].append(dict(entry, version="1.1.0-rc.1"))
+        source.write_text(json.dumps(catalog))
+        folder = self.work / entry["id"]
+        self.script("make-invert.py", folder)
+        preview = bytearray((folder / "module.m7").read_bytes())
+        preview[-2] = 1
+        (folder / "pre-release.m7").write_bytes(preview)
+        key = self.work / "operator.pem"
+        subprocess.run(["openssl", "genpkey", "-algorithm", "Ed25519", "-out", key], check=True)
+        public = subprocess.check_output(["openssl", "pkey", "-in", key, "-pubout", "-outform", "DER"])
+        site = self.work / "site"
+        release = self.work / "tsuki-plugins.zip"
+        self.script("publish.py", "--catalog", source, "--modules", self.work,
+                    "--key", key, "--serial", "1", "--release-zip", release, site)
+        self.check_site(site, public[len(SPKI):], self.work, source, 1)
+        self.check_archive(release, site)
+        self.assertEqual(len(list((site / "artifacts").glob("*.m7"))), 2)
 
     def test_publication_and_rotation(self):
         source = EXAMPLES / "example-catalog.json"
@@ -100,14 +132,7 @@ class Publishing(unittest.TestCase):
             again = self.work / f"repeat-{serial}"
             release = self.work / f"release-{serial}.zip"
             self.script("publish.py", *args, "--release-zip", release, again)
-            # The release contains only signed public artifacts, with the same paths
-            # and bytes as the independently verified HTTPS publication.
-            with zipfile.ZipFile(release) as archive:
-                expected = {f.relative_to(site).as_posix(): f.read_bytes()
-                            for f in site.rglob("*") if f.is_file()}
-                self.assertCountEqual(archive.namelist(), expected.keys())
-                for entry, data in expected.items():
-                    self.assertEqual(archive.read(entry), data)
+            self.check_archive(release, site)
             for f in site.rglob("*"):
                 if f.is_file():
                     self.assertEqual(f.read_bytes(), (again / f.relative_to(site)).read_bytes())

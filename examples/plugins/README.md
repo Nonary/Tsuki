@@ -29,7 +29,7 @@ site-1/
     <same digest>.sig
 ```
 
-To create your own collection, copy `example-catalog.json`, choose your own publisher and stable lowercase plugin IDs (never `core.*`), and supply `<id>/module.m7` for each descriptor. Set real names, concise descriptions, fuller plain-text details, a symbolic icon, a category and a semantic version. No file paths or remote artwork links are taken from the catalog. Use `platforms: []` for a portable luma LUT or `["linux", "windows"]` for a controller map supporting both platforms. Use `source` to identify each plugin by its GitHub repository or JSON binding. Declare required and optional GitHub URLs as version maps in `dependencies` and `optionalDependencies`. Each managed operation still accepts a single data plugin.
+To create your own collection, copy `example-catalog.json`, choose your own publisher and stable lowercase plugin IDs (never `core.*`), and supply `<id>/module.m7` for each stable descriptor. To offer a preview alongside it, add a second descriptor with the same ID, a newer version such as `1.1.0-rc.1` and a separate `<id>/pre-release.m7` file. Each channel accepts at most one entry per ID. Set real names, concise descriptions, fuller plain-text details, a symbolic icon, a category and a semantic version. No file paths or remote artwork links are taken from the catalog. Use `platforms: []` for a portable luma LUT or `["linux", "windows"]` for a controller map supporting both platforms. Use `source` to identify each plugin by its GitHub repository or JSON binding. Declare required and optional GitHub URLs as version maps in `dependencies` and `optionalDependencies`. Each managed operation still accepts a single data plugin.
 
 [`make-collection.py`](make-collection.py) demonstrates both operation contracts, including a **strength** setting (`kind: "integer"`, 0–100) for a LUT. 0 is identity; 100 is the full signed curve. Do not declare settings the host cannot bind to a real operation. See the [package contract](../../docs/plugins.md#package-contract) for module header and payload layouts. The publisher checks these two v1 layouts; the client's catalog validator is authoritative for compatibility.
 
@@ -43,7 +43,9 @@ target/debug/tsuki plugins manage install-release "$work/tsuki-plugins.zip" zip 
 target/debug/tsuki plugins manage enable example.invert
 ```
 
-For a GitHub release, replace the ZIP path with the repository URL and use `stable` or `prerelease` in place of `zip` in both commands.
+By default, `zip` lists only stable versions. To opt in to previews, use `zip-prerelease` for both review and installation. For a GitHub release, replace the ZIP path with the repository URL and use `stable` or `prerelease` in both commands. GitHub selects a published release of the requested type before checking its signed catalog.
+
+With previews enabled, the highest signed version for each plugin wins, even if that version is stable. Review shows one candidate per ID. The pin includes the channel choice. Installation saves the choice for that plugin and source only. Switching back to stable never downgrades a newer installed preview.
 
 ## Deploy and trust
 
