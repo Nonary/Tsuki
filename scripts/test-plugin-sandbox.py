@@ -239,7 +239,23 @@ __attribute__((constructor)) static void start_check(void) {
         marker.unlink()
         return result
 
-    build(native_marker)
+    # The same package executes inside a private ABI worker by default.
+    # Test the boundary from its constructor, before the first callback.
+    isolated_or_native = native_marker.replace("    int fd =", r"""
+    const char *grants = getenv("VIBESHINE_EFFECTIVE_GRANTS");
+    if (grants) {
+        check(strstr(grants, "\"level\":\"user\"") && strstr(grants, "\"operations\":[]"));
+        check(!getenv("HOME") && !getenv("XAUTHORITY"));
+        check(access("/core-plugins/provider.so", R_OK) == 0);
+        check(access("/core-plugins/provider.so", W_OK) != 0);
+        check(access("/dev/dri", F_OK) != 0 && access("/proc/1", F_OK) != 0);
+        check(access(PRIVATE, F_OK) != 0 && access(PROFILE, F_OK) != 0);
+        check(open(MARKER, O_CREAT|O_WRONLY, 0600) < 0);
+        check(fork() == -1 && errno == EPERM);
+        return;
+    }
+    int fd =""")
+    build(isolated_or_native)
     image.rename(core / "core.video-filter.levels.so")
     manifest = core / "video-filter.json"
     gpu = {"interface": "vibeshine.worker", "major": 1, "operation": "gpu"}
@@ -250,15 +266,23 @@ __attribute__((constructor)) static void start_check(void) {
         refused("plugins", "check-media", M7_CORE_SANDBOX="off")
     for request in ({}, {"level": "user"}, {"level": "user", "required": [], "optional": []}):
         manifest.write_text(json.dumps(dict(binding, privileges=request)))
-        refused("plugins", "check-media", M7_PLUGIN_SANDBOX="off")
+        preflight = run("plugins", "check-media", M7_PLUGIN_SANDBOX="off")
+        assert "independent SDK User media worker" in preflight.stderr, preflight
+        assert "checked 1 package media providers" in preflight.stdout and not marker.exists()
         preflight = native("plugins", "check-media")
         assert "checked 1 package media providers" in preflight.stdout, preflight
     shutil.copyfile(BINDING, manifest)  # Existing bindings omit privileges.
+    assert play() == adjusted and not marker.exists()
+    assert play(M7_CORE_SANDBOX="off") == adjusted and marker.exists()
+    marker.unlink()
+    # A provider that requires host filesystem access still fails closed.
+    build(native_marker)
+    image.replace(core / "core.video-filter.levels.so")
     refused("plugins", "check-media")
     assert play(M7_CORE_SANDBOX="off") == adjusted and marker.exists()
     marker.unlink()
     manifest.unlink()
-    print("Native-only core filter refused by default and loaded by explicit opt-out")
+    print("Core filter runs in a separate SDK worker. No automatic native fallback")
 
     # The dummy driver has no GPU presenter. The binding may be present,
     # but even the library constructor must stay dormant.
@@ -355,6 +379,22 @@ int main(void) {
     assert play(worker_failed=True) == baseline
     manage("uninstall", ID)
     print("Independent SDK filter identities, empty User grants and core opt-out passed")
+
+    # A standalone /1 provider can omit the optional proposal tail and still
+    # run its constructor and configuration inside its own timing sandbox.
+    pacing = core / "core.vrr.independent.so"
+    declaration = SDK / "modules/client/core-vrr/video-pacing.json"
+    manifest = core / "video-pacing.independent.json"
+    manifest.write_text(json.dumps(dict(json.loads(declaration.read_text()), id=pacing.stem)))
+    compile_plugin(pacing, isolated_or_native + '#include "tests/pacing_behind.c"')
+    result = run("plugins", "check-pacing")
+    assert f"{pacing.stem}: independent SDK User pacing worker" in result.stderr, result
+    assert "timing proposals false" in result.stderr and not marker.exists(), result
+    result = refused("plugins", "check-pacing", "--require-timing-proposals")
+    assert "requires a pacing provider with timing proposals" in result.stderr, result
+    manifest.unlink()
+    pacing.unlink()
+    print("Independent SDK User timing policy and optional callback checks passed")
 
     # A package cannot substitute code into either embedded GPU policy.
     compile_plugin(core / "core.vrr.so", native_marker + '#include "tests/pacing_behind.c"')

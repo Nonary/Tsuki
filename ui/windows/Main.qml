@@ -2210,7 +2210,7 @@ ApplicationWindow {
                                     return qsTr("This platform cannot run isolated workers. External core plugins are blocked. Restart Tsuki after changes.");
                                 if (pending)
                                     return qsTr("Restart Tsuki to isolate core plugins. They still have full client access until then.");
-                                return qsTr("Run core plugins together in one sandbox. Turning this off gives core plugins full client access after restart.");
+                                return qsTr("Keep third-party core plugins separate from Tsuki and its built-in plugins. Turning this off gives core plugins full client access after restart.");
                             }
                             checked: win.launcherPreferences.sandboxCorePlugins
                             onToggled: win.launcherPreferences.sandboxCorePlugins = checked

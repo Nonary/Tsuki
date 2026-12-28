@@ -1,6 +1,6 @@
 # 0008 · Core plugin isolation
 
-On Linux and Windows each Tsuki backend session starts one multithreaded Streaming SDK **User** worker on demand. All stock core roles share that process and its empty grant set. The client retains the OS services. Separate backend invocations, including a launcher layout query, have independent lifetimes.
+On Linux and Windows each Tsuki backend session starts a multithreaded Streaming SDK **User** worker on demand. All stock core roles share that process and its empty grant set. The client retains the OS services. Separate backend invocations, including a launcher layout query, have independent lifetimes.
 
 ## What runs where
 
@@ -40,13 +40,28 @@ Decisions that the presenter needs immediately still block for a reply. A reject
 
 The client validates replies before using them. The [callback policy](../../sdk/runtime/src/plugins/authority.rs) uses the SDK mediator separately to restrict command-specific host callbacks. An interface that lets a trusted broker use a window or device does not give a worker a pointer or a GPU grant. Declarative client protocol extensions and signed catalog data contain no executable worker.
 
+## Third-party core plugins
+
+Keep **Sandbox core plugins** enabled. The package supplies the binding and matching artifact in `core-plugins/`. The client snapshots the selected library and starts a separate SDK User worker with no extra grants. Roles from the same media library share one worker and can share state. The client checks role identity and the size and contents of replies before use.
+
+| Contract | What the worker receives |
+| --- | --- |
+| `video-pacing/1` | A single selected policy, timing records and the SDK's bundled VRR implementation |
+| `video-filter/1` and `video-draw/1` | Frame data, timing and bounded pixel buffers. Drawing uses Mesa software OpenGL or D3D11 WARP. The client owns the presenter. |
+| `controller-source/1` and `desktop-input/1` | Virtual controllers and focused input events. The client routes feedback to the matching device. |
+| `session-hooks/1` | Read-only stream observations and metrics |
+| `audio-output/1` | Audio samples and a playback interface backed by the client’s device |
+| `launcher-ui/1` | A [separate Qt scene](../../ui/windows/README.md) with display and navigation messages. The trusted window retains pairing and launch approval. |
+
+The declarative `client-protocol/1` binding still requests data without loading code. Isolation excludes direct calls into other packages, shared process memory, arbitrary helper libraries and access to host devices. Settings written through the trusted editor take effect on next use. Effects that copy full pictures between processes can reduce playback speed.
+
 ## Runtime and packaging
 
 * Linux needs `/usr/bin/python3`, `/usr/bin/bwrap`, libseccomp and a working namespace setup. Check that an outer container allows SDK workers. Windows uses the SDK's AppContainer runtime.
 * Cargo embeds the worker with Opus and both GPU timing policies. The release build strips symbols from this executable to reduce the bytes the SDK stages and verifies at startup. Install the selected VRR and FSR CMake targets with their JSON bindings and native libraries. The standalone worker targets are Linux test fixtures.
 * On Linux and Windows a missing worker, failed handshake or invalid response never authorizes native execution. A required operation fails. An optional effect can be skipped. If the launcher cannot use its worker, a built-in recovery window still offers the Diagnostics setting.
 * To run trusted package plugins natively, clear **Settings → Diagnostics → Sandbox core plugins** and restart the launcher. This gives package code full client access. The launcher applies its saved choice to its children. For a direct backend invocation only, set `M7_CORE_SANDBOX=off`. Old sandbox preferences and `M7_PLUGIN_SANDBOX` do not select native mode.
-* A third-party shared library or custom QML bundle needs native mode unless Tsuki has a matching isolation adapter. Keep the package writable only by trusted users. The native setting never disables isolation for unsigned local filters.
+* A contract without an isolation adapter remains unavailable in sandbox mode. Keep the package writable only by trusted users. The native setting never disables isolation for unsigned local filters.
 
 ## Local Linux filters
 

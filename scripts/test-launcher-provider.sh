@@ -52,12 +52,16 @@ reject native
 # The gallery imports Moonlight.Ui from the host with the stock scene absent.
 "$(qmake6 -query QT_INSTALL_LIBEXECS)/rcc" --binary "$examples/gallery/scene.qrc" -o "$work/core-plugins/core.launcher-ui.gallery.rcc"
 cp "$examples/gallery/launcher-ui.json" "$work/core-plugins/"
-reject run
+run
 native
 rm "$work/core-plugins/core.launcher-ui.gallery.rcc"
+# A broken external scene must never substitute the in-process stock scene.
+reject run
 cat > "$work/Main.qml" <<'QML'
 import QtQuick
 Window {
+    visible: true
+    width: 760; height: 480
     required property var cliRequest
     required property var launcherPreferences
     required property var launcherUpdates
@@ -74,19 +78,19 @@ write_launcher_binding() {
     if [[ $# -eq 3 ]]; then extra=',"privileges":'"$3"; fi
     printf '{"id":"%s","name":"Test","contract":"%s"%s}\n' "$1" "$2" "$extra" > core-plugins/launcher-ui.json
 }
-write_launcher_binding core.launcher-ui.test launcher-ui/1; native
+write_launcher_binding core.launcher-ui.test launcher-ui/1; run; native
 for request in '{}' '{"level":"user"}' '{"level":"user","required":[],"optional":[]}'; do
-    write_launcher_binding core.launcher-ui.test launcher-ui/1 "$request"; native
+    write_launcher_binding core.launcher-ui.test launcher-ui/1 "$request"; run; native
     write_launcher_binding core.launcher-ui launcher-ui/1 "$request"; run
 done
 for request in null '[]' '{"level":"root"}' '{"level":"admin"}' '{"required":null}' '{"unknown":true}' \
                '{"required":[{"interface":"vibeshine.worker","major":1,"operation":"gpu"}]}' \
                '{"optional":[{"interface":"vibeshine.worker","major":1,"operation":"network"}]}'; do
-    write_launcher_binding core.launcher-ui.test launcher-ui/1 "$request"; reject native
+    write_launcher_binding core.launcher-ui.test launcher-ui/1 "$request"; reject run; reject native
     write_launcher_binding core.launcher-ui launcher-ui/1 "$request"; reject run
 done
-write_launcher_binding core.launcher-ui.test launcher-ui/2; reject native
-write_launcher_binding ../core-plugins/core.launcher-ui.test launcher-ui/1; reject native
+write_launcher_binding core.launcher-ui.test launcher-ui/2; reject run; reject native
+write_launcher_binding ../core-plugins/core.launcher-ui.test launcher-ui/1; reject run; reject native
 
 # Exercise native scene replacement only in an explicitly opted-out profile.
 (

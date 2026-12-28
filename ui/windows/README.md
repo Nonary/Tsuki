@@ -38,7 +38,7 @@ from application releases. GitHub builds default to **Stable**. **Pre-Release**
 checks main daily. Maintainers manually promote tested builds to **Stable**. Until the first promotion, Tsuki uses the
 bundled modules. Each channel keeps its own selections and rollback history.
 Switching channels takes effect the next time each module starts. Restart
-Tsuki to pick up changes to enabled components. External scene updates require [native mode](#launcher-module-updates). The current stream continues.
+Tsuki to pick up changes to enabled components. See [launcher module updates](#launcher-module-updates) for how the current scene is selected. The current stream continues.
 
 Check all configured modules or choose one to inspect its version, update it
 or roll it back. The launcher shows failed checks independently. If an operator
@@ -56,7 +56,7 @@ plugin, then enable it when you want to use it in a stream. Configuration and en
 are saved by the companion backend, not in the launcher’s session. No module folders or
 key files are needed. See [installing a release](../../docs/plugins.md#install-a-release), [Multiseat](../../docs/plugins.md#multiseat) and [storage and trust](../../docs/plugins.md#storage-and-portability).
 
-**Ctrl+Shift+P** opens the host's plugin settings editor. Run `UI\Tsuki.exe --plugin-settings [ID]` to use it independently of the launcher scene. Custom scenes can call `backend.plugins.showSettings()` or read [portable settings pages](../../docs/plugin-protocol.md#portable-plugin-settings) to build their own forms.
+**Ctrl+Shift+P** opens the host's plugin settings editor. Run `UI\Tsuki.exe --plugin-settings [ID]` to use it independently of the launcher scene. Trusted native scenes can call `backend.plugins.showSettings()` or read [portable settings pages](../../docs/plugin-protocol.md#portable-plugin-settings) to build their own forms.
 
 Use `ui\windows\install-rebuild.ps1 -StageOnly` from a Windows release workspace to test the selected bindings, backend, scene and embedded editor in a temporary package. This leaves the installed launcher and shortcut alone.
 
@@ -310,7 +310,43 @@ keys, launch URLs, media payloads or raw command lines in new incident fields.
 
 ### Launcher module updates
 
-An external scene requires [native mode](../../docs/core-plugins.md#choosing-the-execution-mode). The isolated launcher uses its compiled scene even when a signed external update is available.
+With isolation on, the stock binding uses the compiled scene. Automatic updates to
+the native `core.launcher-ui` resource do not replace it. A package can select
+a separate launcher by installing a `launcher-ui/1` binding in
+`core-plugins/launcher-ui.json` and the matching `<id>.rcc` beside it. For
+example, XanderFrangos Gamepad UI uses `core.launcher-ui.xanderfrangos.gamepad`.
+Keep the package's Qt helper in the relative location supplied by its publisher.
+
+On Linux and Windows the [display worker](isolated/worker.cpp) runs the selected
+external scene offscreen. The launcher sends focused input and receives
+software-rendered frames up to 1920 × 1080. The [host bridge](isolated/hostbridge.h)
+keeps pairing PINs, streaming credentials, device handles and the display in
+Tsuki. Confirm sharing a PC's library, pairing and starting or stopping a game
+in the separate Tsuki request window. Controller users can move from Cancel
+to Allow with the D-pad and press the bottom face button. Command-line and
+Amaterasu service requests always use the compiled scene while isolated.
+
+The isolated scene can preview core settings. Use **Ctrl+Shift+P** for
+persistent plugin edits. Each scene can remember its own language, reduced
+motion setting and integer interface size (80–150 percent). Other changes
+to its view of stream profiles and library settings last for this session.
+Use the built-in launcher for calibration, diagnostics exports and Wake-on-LAN.
+
+Linux uses Bubblewrap with the SDK process filter. It needs Python 3,
+`libseccomp`, `ldconfig`, `readelf`, system Qt 6 Quick and its offscreen
+platform plugin. Windows uses the companion's AppContainer launcher and Qt
+offscreen plugin. If isolation cannot start, Tsuki opens Diagnostics. It
+never retries an external scene in the host process.
+
+For a Linux package test, run `tsuki-launcher --smoke-test` with the external
+binding selected. This calls its `smokeShelf()` and checks frame delivery
+with discovery disabled. The optional [Gamepad UI test](tests/gamepad_launcher.pro)
+uses a simulated PC, library and controller input. Build in a separate directory
+with `qmake6 /path/to/Tsuki/ui/windows/tests/gamepad_launcher.pro && make`,
+then run `./test-gamepad-launcher /path/to/package/core-plugins`. The
+[confinement test](tests/test_isolated_confinement.py) checks Linux worker
+access and the [bridge tests](tests/isolated_bridge.pro) cover host requests,
+confirmation, pairing PIN privacy and preference isolation.
 
 The signed `core.launcher-ui` resource includes `launcher-defaults.json`.
 The optional version 1 document lists language choices and can set initial

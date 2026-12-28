@@ -29,7 +29,7 @@ Choose **Quit isolated game** on the active game to close that session. The laun
 
 ## Core plugin sandbox
 
-Tsuki runs stock core plugins in one shared [SDK User worker](decisions/0008-plugin-sandbox.md) by default on Linux and Windows. The client handles devices and network connections. Even the GPU plugins get no direct device grant.
+Tsuki runs stock core plugins in one shared [SDK User worker](decisions/0008-plugin-sandbox.md) by default on Linux and Windows. Supported [third-party core plugins](decisions/0008-plugin-sandbox.md#third-party-core-plugins) run in separate workers with the same setting enabled. The client handles devices and network connections. Drawing plugins exchange pixels and receive no direct device grant.
 
 To troubleshoot a trusted package or use a legacy native provider, clear **Settings → Diagnostics → Sandbox core plugins** and restart Tsuki. Native code has full access to the client. Re-enable the setting and restart to restore isolation. This choice only affects core plugins.
 

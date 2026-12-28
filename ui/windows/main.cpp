@@ -23,6 +23,9 @@
 #include <QTimer>
 #include <QWindow>
 #include <memory>
+#if defined(Q_OS_LINUX) || defined(TSUKI_ISOLATED_WINDOWS_LAUNCHER)
+#include "isolated/scene.h"
+#endif
 
 using StreamingQt::Artwork;
 using StreamingQt::Discovery;
@@ -38,8 +41,13 @@ static int runLauncher(LauncherApplication &a, Client &c, const QString &backend
   QTimer pad;
 
   QObject::connect(&pad, &QTimer::timeout, [&] {
-    auto *window = a.settings && a.settings == a.focusWindow()
-                       ? a.settings.data() : a.launcher.data();
+    auto *focus = a.focusWindow();
+    auto *window = a.settings && a.settings == focus ? a.settings.data() : a.launcher.data();
+#if defined(Q_OS_LINUX) || defined(TSUKI_ISOLATED_WINDOWS_LAUNCHER)
+    if (focus && focus->transientParent() == a.launcher &&
+        focus->objectName() == "isolatedLauncherConfirmation")
+      window = focus;
+#endif
     const bool enabled = window && a.focusWindow() == window && window->isActive() &&
                          window->isVisible() && a.launcher &&
                          !a.launcher->property("sessionOwnsInput").toBool();
@@ -68,6 +76,12 @@ int main(int argc, char **argv) {
     qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
   QCoreApplication::setOrganizationName("Tsuki");
   QCoreApplication::setApplicationName("Tsuki");
+#if defined(Q_OS_LINUX) || defined(TSUKI_ISOLATED_WINDOWS_LAUNCHER)
+  if (argc >= 2 && QByteArray(argv[1]) == "--isolated-scene") {
+    Q_CLEANUP_RESOURCE(ui);
+    return Isolated::runWorker(argc, argv);
+  }
+#endif
   const bool nativeSmoke = argc == 2 && QByteArray(argv[1]) == "--smoke-test-native";
   const bool smoke = nativeSmoke || (argc == 2 && QByteArray(argv[1]) == "--smoke-test");
   // Loading the real scene normally restores the remembered host and starts
@@ -177,7 +191,34 @@ int main(int argc, char **argv) {
   if (!coreSandboxActive()) {
     Q_CLEANUP_RESOURCE(ui);
   }
-  const auto ui = StreamingQt::loadLauncherUi(uiDirectory, launcherBackendPath(), coreSandboxActive());
+#if defined(Q_OS_LINUX) || defined(TSUKI_ISOLATED_WINDOWS_LAUNCHER)
+  if (coreSandboxActive() && args.isEmpty()) {
+    const auto id = StreamingQt::launcherBindingId(uiDirectory);
+    if (!id.isEmpty() && id != "core.launcher-ui") {
+      // Keep CLI/service grants, settings and the native window in this process.
+      Isolated::SceneWindow window(c, discovery, smoke);
+      if (window.open(uiDirectory, id)) {
+        if (smoke) return 0;
+        a.setLauncherWindow(&window);
+        QQmlEngine editor;
+        PluginSettingsHost settings(editor, *c.plugins());
+        QShortcut shortcut(QKeySequence("Ctrl+Shift+P"), &window);
+        QObject::connect(&shortcut, &QShortcut::activated, &window, [&] {
+          a.settings = settings.open(&window, {});
+        });
+        window.present();
+        const int result = runLauncher(a, c);
+        if (!window.failed()) return result;
+      }
+      // Missing dependencies or a failed worker must leave recovery available.
+      if (smoke) return 1;
+    }
+  }
+#endif
+  const auto ui = coreSandboxActive() && !args.isEmpty() &&
+                           !StreamingQt::launcherBindingId(uiDirectory).isEmpty()
+                      ? StreamingQt::loadCompiledLauncherUi(launcherBackendPath())
+                      : StreamingQt::loadLauncherUi(uiDirectory, launcherBackendPath(), coreSandboxActive());
   if (ui.scene.isEmpty()) {
     qCritical().noquote() << "Missing or incompatible launcher-ui/1 provider in" << uiDirectory.path();
     if (smoke || !args.isEmpty()) return 1;

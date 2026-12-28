@@ -1,0 +1,6 @@
+QT += gui qml network testlib
+CONFIG += console testcase c++17
+SOURCES += test_isolated_bridge.cpp
+HEADERS += ../clientbridge.h ../isolated/hostbridge.h ../isolated/workerbridge.h test_isolated_workerbridge.h
+include(../../../sdk/client/qt/client.pri)
+include(../../../sdk/client/qt/discovery.pri)

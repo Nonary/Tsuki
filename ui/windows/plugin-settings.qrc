@@ -2,6 +2,9 @@
   <!-- Keep the recovery editor independent of the package's launcher-ui/1. -->
   <qresource prefix="/m7-settings">
     <file>PluginSettingsWindow.qml</file>
+    <file alias="process_filter.py">../../sdk/host/sandbox/src/process_filter.py</file>
+    <file alias="encoder.py">../../sdk/host/sandbox/src/encoder.py</file>
+    <file>isolated/launch.py</file>
     <file>LauncherRecovery.qml</file>
     <file>PluginConfigPane.qml</file>
     <file>PluginCopy.qml</file>

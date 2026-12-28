@@ -2,9 +2,11 @@
 
 ## Choosing the execution mode
 
-On Linux and Windows, Tsuki runs stock policies in one [SDK User worker](decisions/0008-plugin-sandbox.md) per backend session by default. The client handles devices, networking and display. The launcher renders its compiled scene using a layout supplied by its companion. Other platforms use native mode.
+On Linux and Windows, Tsuki runs stock policies in one [SDK User worker](decisions/0008-plugin-sandbox.md) per backend session by default. The client handles devices, networking and display. The launcher renders its stock scene using a layout supplied by its companion. External media libraries, a selected pacing provider and an external launcher scene use [separate workers](decisions/0008-plugin-sandbox.md#third-party-core-plugins). Other platforms use native mode.
 
-To use a trusted native replacement or an external launcher scene, clear **Settings → Diagnostics → Sandbox core plugins** and restart. Package code then runs with full client access. To select native mode for a single direct backend command, set `M7_CORE_SANDBOX=off` in its environment. This choice leaves [unsigned Linux filters](plugins.md#local-linux-filters) isolated.
+Leave **Sandbox core plugins** enabled when adding a supported third-party binding and its matching library or scene to `core-plugins/`. Restart Tsuki after changing the package. If a provider competes with a stock provider, choose it under **Settings → Plugins → Core**.
+
+To run trusted code with direct access to the client, clear **Settings → Diagnostics → Sandbox core plugins** and restart. Package code then runs with full client access. To select native mode for a single direct backend command, set `M7_CORE_SANDBOX=off` in its environment. This choice leaves [unsigned Linux filters](plugins.md#local-linux-filters) isolated.
 
 Core bindings can omit `privileges` or declare `"privileges":{"level":"user","required":[],"optional":[]}`. Requests for elevation or extra operations, including optional ones, are rejected. The SDK [callback policy](../sdk/runtime/src/plugins/authority.rs) checks which command may invoke each role. Its worker sandbox separately enforces process isolation.
 

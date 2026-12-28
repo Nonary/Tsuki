@@ -27,6 +27,7 @@ if defined SDL3_DIR (
     copy /y "%SDL3_DIR%\lib\x64\SDL3.dll" "%DEST%\SDL3.dll" || exit /b 1
 )
 windeployqt --release --qmldir .. "%DEST%\Tsuki.exe" || exit /b 1
+copy /y "%QT%\..\plugins\platforms\qoffscreen.dll" "%DEST%\platforms\" || exit /b 1
 copy /y "%USERPROFILE%\sources\moonlight-qt\qmdnsengine\qmdnsengine\LICENSE.txt" "%DEST%\LICENSE-qmdnsengine.txt" || exit /b 1
 copy /y ..\LICENSE "%DEST%\LICENSE" || exit /b 1
 copy /y ..\assets\Inter-OFL.txt "%DEST%\Inter-OFL.txt" || exit /b 1
