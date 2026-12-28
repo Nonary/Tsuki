@@ -252,17 +252,16 @@ detected; F11 or the fullscreen action in Settings → Interface can override th
 session without changing the saved mode or the viewer's display mode.
 Reduced motion removes the page fade and shelf highlight movement.
 
-About opens the setup guide and community in the browser. Update checks are
-manual; Advanced controls whether they include prereleases and nightlies. A
-release build can set `MOONLIGHT7_UPDATE_REPO=owner/repository` in the build
-environment before invoking qmake (or `build.cmd`). Point it at a public GitHub
-repository publishing **Moonlight 7** releases, not Moonlight Qt. The checker
-accepts newer SemVer release tags (optional `v`, no `+` build metadata) with
-an uploaded `Moonlight7-Windows-<x64|x86|arm64>-<version>.zip` for the build's
-architecture. Without a configured source, private builds make no request
-and report that no source is configured. Download opens the release page; it
-does not install, save, or dismiss an update. Dismiss suppresses that version
-for this feed and architecture; a newer release can still be offered.
+About opens the setup guide and community in the browser. Check for updates
+queries [Tsuki releases](https://github.com/Nonary/Tsuki/releases) on demand.
+Advanced → Tsuki update channel selects Stable or Pre-Release. The latter also
+includes preview builds. Forks can set `MOONLIGHT7_UPDATE_REPO=owner/repository`
+before running qmake. The checker accepts newer SemVer tags (optional `v`, no
+`+` metadata) with an uploaded `TsukiSetup.exe` for Windows x64 or
+`Tsuki-<Windows|macOS|Linux>-<x64|x86|arm64>-<version>.zip` for the current
+platform. It also accepts the original Moonlight7 Windows archive name.
+Download opens the release page. Dismiss suppresses that version for this
+feed and architecture. A newer release can still be offered.
 
 The release lookup and browser handoff tests use loopback HTTP and a recorded
 browser callback, not GitHub or an actual browser. Run from the client root:

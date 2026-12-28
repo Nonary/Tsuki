@@ -27,7 +27,7 @@ using StreamingQt::Discovery;
 using StreamingQt::LauncherPlugins;
 
 #ifndef MOONLIGHT7_UPDATE_REPO
-#define MOONLIGHT7_UPDATE_REPO ""
+#define MOONLIGHT7_UPDATE_REPO "Nonary/Tsuki"
 #endif
 
 static int runLauncher(LauncherApplication &a, Client &c, const QString &backend = {}) {

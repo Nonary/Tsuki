@@ -72,7 +72,7 @@ static QJsonObject release(QString version, bool pre = false,
                {"state", state},
                {"size", 10},
                {"name",
-                QString("Moonlight7-Windows-%1-%2.zip").arg(arch, version)}}}}};
+                QString("Tsuki-%1-%2-%3.zip").arg(LauncherUpdates::platformName(), arch, version)}}}}};
 }
 
 class LauncherIntegrations : public QObject {
@@ -331,6 +331,32 @@ private slots:
     server.releases(items);
     recreated.check();
     QTRY_COMPARE(recreated.pendingVersion(), "7.0.0");
+  }
+
+  void tsukiSetupAndPreview() {
+    ReleaseServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    ReleaseNetwork network(server.serverPort());
+    auto installer = [](QString version, bool preview) {
+      auto item = release(version, preview);
+      item["assets"] = QJsonArray{QJsonObject{{"name", "TsukiSetup.exe"},
+                                             {"state", "uploaded"}, {"size", 42}}};
+      return item;
+    };
+    const QJsonArray items{installer("1.1.0", false), installer("1.2.0-rc.1", true)};
+    LauncherUpdates win(network, "Nonary/Tsuki", "1.0.0", "x64", {}, "Windows");
+    win.setNotifyPrereleases(false);
+    server.releases(items);
+    win.check();
+    QTRY_COMPARE(win.pendingVersion(), "1.1.0");
+    win.setNotifyPrereleases(true);
+    server.releases(items);
+    win.check();
+    QTRY_COMPARE(win.pendingVersion(), "1.2.0-rc.1");
+    LauncherUpdates linuxBuild(network, "Nonary/Tsuki", "1.0.0", "x64", {}, "Linux");
+    server.releases(items);
+    linuxBuild.check();
+    QTRY_COMPARE(linuxBuild.state(), LauncherUpdates::Current);
   }
 
   void failureAndRetry() {
