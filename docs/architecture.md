@@ -44,7 +44,7 @@ Resource cleanup follows the selected adapter. In the pinned common-c header, st
 
 ## Provenance
 
-The Qt root `LICENSE` and common-c `LICENSE.txt` at the revisions above contain the GNU GPL v3 text. The 3.0 host and SDK trees had no top-level LICENSE or COPYING file at the inspected revisions. The private Linux build links the pinned common-c transport and system FFmpeg/SDL2. [Decision 0002](decisions/0002-linux-video-slice.md) records the native inputs and local qualification boundary. Project licensing and distribution clearance remain open.
+The Qt root `LICENSE` and common-c `LICENSE.txt` at the revisions above contain the GNU GPL v3 text. The 3.0 host and SDK trees had no top-level LICENSE or COPYING file at the inspected revisions. The private Linux build links the pinned common-c transport and system FFmpeg/SDL2. [Decision 0002](decisions/0002-linux-video-slice.md) records the native inputs and local qualification boundary. See [Tsuki’s license](../LICENSE.md) for the current application terms. Review the licenses of the components shipped in each build before distribution.
 
 The opt-in `--audio` path keeps native packet admission and the SDL sink out of the video loop. Rust owns a bounded FIFO, one supervised child and bounded shutdown. The child owns Opus and SDL because a native backend can abort when the audio server goes away. Decision 0003
 
