@@ -13,4 +13,4 @@ if __name__ == "__main__":
     root = Path(__file__).resolve().parents[1]
     suite = runpy.run_path(str(root / "sdk/runtime/tests/test-module-updates.py"))
     with tempfile.TemporaryDirectory() as directory:
-        suite["check"](Path(directory), args.backend, args.qt / "Moonlight7" if args.qt else None)
+        suite["check"](Path(directory), args.backend, args.qt / "tsuki-launcher" if args.qt else None)

@@ -518,18 +518,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "moonlight-7"
-version = "1.0.0"
-dependencies = [
- "hex",
- "openssl",
- "serde_json",
- "streaming-abi",
- "streaming-sdk",
- "tempfile",
-]
-
-[[package]]
 name = "nix"
 version = "0.32.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1199,6 +1187,18 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "tsuki"
+version = "1.0.0"
+dependencies = [
+ "hex",
+ "openssl",
+ "serde_json",
+ "streaming-abi",
+ "streaming-sdk",
+ "tempfile",
 ]
 
 [[package]]

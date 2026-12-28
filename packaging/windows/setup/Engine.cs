@@ -231,7 +231,7 @@ namespace StreamSetup {
                     try {
                         string name = process.ProcessName.ToLowerInvariant();
                         if (!(Product.Host ? name == "vibeshine-core" || name == "amaterasu" || name == "amaterasu-remote-hdr" :
-                            name == "moonlight7" || name == "moonlight-7-ui-backend" || name == "moonlight-7")) continue;
+                            name == "tsuki" || name == "tsuki-ui-backend")) continue;
                         if (process.MainModule.FileName.StartsWith(root + "\\",StringComparison.OrdinalIgnoreCase))
                             return "Close " + Product.DisplayName + " and finish any active streams before continuing.";
                     } catch (InvalidOperationException) { }

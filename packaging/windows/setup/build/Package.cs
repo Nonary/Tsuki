@@ -58,7 +58,7 @@ internal sealed class Package {
                 throw new IOException("Unexpected runtime state: " + rel);
             bool expected = Host ?
                 Regex.IsMatch(lower, @"^(drivers/(display/sunshinevirtualdisplaydriver\.(cat|dll|inf)|usbip/(usbip2_(ude|filter)\.(cat|sys|inf)|release-lock\.json|license\.txt))|web/.+\.(js|json|css|ico|svg|webmanifest|png|webp|woff2|html|txt)|docs/.+\.(md|txt)|licenses/.+\.txt|addons/amaterasuseat\.addon64|amaterasu(-display|-remote-hdr)?\.exe|vibeshine-core\.exe|amaterasu\.cmd|start-multiuser\.ps1|childdesktop\.cs|install-displayservice\.ps1|getting started\.txt|readme\.txt|avcodec-63\.dll|avutil-61\.dll|swresample-7\.dll|swscale-10\.dll|libopus-0\.dll)$") :
-                Regex.IsMatch(lower, @"^(moonlight-7(-ui-backend)?\.exe|[^/]+\.dll|license[^/]*(/.*)?|core-plugins/[^/]+\.(json|dll)|ui/(moonlight7\.exe|license[^/]*|inter-ofl\.txt|[^/]+\.dll|core-plugins/[^/]+\.(json|rcc)|(generic|iconengines|imageformats|networkinformation|platforms|qml|qmltooling|tls|translations)/(.+\.(dll|png|qml|qm|qmltypes|js)|.+/qmldir)))$");
+                Regex.IsMatch(lower, @"^(tsuki(-ui-backend)?\.exe|[^/]+\.dll|license[^/]*(/.*)?|core-plugins/[^/]+\.(json|dll)|ui/(tsuki\.exe|license[^/]*|inter-ofl\.txt|[^/]+\.dll|core-plugins/[^/]+\.(json|rcc)|(generic|iconengines|imageformats|networkinformation|platforms|qml|qmltooling|tls|translations)/(.+\.(dll|png|qml|qm|qmltypes|js)|.+/qmldir)))$");
             if (!expected) throw new IOException("Unexpected file in stage: " + rel);
             if (lower.EndsWith(".sys") || lower.EndsWith(".exe") || lower.EndsWith(".dll") || lower.EndsWith(".addon64")) {
                 using (var reader = new BinaryReader(File.OpenRead(entry.FullName))) {
@@ -83,7 +83,7 @@ internal sealed class Package {
                 "drivers/USBIP/LICENSE.txt", "Start-Multiuser.ps1", "ChildDesktop.cs", "Install-DisplayService.ps1", "addons/AmaterasuSeat.addon64",
                 "web/index.html", "docs/multiuser.md", "docs/NOTICES.txt", "licenses/FFmpeg-LICENSE.txt",
                 "licenses/FFmpeg-README.txt", "licenses/Opus-COPYING.txt", "README.txt" } :
-            new[] { "moonlight-7.exe", "moonlight-7-ui-backend.exe", "moonlight7-pyro.dll", "SDL2.dll",
+            new[] { "tsuki.exe", "tsuki-ui-backend.exe", "tsuki-pyro.dll", "SDL2.dll",
                 "UI/Qt6Core.dll", "UI/Qt6Quick.dll", "UI/SDL3.dll", "UI/platforms/qwindows.dll",
                 "UI/platforms/qoffscreen.dll", "core-plugins/video-pacing.json", "core-plugins/core.vrr.dll",
                 "UI/core-plugins/launcher-ui.json", "UI/core-plugins/core.launcher-ui.rcc", "UI/LICENSE",
@@ -92,7 +92,7 @@ internal sealed class Package {
             if (!files.ContainsKey(rel) || new FileInfo(files[rel]).Length == 0)
                 throw new IOException("Missing dependency: " + rel);
         }
-        if (!Host && Sha(files["moonlight-7.exe"]) != Sha(files["moonlight-7-ui-backend.exe"]))
+        if (!Host && Sha(files["tsuki.exe"]) != Sha(files["tsuki-ui-backend.exe"]))
             throw new IOException("The launcher companion must match the backend.");
         if (files.Count != files.Keys.Distinct(StringComparer.OrdinalIgnoreCase).Count())
             throw new IOException("Case-insensitive collision in stage.");

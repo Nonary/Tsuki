@@ -12,7 +12,7 @@ import tempfile
 
 # RFC 8410 SubjectPublicKeyInfo for Ed25519, up to and including the unused-bit count.
 ED25519_SPKI = bytes.fromhex("302a300506032b6570032100")
-ROTATION_DOMAIN = b"moonlight7-repository-key-rotation/v1\0"
+ROTATION_DOMAIN = b"tsuki-repository-key-rotation/v1\0"
 LUT = "post-process/luma-lut/1"
 PAD = "controller/face-map/1"
 
@@ -43,7 +43,7 @@ def module_bytes(modules, descriptor):
     contract = descriptor["contract"]
     with (modules / plugin_id / "module.m7").open("rb") as f:
         data = f.read(2561)
-    header = f"moonlight7-module/1\n{contract}\n{plugin_id}\n".encode("ascii")
+    header = f"tsuki-module/1\n{contract}\n{plugin_id}\n".encode("ascii")
     if len(data) > 2560 or not data.startswith(header):
         raise ValueError(f"{plugin_id}: module too large or header disagrees with descriptor")
     payload = data[len(header):]

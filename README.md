@@ -6,7 +6,7 @@ Tsuki is a game streaming client for desktops and handhelds. Its minimal Qt Quic
 
 ![Tsuki game library](docs/ui-captures/tsuki/library.png)
 
-Run `moonlight-7 modules list` to see independently updatable components. The [SDK module guide](https://github.com/Nonary/Streaming-SDK/tree/main/modules) covers signing, rollback and building the modular Linux client with `sdk/modules/distribution.py`.
+Run `tsuki modules list` to see independently updatable components. The [SDK module guide](https://github.com/Nonary/Streaming-SDK/tree/main/modules) covers signing, rollback and building the modular Linux client with `sdk/modules/distribution.py`.
 
 ## Get the source
 
@@ -21,12 +21,14 @@ The [Tsuki entry point](client/src/main.rs) configures the [Streaming SDK runtim
 
 ## Build and run locally
 
-Start with the [native dependencies and pinned checkouts](docs/linux-runbook.md#local-build-and-offline-checks). The commands below assume the Cargo dependencies are already cached. Tsuki keeps the Moonlight 7 executable names and profile paths for compatibility.
+Tsuki uses a new profile and plugin format. Pair your hosts again, reapply launcher settings and install plugins built for Tsuki. Previous profiles are left untouched.
+
+Start with the [native dependencies and pinned checkouts](docs/linux-runbook.md#local-build-and-offline-checks). The commands below assume the Cargo dependencies are already cached.
 
 ```sh
 cargo build --workspace --locked --offline
-target/debug/moonlight-7 --help
-target/debug/moonlight-7 fixture
+target/debug/tsuki --help
+target/debug/tsuki fixture
 ```
 
 Use [Settings → Plugins](docs/plugins.md) to discover, install and manage signed extensions. Normal streaming needs no repository plugins. [Core providers](docs/core-plugins.md) let developers replace the streaming protocol, launcher, decoder, renderer, filters, pacing, input mapping, gamepads and audio output. [Try a replacement UI and native filter](examples/providers/README.md) using the same backend-owned settings pages.

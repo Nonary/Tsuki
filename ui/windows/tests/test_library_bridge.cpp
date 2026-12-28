@@ -365,7 +365,7 @@ esac
   void streamDefaultsAndHostOverrides() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
-    QCoreApplication::setOrganizationName("Moonlight7Test");
+    QCoreApplication::setOrganizationName("TsukiTest");
     QCoreApplication::setApplicationName("defaults");
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
@@ -452,7 +452,7 @@ cat "$0.reply"
         write(reply,
               R"({"ok":false,"code":"conflict","message":"Choose one filter."})"
               "\n"));
-    plugins.run("install", {"moonlight:collection", "example.tone"});
+    plugins.run("install", {"tsuki:collection", "example.tone"});
     QTRY_VERIFY(!plugins.busy());
     QVERIFY(!plugins.ok());
     QCOMPARE(plugins.action(), "install");
@@ -544,7 +544,7 @@ cat "$0.reply"
     QCOMPARE(plugins.code(), "cancelled");
     QVERIFY(!plugins.ok());
     QVERIFY(plugins.preview().isEmpty());
-    plugins.run("install", {"moonlight:collection", "example.one"});
+    plugins.run("install", {"tsuki:collection", "example.one"});
     QTRY_COMPARE(plugins.phase(), "verifying");
     QCOMPARE(plugins.percent(), 50);
     plugins.cancel();
@@ -568,7 +568,7 @@ cat "$0.reply"
   void pluginStreamReport() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
-    QCoreApplication::setOrganizationName("Moonlight7Test");
+    QCoreApplication::setOrganizationName("TsukiTest");
     QCoreApplication::setApplicationName("plugins");
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
@@ -667,12 +667,12 @@ esac
   void realPluginBackend() {
     const auto backend = qEnvironmentVariable("M7_TEST_PLUGIN_BACKEND");
     if (backend.isEmpty())
-      QSKIP("Set M7_TEST_PLUGIN_BACKEND to the built moonlight-7 executable");
+      QSKIP("Set M7_TEST_PLUGIN_BACKEND to the built tsuki executable");
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
     // Run the actual binary in a disposable portable package, never against
     // anyone's user collection (including when the input binary is portable).
-    const auto program = dir.filePath("moonlight-7");
+    const auto program = dir.filePath("tsuki");
     QVERIFY(QFile::copy(backend, program));
     QVERIFY(write(dir.filePath("portable.dat"), {}));
     LauncherPlugins plugins(program);
@@ -691,7 +691,7 @@ esac
           {"contract", "video-draw/1"}, {"claims", QJsonArray{"picture.view"}}}).toJson()));
       QVERIFY(write(dir.filePath("core-plugins/" + name + ".so"), "x"));
     }
-    const QString id = "moonlight.shadow-lift", repo = "moonlight:collection";
+    const QString id = "tsuki.shadow-lift", repo = "tsuki:collection";
     expectSuccess(plugins, "state");
     QVERIFY(plugins.loaded());
     QVERIFY(plugins.installed().isEmpty());
@@ -759,7 +759,7 @@ esac
   void authenticatedHistory() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
-    QCoreApplication::setOrganizationName("Moonlight7Test");
+    QCoreApplication::setOrganizationName("TsukiTest");
     QCoreApplication::setApplicationName("bridge");
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());

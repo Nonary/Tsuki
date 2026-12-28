@@ -9,7 +9,7 @@ These calls return one result without CLI progress records. The
 the selection in an existing frame loop.
 
 The launcher starts its companion backend directly (argument vector, no shell):
-`moonlight-7 plugins manage COMMAND [ARG ...]`. Each invocation does **one**
+`tsuki plugins manage COMMAND [ARG ...]`. Each invocation does **one**
 operation. The launcher associates events with that request's action and target;
 the backend does not maintain a GUI session. CLI examples below use shell quoting
 only to show argument boundaries.
@@ -30,7 +30,7 @@ only to show argument boundaries.
 | `uninstall ID` | Remove the package and its saved settings. |
 
 `REPO` is the exact canonical `address` returned in a repository row (including
-the trailing `/` on HTTPS base URLs). `moonlight:collection` is the local,
+the trailing `/` on HTTPS base URLs). `tsuki:collection` is the local,
 client-pinned repository. `FINGERPRINT` is 64 lowercase hex characters: SHA-256
 of the raw Ed25519 public key, **not** an artifact digest. Confirm it via a
 separate trusted channel before `trust`. Addresses are limited to 2,048 UTF-8

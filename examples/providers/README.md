@@ -12,17 +12,17 @@ Start at the repository root with a [working native build](../../docs/linux-runb
 ```sh
 cargo build --workspace --locked --offline
 pkg=$(mktemp -d)
-cp target/debug/moonlight-7 "$pkg/"
+cp target/debug/tsuki "$pkg/"
 touch "$pkg/portable.dat"
 mkdir "$pkg/core-plugins"
 cc -std=c11 -shared -fPIC -O2 -Isdk/client/include sdk/client/examples/levels.c \
     -o "$pkg/core-plugins/core.video-filter.levels.so"
 cp sdk/client/examples/video-filter.json "$pkg/core-plugins/"
-"$pkg/moonlight-7" plugins check-media
-python3 sdk/client/examples/providers/settings.py "$pkg/moonlight-7"
-python3 sdk/client/examples/providers/settings.py "$pkg/moonlight-7" core.video-filter.levels \
+"$pkg/tsuki" plugins check-media
+python3 sdk/client/examples/providers/settings.py "$pkg/tsuki"
+python3 sdk/client/examples/providers/settings.py "$pkg/tsuki" core.video-filter.levels \
     --set direction=Darker --set strength=9
-SDL_VIDEODRIVER=dummy "$pkg/moonlight-7" video-fixture sdk/runtime/assets/sweep-720p.h264au
+SDL_VIDEODRIVER=dummy "$pkg/tsuki" video-fixture sdk/runtime/assets/sweep-720p.h264au
 ```
 
 Set `--set enabled=false` and run the fixture again. The canonical decoder hash stays the same. The renderer input should now match that hash. Use `--reset` to remove this provider's overrides. Each change takes effect on the next open.
@@ -39,8 +39,8 @@ On Linux, add the portable zoom provider to the same private package. Use a disp
 cc -std=c11 -shared -fPIC -O2 -Isdk/client/include sdk/client/examples/draw/zoom.c \
     -o "$pkg/core-plugins/core.video-draw.zoom.so"
 cp sdk/client/examples/draw/video-draw.zoom.json "$pkg/core-plugins/"
-"$pkg/moonlight-7" plugins check-media
-"$pkg/moonlight-7" video-fixture sdk/runtime/assets/sweep-720p.h264au
+"$pkg/tsuki" plugins check-media
+"$pkg/tsuki" video-fixture sdk/runtime/assets/sweep-720p.h264au
 ```
 
 The [guide](../../docs/draw-plugins.md) explains the contract.
@@ -55,8 +55,8 @@ Copy the [binding](../../sdk/client/examples/providers/client-protocol.json) and
 
 ```sh
 cp sdk/client/examples/providers/{client-protocol,core.client-protocol.example}.json "$pkg/core-plugins/"
-python3 sdk/client/examples/providers/settings.py "$pkg/moonlight-7" core.client-protocol.example
-python3 scripts/test-client-protocol.py --backend "$pkg/moonlight-7"
+python3 sdk/client/examples/providers/settings.py "$pkg/tsuki" core.client-protocol.example
+python3 scripts/test-client-protocol.py --backend "$pkg/tsuki"
 ```
 
 The last command exercises the example against a temporary local peer using a separate copy of the backend.
@@ -70,15 +70,15 @@ The [element gallery](../../docs/ui-elements.md) runs directly from QML or in th
 With the package above, copy in a [built Qt host](../../ui/windows/README.md). On Linux the two executables share a directory. Adjust the source path in the first line.
 
 ```sh
-cp /path/to/built/Moonlight7 "$pkg/"
-"$pkg/Moonlight7" --plugin-settings core.video-filter.levels
+cp /path/to/built/tsuki-launcher "$pkg/"
+"$pkg/tsuki-launcher" --plugin-settings core.video-filter.levels
 "$(qmake6 -query QT_INSTALL_LIBEXECS)/rcc" --binary examples/providers/launcher/scene.qrc \
     -o "$pkg/core-plugins/core.launcher-ui.settings.rcc"
 cp examples/providers/launcher/launcher-ui.json "$pkg/core-plugins/"
-"$pkg/Moonlight7"
+"$pkg/tsuki-launcher"
 ```
 
-The first invocation works before a launcher scene exists. The second uses [Main.qml](launcher/Main.qml), which imports only Qt modules. The scene contributes its own **Compact rows** setting and can edit the filter or any configurable installed plugin. To add one offline, run `"$pkg/moonlight-7" plugins manage install moonlight:collection moonlight.shadow-lift`. Reopen the browser. You can edit Shadow Lift while it is disabled.
+The first invocation works before a launcher scene exists. The second uses [Main.qml](launcher/Main.qml), which imports only Qt modules. The scene contributes its own **Compact rows** setting and can edit the filter or any configurable installed plugin. To add one offline, run `"$pkg/tsuki" plugins manage install tsuki:collection tsuki.shadow-lift`. Reopen the browser. You can edit Shadow Lift while it is disabled.
 
 A Qt scene can call `backend.plugins.showSettings()` for all pages or pass a plugin ID to focus one. To draw your own controls, request `backend.plugins.run("state", [])`, wait for `changed` with `!busy && ok`, then use `settingsPages`. Send the original page revision and full override map with `run("save-settings", [page.id, page.revision, JSON.stringify(overrides)])`. Serialize requests while the bridge is busy. Treat all labels as plain text.
 
@@ -87,8 +87,8 @@ A different toolkit can implement the [same protocol](../../docs/plugin-protocol
 ## Exercise the boundaries
 
 ```sh
-python3 scripts/test-media-providers.py target/debug/moonlight-7
-scripts/test-launcher-provider.sh /path/to/built/Moonlight7 target/debug/moonlight-7
+python3 scripts/test-media-providers.py target/debug/tsuki
+scripts/test-launcher-provider.sh /path/to/built/tsuki-launcher target/debug/tsuki
 scripts/test-pacing-adapter.sh
 ```
 
@@ -97,7 +97,7 @@ The media test compiles real shared libraries in a private package, compares fra
 On Windows, run from the release workspace with MSYS2 UCRT64 GCC and Python 3 on the path. Supply the directory containing the matching runtime DLLs if they are separate from the new backend.
 
 ```bat
-python3 scripts\test-media-providers.py backend-target\release\moonlight-7.exe --runtime "%USERPROFILE%\Network Share\Moonlight7"
+python3 scripts\test-media-providers.py backend-target\release\tsuki.exe --runtime "%USERPROFILE%\Network Share\Tsuki"
 ```
 
 The Windows test uses a dummy SDL window with a package renderer to avoid opening a real DXGI display. Both platforms exercise the multichannel worker. Linux also exercises the Unix stereo worker. The desktop mapping fixture runs under `cargo test --manifest-path sdk/runtime/Cargo.toml --locked --offline` on Linux and Windows GNU.
@@ -110,7 +110,7 @@ build=$(mktemp -d)
 mkdir "$build/frames"
 (cd "$build" && qmake6 "$root/ui/windows/tests/plugin_settings.pro" && make -j4 && \
     QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QUICK_CONTROLS_STYLE=Basic \
-    M7_TEST_SETTINGS_FRAMES="$build/frames" M7_TEST_PLUGIN_BACKEND="$root/target/debug/moonlight-7" \
+    M7_TEST_SETTINGS_FRAMES="$build/frames" M7_TEST_PLUGIN_BACKEND="$root/target/debug/tsuki" \
     ./plugin-settings-test)
 ```
 

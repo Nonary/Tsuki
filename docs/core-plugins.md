@@ -10,18 +10,18 @@ modes check GitHub every four hours or custom feeds every six hours
 while the launcher is open. See the [shared updater guide](../sdk/modules/README.md#core-module-self-updater)
 for feed provisioning, schedule and batch CLI commands.
 
-Use `moonlight-7 modules list` in the installed package. For components outside the built-in feeds, such as the HUD, configure a dedicated
+Use `tsuki modules list` in the installed package. For components outside the built-in feeds, such as the HUD, configure a dedicated
 publisher for each ID using the [Streaming SDK guide](../sdk/modules/README.md).
 The [playback input policy](../sdk/modules/input/README.md),
 [launcher navigation](../sdk/client/qt/README.md), [statistics HUD](../sdk/modules/hud/README.md)
 and launcher scene each have independent versions and rollback history.
 
 ```sh
-moonlight-7 modules check client.hud
-moonlight-7 modules update client.hud
-moonlight-7 modules status client.hud
-moonlight-7 demo-video --stats
-moonlight-7 modules rollback client.hud
+tsuki modules check client.hud
+tsuki modules update client.hud
+tsuki modules status client.hud
+tsuki demo-video --stats
+tsuki modules rollback client.hud
 ```
 
 Reopen the player after rollback. Changes to `client.launcher-input` and
@@ -83,16 +83,16 @@ for any versioned binding, the linked defaults with matching native provider con
 Linux FFmpeg decoding and keyboard mapping. The modular Linux build groups FFmpeg and PyroWave in `client.decode` and puts presentation in `client.render`. It adds `client.transport`, `client.vrr` and `client.frame-repair`.
 `client.audio` updates the output shared by both workers. `client.input` updates keyboard mapping, desktop and controller providers together. `client.redirection` governs clipboard paste limits.
 Provider bindings still use their established IDs such as `core.vrr`. Use the update ID for downloads.
-Use `moonlight-7 modules list` for ID, contract, target and bundled version.
+Use `tsuki modules list` for ID, contract, target and bundled version.
 Update the owner of a shared library to switch all its bindings together.
 A first native replacement of linked GameStream requires both halves before activation.
-Run `python3 -B scripts/test-module-updates.py target/debug/moonlight-7` on Linux
+Run `python3 -B scripts/test-module-updates.py target/debug/tsuki` on Linux
 to check linked IDs. Add `--qt PATH` for a Qt build with the launcher binding.
 The package still determines the provider ID, contract and settings. With the
 same absolute `STREAMING_MODULES` configuration as the viewer, use
-`moonlight-7 modules check client.vrr`, then `moonlight-7 modules update client.vrr`.
+`tsuki modules check client.vrr`, then `tsuki modules update client.vrr`.
 A new viewer process picks up the verified library. Use
-`moonlight-7 modules rollback client.vrr` to select the previous version.
+`tsuki modules rollback client.vrr` to select the previous version.
 
 ## Run several plugins together
 
@@ -169,8 +169,8 @@ invalidates open edit snapshots for that provider.
 
 The launcher never needs a plugin-specific editor. A scene can delegate to
 `backend.plugins.showSettings()` or `showSettings(id)`. **Ctrl+Shift+P**
-opens the same host window. `Moonlight7 --plugin-settings [ID]` works with the
-scene removed. An independent frontend can use the
+opens the same host window. The [plugin settings command](cli.md#plugin-settings)
+works even when the scene is missing. An independent frontend can use the
 [JSON protocol](plugin-protocol.md#portable-plugin-settings) directly.
 
 Before adding a role, check whether a plugin could do the job with the existing ones. Name a new call after the resource the host owns, such as an image, a target or a device, not after the feature that needs it.
@@ -187,7 +187,7 @@ v1 table prefix and size checks for existing roles.
 
 ## Native media providers
 
-Implement the C ABI in [media_provider.h](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/media_provider.h). Export `m7_get_media_v1` and return a static `M7MediaV1` with version 1, its byte size, matching ID and contract, `open`, `close` and the callbacks for one role. Use host bitness and C calling conventions. Leave unrelated callbacks null and keep exceptions inside the module. The application resolves only the selected package files. Inventory reads descriptors without loading native code. `moonlight-7 plugins check-media` loads the selected libraries, checks their tables and saved settings, then unloads them without opening a device.
+Implement the C ABI in [media_provider.h](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/media_provider.h). Export `m7_get_media_v1` and return a static `M7MediaV1` with version 1, its byte size, matching ID and contract, `open`, `close` and the callbacks for one role. Use host bitness and C calling conventions. Leave unrelated callbacks null and keep exceptions inside the module. The application resolves only the selected package files. Inventory reads descriptors without loading native code. `tsuki plugins check-media` loads the selected libraries, checks their tables and saved settings, then unloads them without opening a device.
 
 The viewer opens video and input providers on its owner thread. GameStream audio opens in the disposable output process. A native session opens its package audio and data outputs on the session worker. Every successful open has exactly one close before unload, including failed startup of a later component. The host passes effective settings as a null-terminated array of borrowed UTF-8 key/value pairs. Copy the values you need during open. Each callback borrows its arguments for the call. The SDL window remains valid through renderer close. A running instance keeps its original configuration.
 
@@ -310,13 +310,13 @@ ID so GPU and display callbacks can arrive in either order.
 
 Build the Windows package using the handoff instructions.
 `sdk\modules\client\core-vrr\build.cmd` installs the pacing slot in
-`backend-target\release`; qmake builds the UI slot beside `Moonlight7`.
+`backend-target\release`; qmake builds the UI slot beside `Tsuki.exe`.
 The Windows installer stages each selected binding and artifact from the build
 outputs. It checks pacing and media ABIs, the backend fixture, the chosen scene
 and the embedded settings editor before promotion. Use
 `ui\windows\install-rebuild.ps1 -StageOnly` in the release workspace to
 exercise those checks in a disposable directory without promotion.
 On Linux, `scripts/test-pacing-adapter.sh` replays frames through the separately
-loaded shared library. `scripts/test-launcher-provider.sh /path/to/Moonlight7 /path/to/moonlight-7`
+loaded shared library. `scripts/test-launcher-provider.sh /path/to/tsuki-launcher /path/to/tsuki`
 exercises the production UI, removes it, selects a different scene and rejects
 invalid bindings, all on a disposable copy of the host.

@@ -46,7 +46,7 @@ retention depends on the host. If you
 change controller families during a stream, reconnect to apply the new identity.
 Focus loss sends neutral state unless background input is enabled. Failed
 reports are retried and stop attempts a final release.
-Run `moonlight-7.exe input-status` in the Windows desktop session to identify
+Run `tsuki.exe input-status` in the Windows desktop session to identify
 the selected source; test the full path with a paired app that shows buttons,
 triggers and both sticks.
 
@@ -59,7 +59,7 @@ identity through reordering. A PQ output is selected only on an active PQ
 monitor; otherwise PQ/BT.2020 is tone-mapped to SDR/BT.709. A software
 fallback for standard codecs keeps negotiated depth, chroma, and reference
 recovery. The PyroWave-specific renderer lives in `sdk/modules/client/pyro/renderer.cpp`
-and is built as `moonlight7-pyro.dll`. Its contract is the packet map and
+and is built as `tsuki-pyro.dll`. Its contract is the packet map and
 critical prefix from the backend, the public PyroWave codec API, and tightly
 packed Y/Cb/Cr output for the shared presenter. It uses the pinned Qt **wire
 parser**. The Vulkan codec still performs synchronous readback. For scheduled VRR

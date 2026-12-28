@@ -11,9 +11,9 @@ use std::{
 use streaming_sdk::Endpoint;
 use tempfile::TempDir;
 
-const BIN: &str = env!("CARGO_BIN_EXE_moonlight-7");
-const COLLECTION: &str = "moonlight:collection";
-const FILTER: &str = "moonlight.shadow-lift";
+const BIN: &str = env!("CARGO_BIN_EXE_tsuki");
+const COLLECTION: &str = "tsuki:collection";
+const FILTER: &str = "tsuki.shadow-lift";
 
 fn scratch() -> TempDir {
     private_dir().tempdir().unwrap()
@@ -149,7 +149,7 @@ impl Cli {
     }
 
     fn store_path(&self) -> PathBuf {
-        self.data_root().join("moonlight-7/plugins/state.json")
+        self.data_root().join("tsuki/plugins/state.json")
     }
 
     fn stream(&self, endpoint: &str, extra: &[&str]) -> String {
@@ -186,7 +186,7 @@ fn tsuki_and_a_plugin_only_manager_share_a_profile_and_revision_checks() {
     let installed = install_filter(&c);
     let config = serde_json::json!({
         "kind": "client",
-        "id": "moonlight-7",
+        "id": "tsuki",
         "version": env!("CARGO_PKG_VERSION"),
         "private_data": c.data_root(),
         "bundled_plugins": bundle.path(),
@@ -803,7 +803,7 @@ fn stream_accepts_a_signed_controller_map_and_rejects_a_second_mapping() {
     let cli = Cli::fresh();
     let home = cli.home.path();
     let key = PKey::generate_ed25519().unwrap();
-    let module = b"moonlight7-module/1\ncontroller/face-map/1\nexample.swap\n\x01\x00\x03\x02";
+    let module = b"tsuki-module/1\ncontroller/face-map/1\nexample.swap\n\x01\x00\x03\x02";
     let signature = Signer::new_without_digest(&key)
         .unwrap()
         .sign_oneshot_to_vec(module)

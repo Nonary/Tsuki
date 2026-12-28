@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Recreate the unsigned Moonlight Collection tables and descriptor source."""
+"""Recreate the unsigned Tsuki Collection tables and descriptor source."""
 import argparse
 import json
 from pathlib import Path
@@ -40,18 +40,18 @@ def create(directory):
     plugins = []
 
     def add(plugin_id, name, description, details, icon, contract, payload, settings=None):
-        plugin_id = "moonlight." + plugin_id
+        plugin_id = "tsuki." + plugin_id
         descriptor = {
             "id": plugin_id, "name": name, "description": description, "details": details,
-            "publisher": "Moonlight 7", "version": "1.0.0", "icon": icon,
+            "publisher": "Tsuki", "version": "1.0.1", "icon": icon,
             "category": "Input" if contract == PAD else "Video", "contract": contract,
             "platforms": ["windows"] if contract == PAD else [],
-            "dependencies": [], "conflicts": [], "settings": settings or [],
+            "settings": settings or [],
         }
         plugins.append(descriptor)
         folder = directory / plugin_id
         folder.mkdir()
-        header = f"moonlight7-module/1\n{contract}\n{plugin_id}\n".encode("ascii")
+        header = f"tsuki-module/1\n{contract}\n{plugin_id}\n".encode("ascii")
         (folder / "module.m7").write_bytes(header + payload)
 
     add("shadow-lift", "Shadow Lift", "Bring out details in dim corridors without bleaching bright skies.",
@@ -67,8 +67,8 @@ def create(directory):
         "Physical X sends B and physical B sends X. A and Y stay in place. "
         "Sticks, triggers and the local disconnect shortcut are unchanged. Game prompts still use the game's original labels.",
         "sports_esports", PAD, bytes([0, 2, 1, 3]))
-    catalog = {"name": "Moonlight Collection",
-               "description": "Video and controller tools bundled with Moonlight 7. Available offline.",
+    catalog = {"name": "Tsuki Collection",
+               "description": "Video and controller tools bundled with Tsuki. Available offline.",
                "plugins": plugins}
     (directory / "catalog.json").write_text(json.dumps(catalog, indent=2) + "\n", encoding="utf-8")
 

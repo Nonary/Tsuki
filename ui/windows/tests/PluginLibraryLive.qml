@@ -13,8 +13,8 @@ Item {
             name: "PluginLibraryLive"
             when: windowShown
             readonly property var manager: backend.plugins
-            readonly property string shadow: "moonlight.shadow-lift"
-            readonly property string southpaw: "moonlight.southpaw"
+            readonly property string shadow: "tsuki.shadow-lift"
+            readonly property string southpaw: "tsuki.southpaw"
             readonly property string dusk: "studio.dusk-contrast"
             function size(w,h) {
                 shell.width = w; shell.height = h;

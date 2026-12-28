@@ -1,12 +1,12 @@
 # Command-line entry points
 
-The packaged Windows `moonlight-7.exe` opens the adjacent `UI/Moonlight7.exe`
+The packaged Windows `tsuki.exe` opens the adjacent `UI/Tsuki.exe`
 for these assisted operations and waits for its result:
 
 ```text
-moonlight-7 pair [IP[:PORT] | --search]
-moonlight-7 start (IP[:PORT] | --search) APP-ID-OR-TITLE
-moonlight-7 quit --search
+tsuki pair [IP[:PORT] | --search]
+tsuki start (IP[:PORT] | --search) APP-ID-OR-TITLE
+tsuki quit --search
 ```
 
 Search is a bounded local network browse. Choose an address explicitly from
@@ -24,9 +24,9 @@ exits successfully instead of opening the library. Cancelling before connection
 or a playback error is not a successful session. Local disconnect leaves the
 host app alone.
 
-`moonlight-7 quit IP[:PORT]` uses the authenticated pairing to end the running app. On Windows, `quit --search` loads the selected host's library and asks for confirmation. `start` resumes the selected app if the paired host reports it running. It will not quit another app to start your selection. For direct `stream` commands, `--launch` and `--resume` can require one action rather than choosing from current host status. See ADR 0004.
+`tsuki quit IP[:PORT]` uses the authenticated pairing to end the running app. On Windows, `quit --search` loads the selected host's library and asks for confirmation. `start` resumes the selected app if the paired host reports it running. It will not quit another app to start your selection. For direct `stream` commands, `--launch` and `--resume` can require one action rather than choosing from current host status. See ADR 0004.
 
-`moonlight-7 list-apps IP[:PORT]` uses the saved pairing and pinned HTTPS. It
+`tsuki list-apps IP[:PORT]` uses the saved pairing and pinned HTTPS. It
 writes one full decimal ID, tab and quoted, escaped title per app to stdout;
 an empty catalog produces no output. It does not open a GUI. The original
 `list` command retains its host status header. On Linux, `pair IP[:PORT]` runs the same PIN flow in the terminal. For an
@@ -46,7 +46,7 @@ device. Set `TSUKI_USBIP_DEVICE` for the Tsuki process using the
 with the exporter on `127.0.0.1:3240`, bus `1-2.3` and USB IDs `054c:0ce6`:
 
 ```sh
-TSUKI_USBIP_DEVICE=192.0.2.3:47989,3240,1-2.3,054c:0ce6 moonlight-7 stream 192.0.2.3:47989 1 --pad=0,0,0,0
+TSUKI_USBIP_DEVICE=192.0.2.3:47989,3240,1-2.3,054c:0ce6 tsuki stream 192.0.2.3:47989 1 --pad=0,0,0,0
 ```
 
 Use the paired host's GameStream HTTP address and port. The selection applies
@@ -62,14 +62,15 @@ Connect a DualSense before starting a stream for automatic playback on a support
 
 ## Plugin settings
 
-Open the host editor with `Moonlight7 --plugin-settings [PLUGIN-ID]` or
-**Ctrl+Shift+P** in the launcher. The command works even when the selected
-launcher scene is unavailable. It uses the same store as the backend.
+Press **Ctrl+Shift+P** in the launcher to open the host editor. If the launcher
+scene is unavailable, run `tsuki-launcher --plugin-settings [PLUGIN-ID]` on Linux
+or `UI\Tsuki.exe --plugin-settings [PLUGIN-ID]` on Windows. Both use the same
+store as the backend.
 
 ```text
-moonlight-7 plugins manage state
-moonlight-7 plugins manage save-settings PLUGIN-ID PAGE-REVISION JSON
-moonlight-7 plugins check-media
+tsuki plugins manage state
+tsuki plugins manage save-settings PLUGIN-ID PAGE-REVISION JSON
+tsuki plugins check-media
 ```
 
 Read `state.settings.pages` for each owner's field definitions, current values

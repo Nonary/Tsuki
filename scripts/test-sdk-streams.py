@@ -8,7 +8,7 @@ import runpy
 root = Path(__file__).resolve().parents[1]
 target = Path(os.environ.get("CARGO_TARGET_DIR", root / "target"))
 suite = runpy.run_path(str(root / "sdk/runtime/tests" / Path(__file__).name))
-main = partial(suite["main"], target / "debug/moonlight-7")
+main = partial(suite["main"], target / "debug/tsuki")
 
 if __name__ == "__main__":
     main()

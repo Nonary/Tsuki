@@ -14,7 +14,7 @@ private slots:
   void changesAndLateRepliesNeverApply() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
-    QCoreApplication::setOrganizationName("Moonlight7Test");
+    QCoreApplication::setOrganizationName("TsukiTest");
     QCoreApplication::setApplicationName("calibration");
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());

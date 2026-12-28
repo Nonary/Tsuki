@@ -17,7 +17,7 @@ The paths below are relative to `~/sources`. Inspect a pinned file with `git -C 
 
 ## What changes on the receiving side
 
-| 3.0 behavior | Moonlight 7 design | Probe through its interface |
+| 3.0 behavior | Tsuki design | Probe through its interface |
 | --- | --- | --- |
 | Session-scoped factories open and release a provider on its owner thread | Open one selected decoder per negotiated format and one presenter per window. Keep display objects on the event-loop thread. Session owns worker cancellation and joins. | Substitute a decoder fixture that fails during open, then verify every acquired handle releases once. |
 | Ordered outer-to-inner hooks take an owned value, forward once, transform or supply a result | Start with the compiled Rust presentation hook exercised by the seed. Add decode, input and audio hooks when a consumer can name the operation, result and owner. A full provider replacement owns its own initialization and cleanup. | Compose two hooks, preserve order/error, skip downstream explicitly and reject double forwarding at compile time. |

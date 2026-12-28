@@ -5,6 +5,6 @@
     "Version": "1.0.0",
     "PackageVersion": "1.0.0",
     "UpgradeCode": "A34883C8-BF6A-42E6-9396-4138E949873D",
-    "Launcher": "UI/Moonlight7.exe",
-    "NetworkProgram": "UI/Moonlight7.exe"
+    "Launcher": "UI/Tsuki.exe",
+    "NetworkProgram": "UI/Tsuki.exe"
 }

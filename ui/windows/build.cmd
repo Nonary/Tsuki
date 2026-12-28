@@ -8,7 +8,7 @@ if not exist out mkdir out
 cd out
 qmake ..\ui.pro || exit /b 1
 nmake /nologo || exit /b 1
-set "DEST=%USERPROFILE%\Network Share\Moonlight7\UI"
+set "DEST=%USERPROFILE%\Network Share\Tsuki\UI"
 if not exist "%DEST%" mkdir "%DEST%"
 if not exist "%DEST%\core-plugins" mkdir "%DEST%\core-plugins"
 copy /y release\core-plugins\core.launcher-ui.rcc "%DEST%\core-plugins\" || exit /b 1
@@ -16,16 +16,16 @@ copy /y release\core-plugins\launcher-ui.json "%DEST%\core-plugins\" || exit /b 
 if not exist "%DEST%\..\core-plugins" mkdir "%DEST%\..\core-plugins"
 copy /y ..\..\..\backend-target\release\core-plugins\core.vrr.dll "%DEST%\..\core-plugins\" || exit /b 1
 copy /y ..\..\..\backend-target\release\core-plugins\video-pacing.json "%DEST%\..\core-plugins\" || exit /b 1
-copy /y release\Moonlight7.exe "%DEST%\Moonlight7.exe" || exit /b 1
+copy /y release\Tsuki.exe "%DEST%\Tsuki.exe" || exit /b 1
 if defined SDL3_DIR (
     copy /y "%SDL3_DIR%\lib\x64\SDL3.dll" "%DEST%\SDL3.dll" || exit /b 1
 )
-windeployqt --release --qmldir .. "%DEST%\Moonlight7.exe" || exit /b 1
+windeployqt --release --qmldir .. "%DEST%\Tsuki.exe" || exit /b 1
 copy /y "%USERPROFILE%\sources\moonlight-qt\qmdnsengine\qmdnsengine\LICENSE.txt" "%DEST%\LICENSE-qmdnsengine.txt" || exit /b 1
 copy /y ..\LICENSE "%DEST%\LICENSE" || exit /b 1
 copy /y ..\assets\Inter-OFL.txt "%DEST%\Inter-OFL.txt" || exit /b 1
 copy /y ..\assets\material\LICENSE "%DEST%\LICENSE-Material-Icons.txt" || exit /b 1
 copy /y ..\LICENSE-PyroWave "%DEST%\LICENSE-PyroWave" || exit /b 1
-copy /y ..\..\..\target\release\moonlight-7.exe "%DEST%\..\moonlight-7-ui-backend.exe" || exit /b 1
-copy /y ..\..\..\sdk\modules\client\pyro\moonlight7-pyro.dll "%DEST%\..\moonlight7-pyro.dll" || exit /b 1
-copy /y ..\..\..\target\release\moonlight-7.exe "%DEST%\..\moonlight-7.exe" || exit /b 1
+copy /y ..\..\..\target\release\tsuki.exe "%DEST%\..\tsuki-ui-backend.exe" || exit /b 1
+copy /y ..\..\..\sdk\modules\client\pyro\tsuki-pyro.dll "%DEST%\..\tsuki-pyro.dll" || exit /b 1
+copy /y ..\..\..\target\release\tsuki.exe "%DEST%\..\tsuki.exe" || exit /b 1

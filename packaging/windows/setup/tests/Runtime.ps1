@@ -26,7 +26,7 @@ try {
     [void](New-Item -ItemType File -Path 'portable.dat')
     function Test-Companion([string]$Arguments) {
         $start = New-Object System.Diagnostics.ProcessStartInfo
-        $start.FileName = "$dir\moonlight-7-ui-backend.exe"
+        $start.FileName = "$dir\tsuki-ui-backend.exe"
         $start.WorkingDirectory = $dir
         $start.Arguments = $Arguments
         $start.UseShellExecute = $false
@@ -50,7 +50,7 @@ try {
     Test-Companion 'fixture'
     foreach ($check in '--smoke-test','--test-plugin-settings') {
         $start = New-Object System.Diagnostics.ProcessStartInfo
-        $start.FileName = "$dir\UI\Moonlight7.exe"
+        $start.FileName = "$dir\UI\Tsuki.exe"
         $start.WorkingDirectory = "$dir\UI"
         $start.Arguments = $check
         $start.UseShellExecute = $false

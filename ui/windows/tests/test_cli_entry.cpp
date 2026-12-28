@@ -42,7 +42,7 @@ class CliEntryTest : public QObject {
 private slots:
   void initTestCase() {
     QVERIFY(dir.isValid());
-    QCoreApplication::setOrganizationName("Moonlight7Test");
+    QCoreApplication::setOrganizationName("TsukiTest");
     QCoreApplication::setApplicationName("cli");
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());

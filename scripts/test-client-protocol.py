@@ -10,9 +10,9 @@ target = Path(os.environ.get("CARGO_TARGET_DIR", root / "target"))
 suite = runpy.run_path(str(root / "sdk/runtime/tests" / Path(__file__).name))
 HOST = suite["HOST"]
 Peer = suite["Peer"]
-pair = partial(suite["pair"], storage_id="moonlight-7")
+pair = partial(suite["pair"], storage_id="tsuki")
 exercise = suite["exercise"]
-main = partial(suite["main"], target / "debug/moonlight-7", "moonlight-7")
+main = partial(suite["main"], target / "debug/tsuki", "tsuki")
 
 if __name__ == "__main__":
     main()

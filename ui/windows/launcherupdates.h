@@ -180,7 +180,7 @@ private:
            (parsed.size() > 3 || release.value("prerelease").toBool())))
         continue;
       const auto assetName =
-          QString("Moonlight7-Windows-%1-%2.zip").arg(arch, version);
+          QString("Tsuki-Windows-%1-%2.zip").arg(arch, version);
       for (const auto &entry : release.value("assets").toArray()) {
         const auto asset = entry.toObject();
         if (asset.value("name").toString() == assetName &&
@@ -209,7 +209,7 @@ private:
             .arg(repo)
             .arg(page)));
     request.setRawHeader("Accept", "application/vnd.github+json");
-    request.setRawHeader("User-Agent", "Moonlight7/" + installed.toLatin1());
+    request.setRawHeader("User-Agent", "Tsuki/" + installed.toLatin1());
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                          QNetworkRequest::ManualRedirectPolicy);
     request.setAttribute(QNetworkRequest::CookieLoadControlAttribute,

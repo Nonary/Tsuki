@@ -1,4 +1,4 @@
-# Client fork features and the Moonlight 7 SDK
+# Client fork features and the Tsuki SDK
 
 The original review of **76 implementation cases from 29 client and library repositories** found 25 that fit the existing contracts, 38 that needed SDK extensions and 13 that needed platform or engine work. The [updated SDK audit](sdk-extensions.md#case-map) identifies a public package path for each of the 38 extension cases. The [verification notes](sdk-extensions.md#evidence-and-limits) separate executable checks from simulated playback and device callbacks. The verdicts and descriptions below record the original gaps. Feature behavior stays in plugins.
 
@@ -97,7 +97,7 @@ The [launcher bridge](../sdk/client/qt/client.h) supplies [library snapshots](..
 | [Vibelight monitor enumeration][monitors] and [selection][monitor] | Extend | A fixed token can already be sent. For a dynamic list, add a paired read and a validated per-invocation value for a declared field. Bind it to this PC and request. Never rewrite global defaults to convey one choice. |
 | [Artemis app UUID alongside numeric ID][uuid] | Extend | Display the UUID via `app_fields` today. To also send it, let the client copy a single verified value from the freshly matched app into a supported identity field. Reject ambiguity. The [validator](../sdk/plugins/src/plugins/client_protocol.rs) reserves `appuuid`. |
 | [Eclipse fractional display hints][fraction] and [MoreOrLessSoftware measured refresh][rate] | Extend | Literal integers fit. To follow the actual output, expose its qualified rate and precision at request time, or accept an invocation value when the launcher already knows it. Let the provider convert units. |
-| [Eclipse fractional mode itself][mode] | Engine | Moonlight 7 owns integer FPS in [mode validation](../sdk/runtime/src/video/mode.rs) and [launch](../sdk/runtime/src/control.rs). Carry a precise rate through mode validation and serialization if necessary. A second `mode` field would be ambiguous. |
+| [Eclipse fractional mode itself][mode] | Engine | Tsuki owns integer FPS in [mode validation](../sdk/runtime/src/video/mode.rs) and [launch](../sdk/runtime/src/control.rs). Carry a precise rate through mode validation and serialization if necessary. A second `mode` field would be ambiguous. |
 | [Successful launch with a warning][warning] | Extend | Project selected, bounded plain-text response fields after normal launch or resume validation. Use the existing launcher event path. Drop an invalid optional warning without losing a good stream. |
 
 ## Pairing and sessions
@@ -217,7 +217,7 @@ For new native observations, follow the [size and capability checks](../sdk/plug
 
 ## Evidence
 
-Reviewed against Moonlight 7 at `206c864b61c38ca599b9213b2d65350842ae94c5` with local working-tree changes, including pacing. Rows group comparable behaviors or split the same feature when retaining a built-in provider changes the answer. Several projects share code, so the number of cases says little about who originated a feature.
+Reviewed against Tsuki at `206c864b61c38ca599b9213b2d65350842ae94c5` with local working-tree changes, including pacing. Rows group comparable behaviors or split the same feature when retaining a built-in provider changes the answer. Several projects share code, so the number of cases says little about who originated a feature.
 
 The [local source map](architecture.md#source-references) gives the checkout locations. For this design comparison Vibeshine 3 at `b0c14ddcb063b5d869f2f10b1063255ee749330e` pins `vibeshine_sdk` at `3a641ee76c890552a8f7a7937b0bf5f853803179`. See `src/client/routes.rs`, `examples/client_dialect.rs` (Workshop), `examples/client_text.rs` (Notes), `src/session.rs` and `src/stream.rs` in that SDK.
 
@@ -239,8 +239,8 @@ Run from the repository root on a configured Linux development machine. The pair
 cargo build --workspace --locked --offline
 cargo test --workspace --locked --offline
 cargo test --manifest-path sdk/runtime/Cargo.toml --workspace --locked --offline
-python3 scripts/test-client-protocol.py --backend target/debug/moonlight-7
-python3 scripts/test-media-providers.py target/debug/moonlight-7
+python3 scripts/test-client-protocol.py --backend target/debug/tsuki
+python3 scripts/test-media-providers.py target/debug/tsuki
 QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -import sdk/client/qml -input ui/windows/tests/tst_launcher_pages.qml
 ```
 

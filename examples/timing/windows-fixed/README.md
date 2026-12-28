@@ -1,12 +1,12 @@
 # Fixed-refresh handoff: physical Windows display fixture
 
-This standalone test does **not** install a viewer, select a host, change a profile, or add a playback switch. It presents a moving, high-contrast, full-height bar pattern on the primary physical output. Run from an unlocked Windows desktop; Esc stops the run. Requires a single matched 120 Hz display path, D3D11.1, Windows 11 Presentation Manager, an x64 MSVC developer shell, and an existing compatible Moonlight 7 Windows package. Keep display mode, OS/monitor VRR settings, and scene fixed. Do not run over RDP or while a viewer is active.
+This standalone test does **not** install a viewer, select a host, change a profile, or add a playback switch. It presents a moving, high-contrast, full-height bar pattern on the primary physical output. Run from an unlocked Windows desktop; Esc stops the run. Requires a single matched 120 Hz display path, D3D11.1, Windows 11 Presentation Manager, an x64 MSVC developer shell, and an existing compatible Tsuki Windows package. Keep display mode, OS/monitor VRR settings, and scene fixed. Do not run over RDP or while a viewer is active.
 
 ```powershell
 # On the trace machine: write only relative readiness offsets and RTP ticks.
 python prepare.py frames.csv offsets.tsv         # seconds 28–41; optional start and end
 # On the physical Windows console, from this checkout:
-.\run.ps1 -Offsets offsets.tsv -Package "$env:USERPROFILE\Network Share\Moonlight7" -Results test-output-new
+.\run.ps1 -Offsets offsets.tsv -Package "$env:USERPROFILE\Network Share\Tsuki" -Results test-output-new
 python score.py (Get-ChildItem test-output-new\*.csv).FullName
 ```
 

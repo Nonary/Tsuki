@@ -1,4 +1,4 @@
-# Moonlight 7 receiving-side layers
+# Tsuki receiving-side layers
 
 `session::stream` checks pinned host identity and the chosen app. Both a live
 session and `video-fixture` enter `with_output` and `Playback::process`.

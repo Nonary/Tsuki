@@ -16,7 +16,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Fixture build failed' }
     $env:Path = "$Package;$originalPath"
     foreach ($trial in 'stock-1000','one-1000','sync-1000','blank-1000','blank-5000','sync-5000','one-5000','stock-5000','aim-1000','aim-5000') {
-        if (Get-Process -Name 'moonlight-7','moonlight-7-ui-backend' -ErrorAction SilentlyContinue) { throw 'Viewer is in use' }
+        if (Get-Process -Name 'tsuki','tsuki-ui-backend' -ErrorAction SilentlyContinue) { throw 'Viewer is in use' }
         $arm,$phase = $trial.Split('-')
         # Native stderr is the fixture log, not a PowerShell error record.
         $args = @($arm,('"'+$Offsets+'"'),"$trial.csv",('"'+$dll+'"'),$phase)

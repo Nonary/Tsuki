@@ -58,7 +58,7 @@ public:
     if (!application.launcher || joystick) return false;
     SDL_VirtualJoystickDesc desc;
     SDL_INIT_INTERFACE(&desc);
-    desc.name = "Moonlight library test controller";
+    desc.name = "Tsuki library test controller";
     desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
     desc.nbuttons = StreamingQt::LauncherInput::Count;
     padId = SDL_AttachVirtualJoystick(&desc);
@@ -122,7 +122,7 @@ int main(int argc, char **argv) {
     return 2;
   }
   LauncherApplication app(argc, argv);
-  app.setOrganizationName("Moonlight7-tests");
+  app.setOrganizationName("Tsuki-tests");
   app.setApplicationName("PluginLibraryLive");
 #ifdef Q_OS_WIN
   // A fixture must never read or write the user's registry preferences.

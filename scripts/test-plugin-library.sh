@@ -5,7 +5,7 @@ set -euo pipefail
 if [[ $# -gt 1 ]]; then echo "Usage: $0 [SCREENSHOT_DIRECTORY]" >&2; exit 2; fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 out=${1:+$(realpath -m "$1")}
-work=$(mktemp -d -t moonlight7-library-live.XXXXXX)
+work=$(mktemp -d -t tsuki-library-live.XXXXXX)
 pid=
 cleanup() {
     # Optional unverified frames for diagnosing failures; never published by default.
@@ -17,15 +17,15 @@ cleanup() {
     rm -rf -- "$work"
 }
 trap cleanup EXIT
-backend=${M7_LIVE_BACKEND:-$root/target/debug/moonlight-7}
-if [[ -z ${M7_LIVE_BACKEND:-} ]]; then (cd "$root" && cargo build --locked -p moonlight-7); fi
+backend=${M7_LIVE_BACKEND:-$root/target/debug/tsuki}
+if [[ -z ${M7_LIVE_BACKEND:-} ]]; then (cd "$root" && cargo build --locked -p tsuki); fi
 build=$(realpath -m "${M7_LIVE_BUILD:-$work/build}")
 mkdir -p "$build" "$work/png" "$work/home" "$work/repo" "$work/backend"
 mkdir -m 700 "$work/runtime"
 (cd "$build" && qmake6 "$root/ui/windows/tests/plugin_library_live.pro" && make -s -j"${JOBS:-4}")
 # No adjacent portable marker, real home, pre-existing profiles, settings or pad.
-cp "$backend" "$work/backend/moonlight-7"
-export M7_FIXTURE_BACKEND="$work/backend/moonlight-7" M7_FIXTURE_REPO="$work/repo"
+cp "$backend" "$work/backend/tsuki"
+export M7_FIXTURE_BACKEND="$work/backend/tsuki" M7_FIXTURE_REPO="$work/repo"
 export HOME="$work/home" XDG_CONFIG_HOME="$work/home/config" XDG_DATA_HOME="$work/home/data" XDG_STATE_HOME="$work/home/state" XDG_CACHE_HOME="$work/home/cache" XDG_RUNTIME_DIR="$work/runtime"
 export LC_ALL=C.UTF-8 TZ=UTC QT_QUICK_CONTROLS_STYLE=Basic QT_SCALE_FACTOR=1 QT_FONT_DPI=96
 unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS QT_SCREEN_SCALE_FACTORS ALL_PROXY all_proxy HTTPS_PROXY https_proxy HTTP_PROXY http_proxy

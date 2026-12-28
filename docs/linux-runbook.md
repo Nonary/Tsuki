@@ -3,7 +3,7 @@
 For DualSense, see [session gamepad input](windows-media.md#gamepad-input-on-linux-and-windows).
 Install the ALSA development package for wired waveform haptics and controller
 speaker output, and connect the controller before starting the stream.
-`target/debug/moonlight-7 input-status` identifies the selected controller.
+`target/debug/tsuki input-status` identifies the selected controller.
 
 ### DualSense adaptive triggers on Steam Deck
 
@@ -27,7 +27,7 @@ Install the [SDK runtime prerequisites](../sdk/runtime/README.md#run-without-an-
 
 ```sh
 cd Tsuki
-cargo fmt --package moonlight-7 -- --check
+cargo fmt --package tsuki -- --check
 cargo build --workspace --locked --offline
 cargo check --workspace --all-targets --locked --offline
 cargo test --workspace --locked --offline
@@ -46,7 +46,7 @@ The decoder/window fixture uses FFmpeg with libx264, ffprobe, Python 3, and disp
 ```sh
 fixture_dir=$(mktemp -d)
 scripts/make-video-fixture.sh "$fixture_dir/units.bin"
-SDL_VIDEODRIVER=dummy target/debug/moonlight-7 video-fixture "$fixture_dir/units.bin"
+SDL_VIDEODRIVER=dummy target/debug/tsuki video-fixture "$fixture_dir/units.bin"
 rm -rf "$fixture_dir"
 ```
 

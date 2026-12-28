@@ -72,7 +72,7 @@ static QJsonObject release(QString version, bool pre = false,
                {"state", state},
                {"size", 10},
                {"name",
-                QString("Moonlight7-Windows-%1-%2.zip").arg(arch, version)}}}}};
+                QString("Tsuki-Windows-%1-%2.zip").arg(arch, version)}}}}};
 }
 
 class LauncherIntegrations : public QObject {
@@ -81,7 +81,7 @@ class LauncherIntegrations : public QObject {
 private slots:
   void initTestCase() {
     QVERIFY(settings.isValid());
-    QCoreApplication::setOrganizationName("Moonlight7-tests");
+    QCoreApplication::setOrganizationName("Tsuki-tests");
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
                        settings.path());
@@ -270,7 +270,7 @@ private slots:
       opened.append(u);
       return browserOk;
     };
-    LauncherUpdates updates(network, "owner/Moonlight7", "7.0.0-dev.2", "x64",
+    LauncherUpdates updates(network, "owner/Tsuki", "7.0.0-dev.2", "x64",
                             browser);
     QQmlEngine engine;
     QQmlComponent about(&engine, QUrl("qrc:/AboutSettings.qml"));
@@ -300,7 +300,7 @@ private slots:
     updates.check();
     QCOMPARE(network.requests.size(), 1);
     QCOMPARE(network.requests.first().url(),
-             QUrl("https://api.github.com/repos/owner/Moonlight7/"
+             QUrl("https://api.github.com/repos/owner/Tsuki/"
                   "releases?per_page=100&page=1"));
     QTRY_COMPARE(updates.state(), LauncherUpdates::Available);
     QCOMPARE(updates.pendingVersion(), "7.1.0-nightly.10");
@@ -311,13 +311,13 @@ private slots:
     QCOMPARE(updates.state(), LauncherUpdates::Available);
     browserOk = true;
     QVERIFY(updates.openDownload());
-    QCOMPARE(opened.last(), QUrl("https://github.com/owner/Moonlight7/releases/"
+    QCOMPARE(opened.last(), QUrl("https://github.com/owner/Tsuki/releases/"
                                  "tag/v7.1.0-nightly.10"));
     QCOMPARE(updates.pendingVersion(), "7.1.0-nightly.10");
     updates.dismiss();
     QCOMPARE(updates.state(), LauncherUpdates::Dismissed);
     QVERIFY(!updates.openDownload());
-    LauncherUpdates recreated(network, "owner/Moonlight7", "7.0.0-dev.2", "x64",
+    LauncherUpdates recreated(network, "owner/Tsuki", "7.0.0-dev.2", "x64",
                               browser);
     server.releases(items);
     recreated.check();
@@ -341,7 +341,7 @@ private slots:
     unconfigured.check();
     QCOMPARE(unconfigured.state(), LauncherUpdates::Unconfigured);
     QVERIFY(network.requests.isEmpty());
-    LauncherUpdates updates(network, "owner/Moonlight7", "7.0.0", "x64");
+    LauncherUpdates updates(network, "owner/Tsuki", "7.0.0", "x64");
     server.payload("[]", "302 Found", "Location: http://127.0.0.1/\r\n");
     updates.check();
     QTRY_COMPARE(updates.state(), LauncherUpdates::Failed);

@@ -26,17 +26,17 @@ class PluginSettingsTest : public QObject {
 private slots:
   void editFromHost() {
     const auto backend = qEnvironmentVariable("M7_TEST_PLUGIN_BACKEND");
-    QVERIFY2(!backend.isEmpty(), "Set M7_TEST_PLUGIN_BACKEND to the built moonlight-7 executable");
+    QVERIFY2(!backend.isEmpty(), "Set M7_TEST_PLUGIN_BACKEND to the built tsuki executable");
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
 #ifdef Q_OS_WIN
-    const auto program = dir.filePath("moonlight-7.exe");
+    const auto program = dir.filePath("tsuki.exe");
     const auto suffix = QStringLiteral(".dll");
 #elif defined(Q_OS_MACOS)
-    const auto program = dir.filePath("moonlight-7");
+    const auto program = dir.filePath("tsuki");
     const auto suffix = QStringLiteral(".dylib");
 #else
-    const auto program = dir.filePath("moonlight-7");
+    const auto program = dir.filePath("tsuki");
     const auto suffix = QStringLiteral(".so");
 #endif
     QVERIFY(QFile::copy(backend, program));
@@ -50,8 +50,8 @@ private slots:
     LauncherPlugins manager(program);
     QQmlEngine engine;
     PluginSettingsHost host(engine, manager);
-    const QString managed = "moonlight.shadow-lift";
-    manager.run("install", {"moonlight:collection", managed});
+    const QString managed = "tsuki.shadow-lift";
+    manager.run("install", {"tsuki:collection", managed});
     QTRY_VERIFY(!manager.busy());
     QVERIFY2(manager.ok(), qPrintable(manager.message()));
     auto *w = qobject_cast<QQuickWindow *>(host.open(nullptr, id));

@@ -52,7 +52,7 @@ def prepare(root):
         def contrast(v, limit):
             return max(0, min(limit, v + (2 * v - limit) * serial // 16))
 
-        data = f"moonlight7-module/1\n{contract}\n{plugin_id}\n".encode()
+        data = f"tsuki-module/1\n{contract}\n{plugin_id}\n".encode()
         data += bytes(contrast(v, 255) for v in range(256))
         data += b"".join(struct.pack("<H", contrast(v, 1023)) for v in range(1024))
         digest = hashlib.sha256(data).hexdigest()
@@ -70,7 +70,7 @@ def prepare(root):
                           "default": 70, "min": 0, "max": 100}],
         }
         catalog = json.dumps({"schema": 1, "serial": serial, "name": "Lantern Studio",
-                              "description": "Independent display tools for Moonlight 7.", "plugins": [manifest]},
+                              "description": "Independent display tools for Tsuki.", "plugins": [manifest]},
                              separators=(",", ":"))
         indexes[str(serial)] = json.dumps({"key": pub[-32:].hex(), "catalog": catalog,
                                            "signature": sign(catalog.encode()).hex()}).encode()

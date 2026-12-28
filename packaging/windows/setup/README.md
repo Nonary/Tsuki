@@ -5,16 +5,16 @@ Builds the x64 Windows installer for the Tsuki streaming client. The output is *
 | Setting | Value |
 | --- | --- |
 | Installation | %ProgramFiles%\Tsuki |
-| Shortcut | Tsuki, targeting UI\Moonlight7.exe |
+| Shortcut | Tsuki, targeting UI\Tsuki.exe |
 | Upgrade family | {A34883C8-BF6A-42E6-9396-4138E949873D} |
 | Machine options | HKLM\SOFTWARE\Tsuki\Setup |
-| Existing profile | %LOCALAPPDATA%\moonlight-7 |
+| Pairing profile | %LOCALAPPDATA%\tsuki |
 
-Private-network discovery is selected by default. Setup can add private-profile, local-subnet TCP and UDP rules for the launcher. Turn that option off for manual connections. The desktop shortcut is optional. Setup leaves the separate portable Moonlight7 deployment, Moonlight7.lnk, its firewall rules and paired-device state alone. The installed app uses its existing profile convention. Do not run both copies during a profile change.
+Private-network discovery is selected by default. Setup can add private-profile, local-subnet TCP and UDP rules for the launcher. Turn that option off for manual connections. The desktop shortcut is optional. Setup leaves the separate portable Tsuki deployment, Tsuki Portable.lnk, its firewall rules and paired-device state alone. Both copies use the same Tsuki pairing profile. Do not run both copies during a profile change.
 
 ## Prepare the checked stage
 
-Build in a separate clean staging copy. The package named moonlight-7 in client/Cargo.toml and its entry in Cargo.lock must both have version 1.0.0. Keep the package name, pairing profile and integration paths. The backend and Qt About screen take their version from that package. Set the matching Windows resource at qmake time from the ui\windows\out directory.
+Build in a separate clean staging copy. The package named tsuki in client/Cargo.toml and its entry in Cargo.lock must both have version 1.0.0. Keep the package name, pairing profile and integration paths. The backend and Qt About screen take their version from that package. Set the matching Windows resource at qmake time from the ui\windows\out directory.
 
     qmake ..\ui.pro VERSION=1.0.0
     nmake /nologo

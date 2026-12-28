@@ -1,5 +1,5 @@
 //! Link and use Tsuki's public API exactly as a downstream application would.
-use moonlight_7::{PresentHook, Submission, timing_feed::StatsLayout, with_present_hook};
+use tsuki::{PresentHook, Submission, timing_feed::StatsLayout, with_present_hook};
 
 struct Overlay;
 

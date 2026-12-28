@@ -3,16 +3,16 @@
 On Linux and Windows the built-in presenters support two independent, opt-in contracts for `stream` and `demo-video`. A separate application can use both through the [SDK runtime](../sdk/runtime/presentation-timing.md).
 
 ```sh
-moonlight-7 demo-video --stats-layout=examples/timing/tv.json --timing-feed=run01.jsonl
+tsuki demo-video --stats-layout=examples/timing/tv.json --timing-feed=run01.jsonl
 ```
 
 ```powershell
-moonlight-7.exe demo-video --stats-layout=tv.json --timing-feed=run01.jsonl --presentation=fullscreen,1,0 --vrr=1,1000,9950,120,500,1
+tsuki.exe demo-video --stats-layout=tv.json --timing-feed=run01.jsonl --presentation=fullscreen,1,0 --vrr=1,1000,9950,120,500,1
 ```
 
 **In-game display (`stats-layout/1`).** Start with [the TV example](../examples/timing/tv.json). Choose 1–5 distinct entries from `stream_stats`, `compact_vrr`, `capture_latency_estimate`, `capture_latency`, `vrr_policy`, `frametime_graph`, `cpu_submit_interval`, `cpu_prepare`, `independent_flip_interval`, `flip_minus_target`, `buffer_busy_skips`. The default (`stream_stats`, `compact_vrr`, `capture_latency_estimate`) follows the Windows Moonlight Qt `4c64ebf9` compact overlay. To see the previously displayed detailed interval, input coverage and capture data, request `vrr_policy` and `capture_latency` explicitly. `frametime_graph` adds the graph above the text, as in Moonlight; all text entries retain their declared order. `scale_percent` is 75–175 relative to the reference overlay size, clamped to fit the output. Unknown keys, metric IDs, duplicate rows and layouts over 4 KiB are rejected. A layout enables stats at startup; Ctrl+Alt+Shift+S still toggles visibility. The presenter draws into the video target (no overlay HWND). No executable plugin or repository approval is needed for a local layout file.
 
-**External tools (`presentation-timing/1`).** `--timing-feed=NEW-FILE` creates a JSON Lines file. Tail it live, use [the Python reader](../examples/timing/read.py), or deserialize into Rust's `moonlight_7::timing_feed::TimingSnapshot`. Check `contract` and tolerate additive fields and unknown presenter strings. The built-in presenters supply observations even when the HUD is hidden. The feed and the in-game panel share the same snapshot calculation. The feed runs at up to 4 Hz, uses a bounded nonblocking queue, drops snapshots under pressure, and stops writing at 64 MiB. It never overwrites an existing file. No pixels, app titles, host addresses or input are included.
+**External tools (`presentation-timing/1`).** `--timing-feed=NEW-FILE` creates a JSON Lines file. Tail it live, use [the Python reader](../examples/timing/read.py), or deserialize into Rust's `tsuki::timing_feed::TimingSnapshot`. Check `contract` and tolerate additive fields and unknown presenter strings. The built-in presenters supply observations even when the HUD is hidden. The feed and the in-game panel share the same snapshot calculation. The feed runs at up to 4 Hz, uses a bounded nonblocking queue, drops snapshots under pressure, and stops writing at 64 MiB. It never overwrites an existing file. No pixels, app titles, host addresses or input are included.
 
 | Field | Meaning |
 |---|---|

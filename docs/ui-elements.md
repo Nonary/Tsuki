@@ -1,4 +1,4 @@
-# Moonlight UI elements
+# Tsuki UI elements
 
 A [launcher plugin](core-plugins.md#launcher-and-pacing-contracts) can import **Moonlight.Ui 1.0** from the Qt host. It gets 43 reusable elements, a per-scene `Theme` and a `Decoration` loader for custom artwork. The scene owns its layout, navigation and actions. Each element owns its interaction and exposes the same properties and signals across styles.
 
@@ -139,7 +139,7 @@ qtbin=$(qmake6 -query QT_INSTALL_BINS)
 "$qtbin/qmltestrunner" -import sdk/client/qml -input ui/windows/tests/tst_ui_elements.qml
 "$qtbin/qmltestrunner" -import "$PWD/sdk/client/qml" -input examples/providers/gallery/tests
 "$qtbin/qmllint" -I sdk/client/qml sdk/client/qml/Moonlight/Ui/*.qml examples/providers/gallery/*.qml
-bash scripts/test-launcher-provider.sh /path/to/built/Moonlight7 target/debug/moonlight-7
+bash scripts/test-launcher-provider.sh /path/to/built/tsuki-launcher target/debug/tsuki
 ```
 
 To refresh the four pictures above, use the same environment and run

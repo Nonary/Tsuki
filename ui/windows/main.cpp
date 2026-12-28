@@ -9,6 +9,7 @@
 #include "coreupdates.h"
 #include <qt/launcherscene.h>
 #include "pluginsettingshost.h"
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QProcess>
@@ -26,8 +27,8 @@ using StreamingQt::Artwork;
 using StreamingQt::Discovery;
 using StreamingQt::LauncherPlugins;
 
-#ifndef MOONLIGHT7_UPDATE_REPO
-#define MOONLIGHT7_UPDATE_REPO ""
+#ifndef TSUKI_UPDATE_REPO
+#define TSUKI_UPDATE_REPO ""
 #endif
 
 static int runLauncher(LauncherApplication &a, Client &c, const QString &backend = {}) {
@@ -62,9 +63,8 @@ int main(int argc, char **argv) {
   if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE"))
     qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
   LauncherApplication a(argc, argv);
-  a.setOrganizationName("Moonlight7");
-  // Keep the profile and log namespace stable across the Tsuki rebrand.
-  a.setApplicationName("Moonlight7");
+  a.setOrganizationName("Tsuki");
+  a.setApplicationName("Tsuki");
   a.setApplicationDisplayName("Tsuki");
   a.setWindowIcon(QIcon(":/m7-settings/assets/tsuki.svg"));
   const auto commandLine = a.arguments().mid(1);
@@ -104,7 +104,7 @@ int main(int argc, char **argv) {
                : 5;
   }
   if (commandLine == QStringList{"--test-settings"}) {
-    a.setApplicationName("Moonlight7-test-" +
+    a.setApplicationName("Tsuki-test-" +
                          QString::number(a.applicationPid()));
     c.savePreference("192.0.2.1", "overlay", true);
     c.savePreference("192.0.2.1:47990", "grayscale", true);
@@ -150,8 +150,9 @@ int main(int argc, char **argv) {
     args.clear();
   const auto cli = CliRequest::parse(args);
   if (!cli.valid) {
-    qCritical("Usage: Moonlight7 [--plugin-settings [ID] | pair [IP[:PORT]|--search] | "
-              "start IP[:PORT]|--search APP | quit IP[:PORT]|--search]");
+    qCritical("Usage: %s [--plugin-settings [ID] | pair [IP[:PORT]|--search] | "
+              "start IP[:PORT]|--search APP | quit IP[:PORT]|--search]",
+              qPrintable(QFileInfo(a.applicationFilePath()).fileName()));
     return 2;
   }
   const auto uiDirectory = QDir(QCoreApplication::applicationDirPath() + "/core-plugins");
@@ -178,8 +179,8 @@ int main(int argc, char **argv) {
                     : cpu == "arm64" ? QStringLiteral("arm64")
                     : cpu == "i386"  ? QStringLiteral("x86")
                                      : QString{};
-  auto *updates = new LauncherUpdates(releaseNetwork, QStringLiteral(MOONLIGHT7_UPDATE_REPO),
-                                      QStringLiteral(MOONLIGHT7_VERSION), arch);
+  auto *updates = new LauncherUpdates(releaseNetwork, QStringLiteral(TSUKI_UPDATE_REPO),
+                                      QStringLiteral(TSUKI_VERSION), arch);
   updates->setParent(&e);
   e.setInitialProperties({{"launcherPreferences", QVariant::fromValue(preferences)},
                           {"launcherUpdates", QVariant::fromValue(updates)},

@@ -6,7 +6,7 @@ Tsuki uses a single minimal dark interface with [Inter](assets/Inter-OFL.txt) an
 * **Library** shows the selected title, host, stream settings and **Play** or **Resume**. Press **Ctrl+F** to filter a multi-game library by words in the title. Press **Esc** to clear the filter and return to the previous selection. **Menu** or **X** opens details.
 * **Settings** has a searchable desktop layout and a larger controller layout. With a controller attached, use a controller or touch to open the larger form. **Ctrl+F** searches desktop settings. The footer follows the controller family and face button mapping.
 
-Tsuki uses the [SDK Qt adapter](../../sdk/client/qt/README.md) with its Rust backend. Keep `sdk/client/qt` and `sdk/client/qml` beside the app source when copying build inputs. On Linux, the launcher opens `moonlight-7` in its own directory. On Windows, `UI\Moonlight7.exe` opens `moonlight-7-ui-backend.exe` in the package root. Switching hosts clears the library. Only an authenticated response supplies app IDs. Qt preferences never store pairing PINs or keys. The existing Moonlight 7 executable names, Windows package directory, desktop shortcut path and settings IDs stay in place for compatibility.
+Tsuki uses the [SDK Qt adapter](../../sdk/client/qt/README.md) with its Rust backend. Keep `sdk/client/qt` and `sdk/client/qml` beside the app source when copying build inputs. On Linux, the launcher opens `tsuki` in its own directory. On Windows, `UI\Tsuki.exe` opens `tsuki-ui-backend.exe` in the package root. Switching hosts clears the library. Only an authenticated response supplies app IDs. Qt preferences never store pairing PINs or keys.
 
 Enable **Settings → Diagnostics → Test mode** to add an already-paired **Demo PC**
 to the PCs page. **Demo PC → Test Stream → Play** opens the real viewer for ten
@@ -44,11 +44,11 @@ plugin, then enable it when you want to use it in a stream. Configuration and en
 are saved by the companion backend, not in the launcher’s session. No module folders or
 key files are needed. See [plugins, storage and trust](../../docs/plugins.md).
 
-**Ctrl+Shift+P** opens the host's plugin settings editor. Run `UI\Moonlight7.exe --plugin-settings [ID]` to use it independently of the launcher scene. Custom scenes can call `backend.plugins.showSettings()` or read [portable settings pages](../../docs/plugin-protocol.md#portable-plugin-settings) to build their own forms.
+**Ctrl+Shift+P** opens the host's plugin settings editor. Run `UI\Tsuki.exe --plugin-settings [ID]` to use it independently of the launcher scene. Custom scenes can call `backend.plugins.showSettings()` or read [portable settings pages](../../docs/plugin-protocol.md#portable-plugin-settings) to build their own forms.
 
 Use `ui\windows\install-rebuild.ps1 -StageOnly` from a Windows release workspace to test the selected bindings, backend, scene and embedded editor in a temporary package. This leaves the installed launcher and shortcut alone.
 
-Open `UI\Moonlight7.exe` in the stable package. The separate [`core.vrr` timing DLL and `core.launcher-ui` scene bundle](../../docs/core-plugins.md) must travel with their bindings.
+Open `UI\Tsuki.exe` in the stable package. The separate [`core.vrr` timing DLL and `core.launcher-ui` scene bundle](../../docs/core-plugins.md) must travel with their bindings.
 `--smoke-test` loads the native QML scene with temporary settings and discovery disabled, inserts a fixture app, and checks
 that its full-width ID is selected and the shelf is enabled. Real pairing
 uses a PIN entered on the selected host’s Sunshine PIN page. Close the video window to stop.
@@ -194,7 +194,7 @@ budget is an observed passing rate under a bounded test, not a link speed or
 playback guarantee. Packet pace is measured separately from the displayed image
 budget, at the rate/pace pair used in the probe.
 
-On Windows, build the adjacent `moonlight7-pyro.dll` with
+On Windows, build the adjacent `tsuki-pyro.dll` with
 `sdk/modules/client/pyro/build.cmd`. The [Linux Vulkan build](../../docs/linux-runbook.md#compare-pyrowave-decoding-on-steam-deck)
 uses the linked SDK decoder. Both can benchmark generated SDR workloads in
 4:2:0 and 4:4:4. The benchmark measures Vulkan parsing, decoding and readback.
@@ -215,10 +215,10 @@ cargo test --workspace --offline --locked
 cargo test --manifest-path sdk/runtime/Cargo.toml --workspace --offline --locked
 cargo test --manifest-path sdk/plugins/Cargo.toml --workspace --offline --locked
 bash scripts/check-stream-mode.sh
-python3 scripts/check-local-audio.py target/debug/moonlight-7
+python3 scripts/check-local-audio.py target/debug/tsuki
 QT_QPA_PLATFORM=offscreen qmltestrunner -import sdk/client/qml -input ui/windows/tests
 # Managed library, process wire and persistence checks (also exercises a disposable real companion):
-project="$PWD/ui/windows/tests/bridge.pro"; build=$(mktemp -d); backend="$PWD/target/debug/moonlight-7"
+project="$PWD/ui/windows/tests/bridge.pro"; build=$(mktemp -d); backend="$PWD/target/debug/tsuki"
 (cd "$build" && qmake6 "$project" && make && M7_TEST_PLUGIN_BACKEND="$backend" ./bridge)
 # Real plugin UI, signed HTTPS fixture, virtual SDL gamepad, pointer and keyboard:
 bash scripts/test-plugin-library.sh
@@ -254,11 +254,11 @@ Reduced motion removes the page fade and shelf highlight movement.
 
 About opens the setup guide and community in the browser. Update checks are
 manual; Advanced controls whether they include prereleases and nightlies. A
-release build can set `MOONLIGHT7_UPDATE_REPO=owner/repository` in the build
+release build can set `TSUKI_UPDATE_REPO=owner/repository` in the build
 environment before invoking qmake (or `build.cmd`). Point it at a public GitHub
-repository publishing **Moonlight 7** releases, not Moonlight Qt. The checker
+repository publishing **Tsuki** releases, not Moonlight Qt. The checker
 accepts newer SemVer release tags (optional `v`, no `+` build metadata) with
-an uploaded `Moonlight7-Windows-<x64|x86|arm64>-<version>.zip` for the build's
+an uploaded `Tsuki-Windows-<x64|x86|arm64>-<version>.zip` for the build's
 architecture. Without a configured source, private builds make no request
 and report that no source is configured. Download opens the release page; it
 does not install, save, or dismiss an update. Dismiss suppresses that version
@@ -272,12 +272,12 @@ project="$PWD/ui/windows/tests/integrations.pro"; build=$(mktemp -d)
 (cd "$build" && qmake6 "$project" && make && QT_QPA_PLATFORM=offscreen ./integrations)
 ```
 
-For a native Linux smoke build of the same Qt launcher, install Qt 6 (Quick, Controls, SVG), SDL3 and a Qt 6 static build of qmdnsengine. In an empty build directory run `qmake6 /path/to/ui/windows/ui.pro MDNS_PREFIX=/path/to/qmdnsengine/install && make`. Put `moonlight-7` beside the resulting `Moonlight7`. Plugin icons are bundled resources; Qt's SVG image format plugin and Controls Basic style must be included in distributed runtimes. [Material icon attribution](assets/material/README.md).
+For a native Linux smoke build of the same Qt launcher, install Qt 6 (Quick, Controls, SVG), SDL3 and a Qt 6 static build of qmdnsengine. In an empty build directory run `qmake6 /path/to/ui/windows/ui.pro MDNS_PREFIX=/path/to/qmdnsengine/install && make`. Put `tsuki` beside the resulting `tsuki-launcher`. Plugin icons are bundled resources; Qt's SVG image format plugin and Controls Basic style must be included in distributed runtimes. [Material icon attribution](assets/material/README.md).
 
 ### Stream logs
 
 Every stream started from the launcher gets a timestamped `stream-*.log` under
-`%LOCALAPPDATA%\Moonlight7\Moonlight7\logs` (Qt's application-local data folder).
+`%LOCALAPPDATA%\Tsuki\Tsuki\logs` (Qt's application-local data folder).
 The launcher flushes backend stdout and stderr as they arrive, then records the
 backend exit status or failure to start. If the launcher itself is killed, the
 log can end without an exit record. The newest ten logs are retained, with an

@@ -1,4 +1,4 @@
-"""Report fixed V-Sync outcomes from Moonlight 7 frames.csv or exported ZIP."""
+"""Report fixed V-Sync outcomes from Tsuki frames.csv or exported ZIP."""
 import argparse
 import csv
 import io

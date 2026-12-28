@@ -5,7 +5,7 @@ fn unpaired_quit_is_rejected_without_contacting_the_host() {
     let profile = tempfile::tempdir().unwrap();
     let host = TcpListener::bind("127.0.0.1:0").unwrap();
     host.set_nonblocking(true).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_moonlight-7"))
+    let output = Command::new(env!("CARGO_BIN_EXE_tsuki"))
         .args(["quit", &host.local_addr().unwrap().to_string()])
         .env("LOCALAPPDATA", profile.path())
         .env("XDG_CONFIG_HOME", profile.path())
@@ -20,7 +20,7 @@ fn unpaired_quit_is_rejected_without_contacting_the_host() {
 #[test]
 fn app_listing_does_not_fall_back_to_an_unpaired_endpoint() {
     let profile = tempfile::tempdir().unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_moonlight-7"))
+    let output = Command::new(env!("CARGO_BIN_EXE_tsuki"))
         .args(["list-apps", "192.0.2.1"])
         .env("LOCALAPPDATA", profile.path())
         .env("XDG_CONFIG_HOME", profile.path())
@@ -38,7 +38,7 @@ fn core_update_channel_persists_and_operator_pins_take_precedence() {
     let custom = home.join("custom.json");
     std::fs::write(&custom, "{}").unwrap();
     let updater = |args: &[&str], override_pins: bool| {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_moonlight-7"));
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_tsuki"));
         cmd.args(["modules", "updater"])
             .args(args)
             .env_remove("STREAMING_MODULES")

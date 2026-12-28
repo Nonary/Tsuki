@@ -18,11 +18,11 @@ TestCase {
     property var services
     readonly property var app: services ? services.window : null
     readonly property var manager: services ? services.backend.plugins : null
-    readonly property string official: "moonlight:collection"
+    readonly property string official: "tsuki:collection"
     readonly property string lutId: "test.soft-light"
     readonly property string lutContract: "post-process/luma-lut/1"
     function repo(address) {
-        return {address, name: address === official ? "Moonlight Collection" : "Test Studio",
+        return {address, name: address === official ? "Tsuki Collection" : "Test Studio",
                 description: "Color and light", official: address === official, status: "ready",
                 fingerprint: "35".repeat(32)};
     }

@@ -13,12 +13,12 @@ if ($PSBoundParameters.ContainsKey('StageOutput')) {
     if (Test-Path -LiteralPath $destination) { throw "Refusing to overwrite $destination" }
 }
 $share = Join-Path $env:USERPROFILE 'Network Share'
-$live = Join-Path $share 'Moonlight7'
-$previous = Join-Path $share 'Moonlight7.previous'
-$shortcut = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Moonlight7.lnk'
+$live = Join-Path $share 'Tsuki'
+$previous = Join-Path $share 'Tsuki.previous'
+$shortcut = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Tsuki Portable.lnk'
 if (!$RuntimePackage) { $RuntimePackage = $live }
-$backend = Join-Path $workspace 'backend-target\release\moonlight-7.exe'
-$gui = Join-Path $workspace 'ui\windows\out\release\Moonlight7.exe'
+$backend = Join-Path $workspace 'backend-target\release\tsuki.exe'
+$gui = Join-Path $workspace 'ui\windows\out\release\Tsuki.exe'
 $providerDir = Join-Path $workspace 'backend-target\release\core-plugins'
 $sceneDir = Join-Path $workspace 'ui\windows\out\release\core-plugins'
 # Only copy selected build outputs. Extra DLLs and old runtime bindings
@@ -77,17 +77,18 @@ $backendFiles = @(
     }
 ) | Select-Object -Unique
 $sceneFiles = @(Get-ProviderFiles $sceneDir 'launcher-ui' 'core.launcher-ui' 'rcc')
-foreach ($f in $backend,$gui,"$RuntimePackage\UI\platforms\qoffscreen.dll","$RuntimePackage\moonlight7-pyro.dll") {
+$pyro = if ($UseBuiltPyro) { Join-Path $workspace 'sdk\modules\client\pyro\tsuki-pyro.dll' } else { "$RuntimePackage\tsuki-pyro.dll" }
+foreach ($f in $backend,$gui,"$RuntimePackage\UI\platforms\qoffscreen.dll",$pyro) {
     if (!(Test-Path -LiteralPath $f -PathType Leaf)) { throw "Missing build or matching runtime: $f" }
 }
 if ($ValidateOnly) { Write-Output "Publish destination: $live"; return }
 $parent = if ($StageOnly) { $workspace } else { $share }
-$stage = Join-Path $parent ('.Moonlight7-stage-' + [guid]::NewGuid())
+$stage = Join-Path $parent ('.Tsuki-stage-' + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $stage | Out-Null
 try {
     Get-ChildItem -LiteralPath $RuntimePackage -File | Where-Object { $_.Extension -eq '.dll' -or $_.Name -like 'LICENSE*' } | Copy-Item -Destination $stage
     Copy-Item -LiteralPath "$RuntimePackage\UI" -Destination "$stage\UI" -Recurse
-    if ($UseBuiltPyro) { Copy-Item (Join-Path $workspace 'sdk\modules\client\pyro\moonlight7-pyro.dll') "$stage\moonlight7-pyro.dll" -Force }
+    if ($UseBuiltPyro) { Copy-Item -LiteralPath $pyro "$stage\tsuki-pyro.dll" -Force }
     # Never inherit stale executable QML or pacing code from the runtime package.
     $stageUiPlugins = "$stage\UI\core-plugins"
     if (Test-Path -LiteralPath $stageUiPlugins) { Remove-Item -LiteralPath $stageUiPlugins -Recurse -Force }
@@ -99,8 +100,8 @@ try {
     Copy-Item -LiteralPath $sceneFiles -Destination $stageUiPlugins
     # Include the renderer source and the upstream GPL/MPL notices.
     Copy-Item -LiteralPath (Join-Path $workspace 'sdk\runtime\native\dualsense') -Destination "$stage\LICENSE-DualSense" -Recurse
-    Copy-Item $gui "$stage\UI\Moonlight7.exe" -Force
-    foreach ($n in 'moonlight-7.exe','moonlight-7-ui-backend.exe') { Copy-Item $backend "$stage\$n" }
+    Copy-Item $gui "$stage\UI\Tsuki.exe" -Force
+    foreach ($n in 'tsuki.exe','tsuki-ui-backend.exe') { Copy-Item $backend "$stage\$n" }
     $env:QT_QPA_PLATFORM='offscreen'; $env:QT_QUICK_BACKEND='software'; $env:PATH="$env:WINDIR\System32;$env:WINDIR"
     # Smoke checks read only the staged package's empty preferences.
     $marker = Join-Path $stage 'portable.dat'
@@ -110,16 +111,16 @@ try {
         # Check both ends of the optional timing API for this bundled pair.
         # Older backends reject the flag. Older DLLs lack the callback.
         if (Test-Path -LiteralPath '.\core-plugins\core.video-repair.fsr3.dll') {
-            & '.\moonlight-7-ui-backend.exe' plugins check-pacing --require-timing-proposals
+            & '.\tsuki-ui-backend.exe' plugins check-pacing --require-timing-proposals
         } else {
-            & '.\moonlight-7-ui-backend.exe' plugins check-pacing
+            & '.\tsuki-ui-backend.exe' plugins check-pacing
         }
         if ($LASTEXITCODE -ne 0) { throw 'Pacing provider check failed' }
-        & '.\moonlight-7-ui-backend.exe' plugins check-media
+        & '.\tsuki-ui-backend.exe' plugins check-media
         if ($LASTEXITCODE -ne 0) { throw 'Media provider check failed' }
         # A scene may load in Qt even if its own settings declaration is
         # unusable. The companion must recognize that exact binding too.
-        $inventory = @(& '.\moonlight-7-ui-backend.exe' plugins list)
+        $inventory = @(& '.\tsuki-ui-backend.exe' plugins list)
         $sceneId = [IO.Path]::GetFileNameWithoutExtension($sceneFiles[1])
         if ($LASTEXITCODE -ne 0 -or !($inventory | Where-Object { $_.StartsWith("$sceneId`tlauncher-ui/1`t") })) {
             throw "The companion did not admit the launcher settings for $sceneId"
@@ -131,12 +132,12 @@ try {
                 throw "The companion did not admit the client protocol for $protocolId"
             }
         }
-        & '.\moonlight-7-ui-backend.exe' fixture
+        & '.\tsuki-ui-backend.exe' fixture
         if ($LASTEXITCODE -ne 0) { throw 'Backend fixture failed' }
         foreach ($check in '--smoke-test','--test-plugin-settings') {
             # Preserve the failing QML component and line for replacement UI authors.
             $start = New-Object System.Diagnostics.ProcessStartInfo
-            $start.FileName = "$stage\UI\Moonlight7.exe"
+            $start.FileName = "$stage\UI\Tsuki.exe"
             $start.WorkingDirectory = "$stage\UI"
             $start.Arguments = $check
             $start.UseShellExecute = $false
@@ -162,9 +163,9 @@ try {
         Write-Output 'Staged package checks passed. No deployment performed.'
         return
     }
-    $exe = "$live\UI\Moonlight7.exe"
+    $exe = "$live\UI\Tsuki.exe"
     foreach ($proto in 'TCP','UDP') {
-        $name="M7-Launcher-LAN-Moonlight7-$proto"
+        $name="Tsuki-Launcher-LAN-$proto"
         if (!(Get-NetFirewallRule -Name $name -ErrorAction SilentlyContinue)) {
             New-NetFirewallRule -Name $name -DisplayName "Tsuki launcher (local subnet, $proto)" -Program $exe -Direction Inbound -Action Allow -Protocol $proto -RemoteAddress LocalSubnet -Profile Private,Public | Out-Null
         }
@@ -175,7 +176,7 @@ try {
     $retired = $null
     if ($hadLive) {
         if (Test-Path -LiteralPath $previous) {
-            $retired = Join-Path $share ('.Moonlight7-retired-' + [guid]::NewGuid())
+            $retired = Join-Path $share ('.Tsuki-retired-' + [guid]::NewGuid())
             [IO.Directory]::Move($previous, $retired)
         }
         try { [IO.Directory]::Move($live, $previous) } catch {

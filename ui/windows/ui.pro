@@ -1,6 +1,7 @@
 QT += quick qml gui svg
 CONFIG += c++17 release
-TARGET = Moonlight7
+win32:TARGET = Tsuki
+else:TARGET = tsuki-launcher
 SOURCES += main.cpp
 RESOURCES += plugin-settings.qrc ../../sdk/client/qml/elements.qrc
 include(core-ui/package.pri)
@@ -22,7 +23,7 @@ win32-msvc:QMAKE_CXXFLAGS += /utf-8
 CARGO_TOML = $$cat($$PWD/../../client/Cargo.toml, lines)
 CARGO_VERSION = $$find(CARGO_TOML, "^version = ")
 CARGO_VERSION ~= s/[^0-9]*([0-9][0-9A-Za-z.+-]*).*/\1/
-isEmpty(CARGO_VERSION):error(Cannot read Moonlight 7 version from Cargo.toml)
-DEFINES += MOONLIGHT7_VERSION=\\\"$$CARGO_VERSION\\\"
-UPDATE_REPO = $$(MOONLIGHT7_UPDATE_REPO)
-!isEmpty(UPDATE_REPO):DEFINES += MOONLIGHT7_UPDATE_REPO=\\\"$$UPDATE_REPO\\\"
+isEmpty(CARGO_VERSION):error(Cannot read Tsuki version from Cargo.toml)
+DEFINES += TSUKI_VERSION=\\\"$$CARGO_VERSION\\\"
+UPDATE_REPO = $$(TSUKI_UPDATE_REPO)
+!isEmpty(UPDATE_REPO):DEFINES += TSUKI_UPDATE_REPO=\\\"$$UPDATE_REPO\\\"

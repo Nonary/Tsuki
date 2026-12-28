@@ -41,14 +41,14 @@ For the equivalent backend flow after the files are served:
 
 ```sh
 base=https://plugins.example.org/fieldwork/
-target/debug/moonlight-7 plugins manage preview "$base"
+target/debug/tsuki plugins manage preview "$base"
 # Compare the returned fingerprint with the publisher's independent fingerprint.
-target/debug/moonlight-7 plugins manage trust "$base" "$VERIFIED_FINGERPRINT"
-target/debug/moonlight-7 plugins manage install "$base" example.invert
-target/debug/moonlight-7 plugins manage enable example.invert
+target/debug/tsuki plugins manage trust "$base" "$VERIFIED_FINGERPRINT"
+target/debug/tsuki plugins manage install "$base" example.invert
+target/debug/tsuki plugins manage enable example.invert
 # To undo:
-target/debug/moonlight-7 plugins manage disable example.invert
-target/debug/moonlight-7 plugins manage uninstall example.invert
+target/debug/tsuki plugins manage disable example.invert
+target/debug/tsuki plugins manage uninstall example.invert
 ```
 
 ## Updates and planned key rotation
@@ -62,15 +62,15 @@ For a planned rotation, set `--key` to the **new** Ed25519 private key, add `--p
 - `index.json` contains `key` (raw 32-byte Ed25519 public key, lowercase hex), `signature` (64-byte Ed25519 signature, lowercase hex), `catalog` (**a JSON string**, not a nested object), and optionally `rotation` (64-byte signature, lowercase hex). Caps: 512 KiB envelope and 256 KiB catalog text.
 - Sign the exact UTF-8 bytes of the decoded `catalog` string. There is **no canonicalization**, pre-hash, BOM or implicit final newline. The JSON *inside* that string is `{schema:1, serial, name, description, plugins:[...]}`. The signature authenticates all descriptor fields, including `sha256`.
 - `artifacts/<sha256>.m7` is the complete data-only module (up to 2,560 bytes); hash **all** bytes, header included. `artifacts/<sha256>.sig` is **64 raw binary bytes**, not hex/PEM, signed by the same Ed25519 key over that same complete module.
-- `rotation`, when provided, is signed by the **old** Ed25519 key over the ASCII bytes `moonlight7-repository-key-rotation/v1`, followed by one NUL byte and the **raw 32 bytes** of the new public key. No hex, newline or prefix length is added. The new key still signs the new catalog and modules. Keep keys separate across repositories.
+- `rotation`, when provided, is signed by the **old** Ed25519 key over the ASCII bytes `tsuki-repository-key-rotation/v1`, followed by one NUL byte and the **raw 32 bytes** of the new public key. No hex, newline or prefix length is added. The new key still signs the new catalog and modules. Keep keys separate across repositories.
 
 ## Audit the built-in collection
 
-The SDK’s `streaming-plugins` crate embeds the official `moonlight:collection` source at build time. It does not fetch this example repository or contact any server. For the bundled serial 1 release, the pinned raw Ed25519 public key has SHA-256 fingerprint `35fd4662cf8668baeb904bcb4dc9ce4f9d2836fa150bec70e2d47a24586609b2`. The signing key was ephemeral; there is no private key to recover or use. A future official release requires a deliberate client build and review of its pin and signed assets, not a network re-key.
+The SDK’s `streaming-plugins` crate embeds the official `tsuki:collection` source at build time. It does not fetch this example repository or contact any server. For the bundled serial 2 release, the pinned raw Ed25519 public key has SHA-256 fingerprint `215e4230c3f0c6cb049d535b3246dcd2d34d655351dafc9c2e6100035bae94f1`. The signing key was ephemeral; there is no private key to recover or use. A future official release requires a deliberate client build and review of its pin and signed assets, not a network re-key.
 
 For a future **official application release**:
 
-1. Advance the bundled catalog serial (never reuse one), bump changed plugin versions, and sign the catalog and modules with the chosen release key. Update `sdk/plugins/assets/plugin-collection/` with the reviewed assets, release public key and `embedded.rs` bindings. This is an app release, not an HTTPS repository refresh; it does not need the destroyed serial 1 private key.
+1. Advance the bundled catalog serial (never reuse one), bump changed plugin versions, and sign the catalog and modules with the chosen release key. Update `sdk/plugins/assets/plugin-collection/` with the reviewed assets, release public key and `embedded.rs` bindings. This is an app release, not an HTTPS repository refresh; it does not need the previous release’s private key.
 2. **Append** the reviewed tuple to `sdk/plugins/src/plugins/repository/releases.rs`: catalog serial, raw signer public key (32 bytes, lowercase hex), and SHA-256 of the exact UTF-8 `catalog` string inside `index.json`. Do not hash the envelope, parse and reserialize the catalog, or append a newline. For example, after independently verifying the signed assets, print the digest with:
 
    ```sh

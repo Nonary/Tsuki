@@ -56,20 +56,20 @@ class Publishing(unittest.TestCase):
         self.script("make-collection.py", modules)
         pin = re.search(r'const OFFICIAL_KEY: &str = "([0-9a-f]{64})"', (BUNDLE / "embedded.rs").read_text())
         self.assertIsNotNone(pin, "release must have an independently compiled public key")
-        self.check_site(BUNDLE, bytes.fromhex(pin[1]), modules, modules / "catalog.json", 1)
-        for plugin_id in ("moonlight.shadow-lift", "moonlight.evening"):
+        self.check_site(BUNDLE, bytes.fromhex(pin[1]), modules, modules / "catalog.json", 2)
+        for plugin_id in ("tsuki.shadow-lift", "tsuki.evening"):
             data = (modules / plugin_id / "module.m7").read_bytes().split(b"\n", 3)[3]
             for bits, samples in ((8, list(data[:256])), (10, list(struct.unpack("<1024H", data[256:])))):
                 scale = 1 << (bits - 8)
                 self.assertEqual(samples, sorted(samples), "no tone reversals")
                 self.assertEqual(samples[:16 * scale], list(range(16 * scale)), "preserve the black floor")
-                if plugin_id == "moonlight.shadow-lift":
+                if plugin_id == "tsuki.shadow-lift":
                     self.assertGreater(samples[64 * scale], 80 * scale)
                     self.assertEqual(samples[235 * scale], 235 * scale)
                 else:
                     self.assertEqual(samples[64 * scale], 64 * scale)
                     self.assertLess(samples[235 * scale], 210 * scale)
-        pad = (modules / "moonlight.southpaw/module.m7").read_bytes().split(b"\n", 3)[3]
+        pad = (modules / "tsuki.southpaw/module.m7").read_bytes().split(b"\n", 3)[3]
         self.assertEqual(bytes([0, 2, 1, 3]), pad)
 
     def test_publication_and_rotation(self):
@@ -92,7 +92,7 @@ class Publishing(unittest.TestCase):
             self.script("publish.py", *args, site)
             envelope = self.check_site(site, public, modules, source, serial)
             if serial == 2:
-                self.verify(keys[0][1], b"moonlight7-repository-key-rotation/v1\0" + public,
+                self.verify(keys[0][1], b"tsuki-repository-key-rotation/v1\0" + public,
                             bytes.fromhex(envelope["rotation"]))
             else:
                 self.assertNotIn("rotation", envelope)

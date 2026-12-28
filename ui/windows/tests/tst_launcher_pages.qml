@@ -348,7 +348,7 @@ TestCase {
         services.backend.snapshot("PC", [game("42", "Test", false)], "42");
         services.backend.done(true);
         const manager = services.backend.plugins;
-        manager.run("refresh", ["moonlight:collection"]);
+        manager.run("refresh", ["tsuki:collection"]);
         verify(manager.busy);
         verify(shell.play("42"));
         compare(services.backend.command, "stream");

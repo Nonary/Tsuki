@@ -3,7 +3,7 @@ extern crate streaming_abi as _;
 use serde_json::json;
 use std::process::ExitCode;
 use streaming_sdk::Endpoint;
-const APP_ID: &str = "moonlight-7";
+const APP_ID: &str = "tsuki";
 
 fn register_updates() -> Result<(), Box<dyn std::error::Error>> {
     let channels: serde_json::Value =
@@ -23,7 +23,7 @@ fn main() -> ExitCode {
     let config = json!({
         "name": "Tsuki", "id": APP_ID, "version": env!("CARGO_PKG_VERSION"),
         "usbip_env": "TSUKI_USBIP_DEVICE", "haptics_probe_env": "TSUKI_HAPTICS_PROBE",
-        "windows_launcher": "UI/Moonlight7.exe"
+        "windows_launcher": "UI/Tsuki.exe"
     });
     match Endpoint::open("client", config.to_string().as_bytes())
         .and_then(|mut client| client.call_json_empty::<bool>("main"))
