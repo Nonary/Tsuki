@@ -168,8 +168,8 @@ ColumnLayout {
         if (editors.visible || !manager || !manager.action || !manager.target || section !== tab) return false;
         const a = manager.action;
         if (section === "repositories") return ["refresh", "trust"].includes(a) && manager.target === row.address;
-        if (section === "available") return a === "install" && row.id === manager.target && row.repo === operationRepo;
-        return ["update", "enable", "disable", "configure", "save-settings"].includes(a) && row.id === manager.target;
+        if (section === "available") return (a === "install" || a === "channel") && row.id === manager.target && row.repo === operationRepo;
+        return ["channel", "update", "enable", "disable", "configure", "save-settings"].includes(a) && row.id === manager.target;
     }
     readonly property bool needsReload: !!manager && !busy && !manager.ok &&
             ["timeout", "invalid_response", "backend_unavailable", "reload_required", "stale_settings"].includes(manager.code)

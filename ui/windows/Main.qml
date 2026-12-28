@@ -2234,15 +2234,19 @@ ApplicationWindow {
                                     names[i] ? names[i] + " (" + id + ")" : id).join(", ")) : qsTr("No external plugins in use.")
                             }
                         }
-                        ConsoleCheckBox {
+                        ConsoleSettingRow {
                             settingsNavigation: settingsPage
-                            id: prereleaseUpdates
                             visible: win.category === 6
                             Layout.fillWidth: true
-                            text: qsTr("Notify me about prerelease and nightly updates")
-                            checked: win.launcherUpdates.notifyPrereleases
-                            onToggled: win.launcherUpdates.notifyPrereleases = checked
-                            Keys.onReturnPressed: activateSetting()
+                            editorFocusStop: true
+                            labelItem: ConsoleText { text: qsTr("Tsuki update channel") }
+                            description: qsTr("Pre-Release includes preview builds in application update notifications.")
+                            editor: AutoResizingComboBox {
+                                id: prereleaseUpdates
+                                model: [qsTr("Stable"), qsTr("Pre-Release")]
+                                currentIndex: win.launcherUpdates.notifyPrereleases ? 1 : 0
+                                onActivated: win.launcherUpdates.notifyPrereleases = currentIndex === 1
+                            }
                         }
                         ConsoleCheckBox {
                             settingsNavigation: settingsPage

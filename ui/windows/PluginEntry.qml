@@ -35,7 +35,7 @@ ColumnLayout {
     readonly property bool failed: focusedOperation && !page.busy && !page.manager.ok
     readonly property bool working: focusedOperation && page.busy
     readonly property alias focusStop: details
-    readonly property var stops: [details, install, toggle, configure, update, refresh]
+    readonly property var stops: [details, channel, install, toggle, configure, update, refresh]
     function previousAction(item) { return page.neighbor(stops, item, -1) }
     function nextAction(item) { return page.neighbor(stops, item, 1) }
     spacing: 0
@@ -125,9 +125,28 @@ ColumnLayout {
             Keys.onPressed: event => { event.accepted = page.handleKey(details, event) }
             onClicked: page.showDetails(entry)
         }
+        ColumnLayout {
+            Layout.alignment: entry.compact ? Qt.AlignLeft : Qt.AlignRight
+            Layout.leftMargin: entry.compact ? 6 : 0
+            Layout.rightMargin: 4
+            spacing: 4
+            PluginAction {
+                id: channel
+                pluginIdentity: entry.uid
+                page: entry.page
+                objectName: "pluginChannel_" + entry.key
+                visible: !entry.repository && !!entry.record.channel
+                enabled: entry.canChange
+                readonly property bool preview: entry.record.channel === "pre-release"
+                text: preview ? qsTr("Channel: Pre-Release") : qsTr("Channel: Stable")
+                Accessible.name: qsTr("%1 update channel, %2").arg(entry.record.name || "").arg(preview ? qsTr("Pre-Release") : qsTr("Stable"))
+                settingsHelp: preview ? qsTr("Switch to Stable for future updates.") : qsTr("Include Pre-Release versions for this plugin.")
+                previousInGroup: entry.previousAction(this); nextInGroup: entry.nextAction(this)
+                onClicked: page.perform(entry, this, "channel", [entry.key, entry.record.repo, preview ? "stable" : "pre-release"])
+            }
         RowLayout {
             Layout.alignment: entry.compact ? Qt.AlignLeft : Qt.AlignRight
-            Layout.leftMargin: entry.compact ? 6 : 0; Layout.rightMargin: 4
+            Layout.leftMargin: 0; Layout.rightMargin: 0
             Layout.bottomMargin: entry.compact ? 8 : 0
             spacing: 6
             PluginAction {
@@ -184,6 +203,7 @@ ColumnLayout {
                 settingsHelp: entry.failed ? page.feedbackText() : qsTr("Check this repository for new plugins and updates.")
                 onClicked: page.perform(entry, this, "refresh", [entry.key])
             }
+        }
         }
     }
     RowLayout {

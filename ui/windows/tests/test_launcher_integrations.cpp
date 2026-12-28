@@ -236,7 +236,7 @@ private slots:
     QTRY_VERIFY(updates.operation().isEmpty());
     QVERIFY(!channel->property("visible").toBool());
     QVERIFY(!details->property("visible").toBool());
-    QVERIFY(!updates.run("channel", "nightly"));
+    QVERIFY(!updates.run("channel", "pre-release"));
 
     // Switch to the fixture's GitHub inventory with automatic updates off.
     QVERIFY(updates.run("policy", "off"));
@@ -245,7 +245,7 @@ private slots:
     QCOMPARE(channel->property("count").toInt(), 2);
     QVERIFY(details->property("visible").toBool());
     QVERIFY(!updates.run("channel", "canary"));
-    const QStringList names{"stable", "nightly"};
+    const QStringList names{"stable", "pre-release"};
     for (const int index : {1, 0}) {
       QVERIFY(channel->setProperty("currentIndex", index));
       QVERIFY(QMetaObject::invokeMethod(channel, "activated", Q_ARG(int, index)));
@@ -382,7 +382,7 @@ static int moduleFixture(const QStringList &args) {
   const bool policy = args == QStringList{"policy", "check"};
   const bool channels = args == QStringList{"policy", "off"} ||
                         (args.size() == 2 && args.first() == "channel" &&
-                         QStringList{"stable", "nightly"}.contains(args.last()));
+                         QStringList{"stable", "pre-release"}.contains(args.last()));
   if (!installed && !offer && !rollback && !policy && !channels && args != QStringList{"tick"})
     return 3;
   const QJsonObject row{

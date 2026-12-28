@@ -1,11 +1,23 @@
 # Package-owned core plugins
 
+## Repository plugin channels
+
+In Plugins, switch the channel on an available or installed plugin. Stable
+is the default. Pre-Release also admits newer SemVer previews such as
+`1.2.0-rc.1`. Changing back keeps the installed version until a newer stable
+version is available. Each choice is scoped to the repository and plugin ID.
+Tsuki application notifications and the shared core module channel are separate.
+
+A signed catalog can contain one stable version and one preview per plugin ID.
+The example publisher reads `module.m7` and `pre-release.m7` respectively from
+the plugin directory. Clients predating channel selection reject duplicate IDs.
+
 ## Updating a core module
 
 Open **Settings → About → Core module updates**. Check all configured
 sources or choose a module to inspect, update or roll back. Automatic checks
 are off by default. [Tsuki-Modules](https://github.com/Nonary/Tsuki-Modules)
-checks main daily for Nightly. Maintainers manually promote a tested Nightly to Stable. Notify-only and installation
+checks main daily for Pre-Release. Maintainers manually promote a tested Pre-Release to Stable. Notify-only and installation
 modes check GitHub every four hours or custom feeds every six hours
 while the launcher is open. See the [shared updater guide](../sdk/modules/README.md#core-module-self-updater)
 for feed provisioning, schedule and batch CLI commands.

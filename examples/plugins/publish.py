@@ -41,7 +41,8 @@ def module_bytes(modules, descriptor):
             or re.fullmatch(r"(?:core|con|aux|nul|prn|com[0-9]|lpt[0-9])", parts[0])):
         raise ValueError(f"invalid or reserved module ID: {plugin_id!r}")
     contract = descriptor["contract"]
-    with (modules / plugin_id / "module.m7").open("rb") as f:
+    filename = "pre-release.m7" if "-" in descriptor["version"].split("+")[0] else "module.m7"
+    with (modules / plugin_id / filename).open("rb") as f:
         data = f.read(2561)
     header = f"moonlight7-module/1\n{contract}\n{plugin_id}\n".encode("ascii")
     if len(data) > 2560 or not data.startswith(header):
@@ -72,9 +73,10 @@ def publish(args):
         artifacts.mkdir(parents=True)
         for plugin in catalog["plugins"]:
             data = module_bytes(args.modules, plugin)
-            if plugin["id"] in ids:
-                raise ValueError("duplicate module ID: " + plugin["id"])
-            ids.add(plugin["id"])
+            coordinate = (plugin["id"], "-" in plugin["version"].split("+")[0])
+            if coordinate in ids:
+                raise ValueError("duplicate module ID in channel: " + plugin["id"])
+            ids.add(coordinate)
             digest = hashlib.sha256(data).hexdigest()
             plugin["sha256"] = digest
             module = artifacts / (digest + ".m7")

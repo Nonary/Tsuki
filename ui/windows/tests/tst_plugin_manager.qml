@@ -300,6 +300,17 @@ TestCase {
         compare(rail.currentItem.text, "Plugins");
         compare(manager.calls.length, 1);
     }
+    function test_channel_is_per_repository_plugin() {
+        const a = row({status: "disabled", channel: "stable"});
+        openPlugins(snapshot([a]));
+        click("pluginChannel_" + a.id);
+        expectRequest("channel", [a.id, a.repo, "pre-release"]);
+        manager.finish({ok: true, state: snapshot([row({status: "disabled", channel: "pre-release"})])});
+        tryVerify(() => item("pluginChannel_" + a.id).text.includes("Pre-Release"));
+        click("pluginChannel_" + a.id);
+        expectRequest("channel", [a.id, a.repo, "stable"]);
+        manager.finish({ok: true, state: snapshot([a])});
+    }
     function test_enable_disable_and_update() {
         const a = row({status: "disabled", updateAvailable: true});
         openPlugins(snapshot([a]));
