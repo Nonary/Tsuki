@@ -22,9 +22,8 @@ per-PC profiles take precedence. The demo codec, resolution and frame rate are f
 Calibration still needs a real paired PC, and codec and V-Sync prerequisites still apply.
 
 **Settings → About → Core module updates** manages signed components separately
-from application releases. GitHub builds default to **Stable**. **Canary**
-builds run every four hours. **Pre-Release** follows Canary by seven days
-and **Stable** by fourteen days. Until the first promotion, Tsuki uses the
+from application releases. GitHub builds default to **Stable**. **Nightly**
+checks main daily. Maintainers manually promote tested builds to **Stable**. Until the first promotion, Tsuki uses the
 bundled modules. Each channel keeps its own selections and rollback history.
 Switching channels takes effect the next time each module starts. Restart
 Tsuki when convenient to pick up all changes. The current stream continues.

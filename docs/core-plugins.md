@@ -4,8 +4,8 @@
 
 Open **Settings → About → Core module updates**. Check all configured
 sources or choose a module to inspect, update or roll back. Automatic checks
-are off by default. Stable follows Canary by fourteen days and Pre-Release by
-seven. Canary checks main every four hours. Notify-only and installation
+are off by default. [Tsuki-Modules](https://github.com/Nonary/Tsuki-Modules)
+checks main daily for Nightly. Maintainers manually promote a tested Nightly to Stable. Notify-only and installation
 modes check GitHub every four hours or custom feeds every six hours
 while the launcher is open. See the [shared updater guide](../sdk/modules/README.md#core-module-self-updater)
 for feed provisioning, schedule and batch CLI commands.

@@ -63,7 +63,7 @@ fn core_update_channel_persists_and_operator_pins_take_precedence() {
             .iter()
             .any(|entry| { entry["id"] == "client.input-policy" && entry["configured"] == true })
     );
-    for channel in ["pre-release", "canary"] {
+    for channel in ["nightly", "stable", "nightly"] {
         assert_eq!(updater(&["channel", channel], false)["channel"], channel);
         assert_eq!(updater(&["status"], false)["channel"], channel);
     }
@@ -76,5 +76,5 @@ fn core_update_channel_persists_and_operator_pins_take_precedence() {
             .iter()
             .all(|entry| entry["configured"] == false)
     );
-    assert_eq!(updater(&["status"], false)["channel"], "canary");
+    assert_eq!(updater(&["status"], false)["channel"], "nightly");
 }
