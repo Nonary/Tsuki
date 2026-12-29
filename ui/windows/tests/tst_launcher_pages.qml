@@ -398,7 +398,7 @@ TestCase {
         services.backend.snapshot("PC", [game("42", "Test", false)], "42");
         services.backend.done(true);
         const manager = services.backend.plugins;
-        manager.run("refresh", ["tsuki:collection"]);
+        manager.run("refresh", ["streaming:collection"]);
         verify(manager.busy);
         verify(shell.play("42"));
         compare(services.backend.command, "stream");

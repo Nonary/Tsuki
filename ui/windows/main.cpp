@@ -38,6 +38,17 @@ using StreamingQt::LauncherPlugins;
 static int runLauncher(LauncherApplication &a, Client &c, const QString &backend = {}) {
   StreamingQt::LauncherInput::PadDevices devices(coreSandboxActive() ? QString{} : backend);
   StreamingQt::LauncherInput::PadRouter router;
+  if (coreSandboxActive() && !backend.isEmpty()) {
+    QProcess policy;
+    policy.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+    policy.start(backend, {"plugins", "launcher-input"});
+    policy.write("launcher-input/1\n");
+    policy.closeWriteChannel();
+    if (!policy.waitForFinished(8000) || policy.exitStatus() != QProcess::NormalExit ||
+        policy.exitCode() || policy.bytesAvailable() != StreamingQt::LauncherInput::Count ||
+        !router.setMapping(policy.readAllStandardOutput()))
+      qWarning("Using bundled launcher input mapping");
+  }
   QTimer pad;
 
   QObject::connect(&pad, &QTimer::timeout, [&] {
@@ -69,8 +80,8 @@ static int runLauncher(LauncherApplication &a, Client &c, const QString &backend
 
 int main(int argc, char **argv) {
   // Keep the launch grant out of unrelated helpers and plugin processes.
-  const auto grant = qgetenv("AMATERASU_LAUNCH_V1");
-  qunsetenv("AMATERASU_LAUNCH_V1");
+  const auto grant = qgetenv("STREAMING_LAUNCH_V1");
+  qunsetenv("STREAMING_LAUNCH_V1");
   // The console controls provide custom backgrounds and delegates.
   if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE"))
     qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
@@ -83,7 +94,8 @@ int main(int argc, char **argv) {
   }
 #endif
   const bool nativeSmoke = argc == 2 && QByteArray(argv[1]) == "--smoke-test-native";
-  const bool smoke = nativeSmoke || (argc == 2 && QByteArray(argv[1]) == "--smoke-test");
+  const bool recoverySmoke = argc == 2 && QByteArray(argv[1]) == "--smoke-test-bundled";
+  const bool smoke = recoverySmoke || nativeSmoke || (argc == 2 && QByteArray(argv[1]) == "--smoke-test");
   // Loading the real scene normally restores the remembered host and starts
   // discovery. A packaging check must not use or change the user's profile.
   std::unique_ptr<QTemporaryDir> smokeProfile;
@@ -102,7 +114,7 @@ int main(int argc, char **argv) {
   if (!initializePluginRuntime(smoke || internalTest)) return 1;
   LauncherApplication a(argc, argv);
   a.setApplicationDisplayName("Tsuki");
-  a.setWindowIcon(QIcon(":/m7-settings/assets/tsuki.svg"));
+  a.setWindowIcon(QIcon(":/streaming-settings/assets/tsuki.svg"));
   const auto commandLine = a.arguments().mid(1);
 
   Discovery discovery(launcherBackendPath());
@@ -174,6 +186,8 @@ int main(int argc, char **argv) {
   auto args = commandLine;
   if (smoke)
     args.clear();
+  bool builtIn = recoverySmoke || args == QStringList{"--bundled-launcher"};
+  if (builtIn) args.clear();
   const auto cli = CliRequest::parse(args);
   if (!cli.valid) {
     qCritical("Usage: %s [--plugin-settings [ID] | pair [IP[:PORT]|--search] | "
@@ -188,16 +202,34 @@ int main(int argc, char **argv) {
   const auto uiDirectory = QDir(QCoreApplication::applicationDirPath() + "/core-plugins");
   // The trusted display shell and a native, package-selected scene both
   // occupy qrc:/. Remove the former before registering a native replacement.
-  if (!coreSandboxActive()) {
+  if (!coreSandboxActive() && !builtIn) {
     Q_CLEANUP_RESOURCE(ui);
   }
+  CoreUpdates coreUpdates(launcherBackendPath());
 #if defined(Q_OS_LINUX) || defined(TSUKI_ISOLATED_WINDOWS_LAUNCHER)
-  if (coreSandboxActive() && args.isEmpty()) {
+  if (coreSandboxActive() && args.isEmpty() && !builtIn) {
     const auto id = StreamingQt::launcherBindingId(uiDirectory);
-    if (!id.isEmpty() && id != "core.launcher-ui") {
+    const bool stock = id == "core.launcher-ui";
+    QDir sceneDirectory = uiDirectory;
+    QTemporaryDir snapshot;
+    bool selected = false;
+    if (stock && snapshot.isValid()) {
+      // A signed scene goes only to the offscreen sandbox. Linux snapshots
+      // these bytes into a private mount. Windows reselects in the companion.
+      QProcess verifier;
+      const auto path = snapshot.filePath(id + ".rcc");
+      verifier.setStandardOutputFile(path);
+      verifier.start(launcherBackendPath(), {"plugins", "launcher-scene"});
+      selected = verifier.waitForFinished(8000) && verifier.exitStatus() == QProcess::NormalExit &&
+                 !verifier.exitCode() && QFileInfo(path).size() > 0;
+#ifdef Q_OS_LINUX
+      sceneDirectory = QDir(snapshot.path());
+#endif
+    }
+    if (!id.isEmpty() && (!stock || selected)) {
       // Keep CLI/service grants, settings and the native window in this process.
       Isolated::SceneWindow window(c, discovery, smoke);
-      if (window.open(uiDirectory, id)) {
+      if (window.open(sceneDirectory, id)) {
         if (smoke) return 0;
         a.setLauncherWindow(&window);
         QQmlEngine editor;
@@ -206,19 +238,34 @@ int main(int argc, char **argv) {
         QObject::connect(&shortcut, &QShortcut::activated, &window, [&] {
           a.settings = settings.open(&window, {});
         });
+        bool recover = false;
+        QShortcut recovery(QKeySequence(Qt::Key_F10), &window);
+        QObject::connect(&recovery, &QShortcut::activated, &window, [&] {
+          if (window.sessionOwnsInput()) return;
+          recover = true;
+          a.exit(0);
+        });
         window.present();
-        const int result = runLauncher(a, c);
-        if (!window.failed()) return result;
+        coreUpdates.start();
+        const int result = runLauncher(a, c, launcherBackendPath());
+        if (!recover && !window.failed()) return result;
       }
-      // Missing dependencies or a failed worker must leave recovery available.
+      // Recovery uses the compiled scene and its own navigation defaults.
+      // A broken layout or input update must never block a rollback.
       if (smoke) return 1;
+      builtIn = true;
     }
   }
 #endif
-  const auto ui = coreSandboxActive() && !args.isEmpty() &&
-                           !StreamingQt::launcherBindingId(uiDirectory).isEmpty()
-                      ? StreamingQt::loadCompiledLauncherUi(launcherBackendPath())
-                      : StreamingQt::loadLauncherUi(uiDirectory, launcherBackendPath(), coreSandboxActive());
+  StreamingQt::LauncherUi ui;
+  if (builtIn) {
+    ui = {QUrl(QStringLiteral("qrc:/Main.qml")), QStringLiteral("core.launcher-ui"), {}};
+  } else if (coreSandboxActive() && !args.isEmpty() &&
+             !StreamingQt::launcherBindingId(uiDirectory).isEmpty()) {
+    ui = StreamingQt::loadCompiledLauncherUi(launcherBackendPath());
+  } else {
+    ui = StreamingQt::loadLauncherUi(uiDirectory, launcherBackendPath(), coreSandboxActive());
+  }
   if (ui.scene.isEmpty()) {
     qCritical().noquote() << "Missing or incompatible launcher-ui/1 provider in" << uiDirectory.path();
     if (smoke || !args.isEmpty()) return 1;
@@ -227,14 +274,13 @@ int main(int argc, char **argv) {
     QQmlApplicationEngine recovery;
     LauncherPreferences preferences(recovery, {}, LauncherDefaults::load());
     recovery.setInitialProperties({{"launcherPreferences", QVariant::fromValue(&preferences)}});
-    recovery.load(QUrl(QStringLiteral("qrc:/m7-settings/LauncherRecovery.qml")));
+    recovery.load(QUrl(QStringLiteral("qrc:/streaming-settings/LauncherRecovery.qml")));
     return recovery.rootObjects().isEmpty() ? 1 : a.exec();
   }
   Artwork artwork(launcherBackendPath());
   if (cli.properties.contains("serviceEndpoint"))
     artwork.configureService(cli.properties.value("serviceEndpoint").toString(), grant);
   QNetworkAccessManager releaseNetwork;
-  CoreUpdates coreUpdates(launcherBackendPath());
   QQmlApplicationEngine e;
   e.rootContext()->setContextProperty("coreUpdater", &coreUpdates);
   e.rootContext()->setContextProperty("artwork", &artwork);
@@ -284,5 +330,5 @@ int main(int argc, char **argv) {
     });
   if (!smoke)
     coreUpdates.start();
-  return runLauncher(a, c, launcherBackendPath());
+  return runLauncher(a, c, builtIn ? QString{} : launcherBackendPath());
 }

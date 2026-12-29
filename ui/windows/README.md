@@ -210,7 +210,7 @@ budget is an observed passing rate under a bounded test, not a link speed or
 playback guarantee. Packet pace is measured separately from the displayed image
 budget, at the rate/pace pair used in the probe.
 
-On Windows, build the adjacent `tsuki-pyro.dll` with
+On Windows, build the adjacent `streaming-client-pyro.dll` with
 `sdk/modules/client/pyro/build.cmd`. The [Linux Vulkan build](../../docs/linux-runbook.md#compare-pyrowave-decoding-on-steam-deck)
 uses the linked SDK decoder. Both can benchmark generated SDR workloads in
 4:2:0 and 4:4:4. The benchmark measures Vulkan parsing, decoding and readback.
@@ -235,7 +235,7 @@ python3 scripts/check-local-audio.py target/debug/tsuki
 QT_QPA_PLATFORM=offscreen qmltestrunner -import sdk/client/qml -input ui/windows/tests
 # Managed library, process wire and persistence checks (also exercises a disposable real companion):
 project="$PWD/ui/windows/tests/bridge.pro"; build=$(mktemp -d); backend="$PWD/target/debug/tsuki"
-(cd "$build" && qmake6 "$project" && make && M7_TEST_PLUGIN_BACKEND="$backend" ./bridge)
+(cd "$build" && qmake6 "$project" && make && STREAMING_TEST_PLUGIN_BACKEND="$backend" ./bridge)
 # Real plugin UI, signed HTTPS fixture, virtual SDL gamepad, pointer and keyboard:
 bash scripts/test-plugin-library.sh
 # Qt Quick Test with real shell routing and fake pointer/keyboard/pad devices:

@@ -28,13 +28,13 @@ class LibraryBridgeTest : public QObject {
   }
 private slots:
   void initTestCase() { QStandardPaths::setTestModeEnabled(true); }
-#ifdef TSUKI_NO_LAUNCH_PLUGIN
+#ifdef STREAMING_NO_LAUNCH_PLUGIN
   void libraryWithoutLaunchProvider() {
     QTemporaryDir tmp;
     QVERIFY(tmp.isValid());
     const auto exe = tmp.filePath("backend");
     QVERIFY(write(exe, R"SH(#!/bin/sh
-test "$1" = ui-library-v3 && test -z "$TSUKI_LIBRARY_FEATURES" || exit 1
+test "$1" = ui-library-v3 && test -z "$STREAMING_LIBRARY_FEATURES" || exit 1
 printf 'host 61 5043 0\nmeta 0 48084 1 0     1\n42 0 41\n'
 )SH", true));
     Client client(exe);
@@ -99,7 +99,7 @@ esac
     QVERIFY(write(exe, R"SH(#!/bin/sh
 case "$1" in
   ui-library-v3)
-    test "$TSUKI_LIBRARY_FEATURES" = 1 || exit 4
+    test "$STREAMING_LIBRARY_FEATURES" = 1 || exit 4
     cat "$0.reply";;
   stream)
     case "$4" in
@@ -192,9 +192,9 @@ esac
     c.forgetPc("example:room");
   }
   void providerPlayback() {
-    const auto backend = qEnvironmentVariable("M7_TEST_STREAM_BACKEND");
+    const auto backend = qEnvironmentVariable("STREAMING_TEST_STREAM_BACKEND");
     if (backend.isEmpty())
-      QSKIP("Run sdk/runtime/tests/test-stream-providers.py with M7_TEST_STREAM_BRIDGE");
+      QSKIP("Run sdk/runtime/tests/test-stream-providers.py with STREAMING_TEST_STREAM_BRIDGE");
     Client client(backend);
     const QString address = "example:room";
     QSignalSpy done(&client, &Client::done), snapshot(&client, &Client::snapshot),
@@ -579,7 +579,7 @@ cat "$0.reply"
         write(reply,
               R"({"ok":false,"code":"conflict","message":"Choose one filter."})"
               "\n"));
-    plugins.run("install", {"tsuki:collection", "example.tone"});
+    plugins.run("install", {"streaming:collection", "example.tone"});
     QTRY_VERIFY(!plugins.busy());
     QVERIFY(!plugins.ok());
     QCOMPARE(plugins.action(), "install");
@@ -670,7 +670,7 @@ cat "$0.reply"
       QCOMPARE(log.readAll(), expected.join('\n').toUtf8() + '\n');
     };
     for (const QString &channel : QStringList{"stable", "pre-release"})
-      call("channel", {id, "tsuki:collection", channel}, {id, "tsuki:collection", channel});
+      call("channel", {id, "streaming:collection", channel}, {id, "streaming:collection", channel});
     for (const QString &selector : QStringList{"zip", "zip-prerelease"}) {
       call("install-release", {url, selector, pin, id}, {path, selector, pin, id});
       for (const auto &invalid : QStringList{"file://remote/data.zip", "file:///bad%00path.zip", "file:///other.txt"}) {
@@ -678,7 +678,7 @@ cat "$0.reply"
         QCOMPARE(manager.code(), QString("invalid_arguments"));
       }
     }
-    manager.run("channel", {id, "tsuki:collection", "zip-prerelease"});
+    manager.run("channel", {id, "streaming:collection", "zip-prerelease"});
     QCOMPARE(manager.code(), QString("invalid_arguments"));
   }
   void pluginProgressAndCancellation() {
@@ -705,7 +705,7 @@ cat "$0.reply"
     QCOMPARE(plugins.code(), "cancelled");
     QVERIFY(!plugins.ok());
     QVERIFY(plugins.preview().isEmpty());
-    plugins.run("install", {"tsuki:collection", "example.one"});
+    plugins.run("install", {"streaming:collection", "example.one"});
     QTRY_COMPARE(plugins.phase(), "verifying");
     QCOMPARE(plugins.percent(), 50);
     plugins.cancel();
@@ -826,9 +826,9 @@ esac
     reject("revision", "stale");
   }
   void realPluginBackend() {
-    const auto backend = qEnvironmentVariable("M7_TEST_PLUGIN_BACKEND");
+    const auto backend = qEnvironmentVariable("STREAMING_TEST_PLUGIN_BACKEND");
     if (backend.isEmpty())
-      QSKIP("Set M7_TEST_PLUGIN_BACKEND to the built tsuki executable");
+      QSKIP("Set STREAMING_TEST_PLUGIN_BACKEND to the built tsuki executable");
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
     // Run the actual binary in a disposable portable package, never against
@@ -852,7 +852,7 @@ esac
           {"contract", "video-draw/1"}, {"claims", QJsonArray{"picture.view"}}}).toJson()));
       QVERIFY(write(dir.filePath("core-plugins/" + name + ".so"), "x"));
     }
-    const QString id = "tsuki.shadow-lift", repo = "tsuki:collection";
+    const QString id = "tsuki.shadow-lift", repo = "streaming:collection";
     expectSuccess(plugins, "state");
     QVERIFY(plugins.loaded());
     const auto archive = dir.filePath("Invalid plugin.zip");

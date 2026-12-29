@@ -17,11 +17,11 @@ namespace Isolated {
 inline bool start(QProcess &process, const QDir &core, const QString &id, bool smoke) {
   static const QRegularExpression allowed(
       QStringLiteral(R"(\Acore\.launcher-ui(?:\.[a-z][a-z0-9-]*)+\z)"));
-  if (!core.isAbsolute() || id.size() > 64 || !allowed.match(id).hasMatch()) return false;
+  if (!core.isAbsolute() || id.size() > 64 || (id != "core.launcher-ui" && !allowed.match(id).hasMatch())) return false;
 #ifdef Q_OS_LINUX
   QByteArray bootstrap;
   for (const auto *name : {"encoder.py", "process_filter.py", "isolated/launch.py"}) {
-    QFile file(QStringLiteral(":/m7-settings/") + QString::fromLatin1(name));
+    QFile file(QStringLiteral(":/streaming-settings/") + QString::fromLatin1(name));
     if (!file.open(QFile::ReadOnly)) return false;
     bootstrap += file.readAll() + '\n';
     if (file.error() != QFileDevice::NoError) return false;
@@ -40,7 +40,12 @@ inline bool start(QProcess &process, const QDir &core, const QString &id, bool s
   const auto directory = QFileInfo(program).absolutePath();
   QProcessEnvironment env;
   env.insert("PATH", QDir::toNativeSeparators(directory));
-  env.insert("M7_CORE_SANDBOX", "on");
+  env.insert("STREAMING_CORE_SANDBOX", "on");
+  if (qEnvironmentVariableIsSet("LOCALAPPDATA"))
+    env.insert("LOCALAPPDATA", qEnvironmentVariable("LOCALAPPDATA"));
+  // Only the trusted companion receives the operator's config location.
+  if (id == "core.launcher-ui" && qEnvironmentVariableIsSet("STREAMING_MODULES"))
+    env.insert("STREAMING_MODULES", qEnvironmentVariable("STREAMING_MODULES"));
   process.setProcessEnvironment(env);
   process.setWorkingDirectory(directory);
   process.start(program, {smoke ? "--isolated-launcher-smoke" : "--isolated-launcher", id});

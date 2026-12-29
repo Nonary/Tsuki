@@ -545,24 +545,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "moonlight-launch-sdk"
-version = "1.0.0"
-dependencies = [
- "serde",
- "serde_json",
- "vibeshine-sdk",
-]
-
-[[package]]
-name = "moonlight-multiseat"
-version = "1.0.0"
-dependencies = [
- "moonlight-launch-sdk",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "nix"
 version = "0.32.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1030,35 +1012,95 @@ dependencies = [
 ]
 
 [[package]]
-name = "stream-compat"
-version = "0.1.0"
-
-[[package]]
 name = "streaming-abi"
 version = "0.1.0"
 dependencies = [
  "cc",
- "getrandom 0.4.3",
  "libc",
  "roxmltree",
  "serde",
  "serde_json",
- "stream-compat",
- "streaming-client",
- "streaming-host-services",
- "streaming-plugins",
+ "streaming-client-plugins",
+ "streaming-client-runtime",
+ "streaming-client-sdk",
+ "streaming-compat",
  "streaming-updates",
- "tsuki-sdk",
- "vibeshine-network-reporting",
- "vibeshine-portable",
- "vibeshine-portable-session",
- "vibeshine-sdk",
- "vibeshine-sdk-sandbox",
- "vibeshine-sdk-security",
 ]
 
 [[package]]
-name = "streaming-client"
+name = "streaming-client-decode"
+version = "0.1.0"
+dependencies = [
+ "libloading",
+ "streaming-updates",
+]
+
+[[package]]
+name = "streaming-client-hud"
+version = "0.1.0"
+dependencies = [
+ "libloading",
+ "streaming-client-sdk",
+ "streaming-updates",
+]
+
+[[package]]
+name = "streaming-client-input"
+version = "0.1.0"
+dependencies = [
+ "libloading",
+ "serde_json",
+ "streaming-updates",
+]
+
+[[package]]
+name = "streaming-client-launch-sdk"
+version = "1.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "streaming-client-sdk",
+]
+
+[[package]]
+name = "streaming-client-multiseat"
+version = "1.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "streaming-client-launch-sdk",
+]
+
+[[package]]
+name = "streaming-client-plugins"
+version = "1.0.0"
+dependencies = [
+ "cc",
+ "flate2",
+ "hex",
+ "libc",
+ "openssl",
+ "roxmltree",
+ "rustix",
+ "semver",
+ "serde",
+ "serde_json",
+ "streaming-client-decode",
+ "streaming-client-hud",
+ "streaming-client-input",
+ "streaming-client-launch-sdk",
+ "streaming-client-sdk",
+ "streaming-redirection",
+ "streaming-security",
+ "streaming-updates",
+ "tempfile",
+ "ureq",
+ "windows-sys 0.61.2",
+ "zip",
+]
+
+[[package]]
+name = "streaming-client-runtime"
 version = "1.0.0"
 dependencies = [
  "cc",
@@ -1068,8 +1110,6 @@ dependencies = [
  "httparse",
  "libc",
  "mdns-sd",
- "moonlight-launch-sdk",
- "moonlight-multiseat",
  "openssl",
  "pkg-config",
  "qrcode",
@@ -1080,83 +1120,52 @@ dependencies = [
  "serde",
  "serde_json",
  "socket2",
- "stream-compat",
- "streaming-decode",
- "streaming-hud",
+ "streaming-client-decode",
+ "streaming-client-hud",
+ "streaming-client-input",
+ "streaming-client-launch-sdk",
+ "streaming-client-multiseat",
+ "streaming-client-plugins",
+ "streaming-client-sdk",
+ "streaming-compat",
  "streaming-input",
- "streaming-plugins",
  "streaming-redirection",
+ "streaming-sandbox",
+ "streaming-security",
  "streaming-usbip",
  "tempfile",
- "tsuki-sdk",
- "vibeshine-sdk-sandbox",
- "vibeshine-sdk-security",
  "windows",
  "windows-sys 0.61.2",
  "zip",
 ]
 
 [[package]]
-name = "streaming-decode"
+name = "streaming-client-sdk"
 version = "0.1.0"
 dependencies = [
- "libloading",
- "streaming-updates",
+ "semver",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
-name = "streaming-host-services"
+name = "streaming-compat"
 version = "0.1.0"
-dependencies = [
- "vibeshine-network-reporting",
- "vibeshine-sdk",
-]
 
 [[package]]
-name = "streaming-hud"
-version = "0.1.0"
+name = "streaming-host-sdk"
+version = "0.7.0"
 dependencies = [
- "libloading",
- "streaming-updates",
- "tsuki-sdk",
+ "rustix",
+ "semver",
+ "serde",
+ "serde_json",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "streaming-input"
 version = "0.1.0"
-dependencies = [
- "libloading",
- "serde_json",
- "streaming-updates",
-]
-
-[[package]]
-name = "streaming-plugins"
-version = "1.0.0"
-dependencies = [
- "cc",
- "flate2",
- "hex",
- "libc",
- "moonlight-launch-sdk",
- "openssl",
- "roxmltree",
- "rustix",
- "semver",
- "serde",
- "serde_json",
- "streaming-decode",
- "streaming-hud",
- "streaming-input",
- "streaming-redirection",
- "streaming-updates",
- "tempfile",
- "ureq",
- "vibeshine-sdk",
- "vibeshine-sdk-security",
- "windows-sys 0.61.2",
- "zip",
-]
 
 [[package]]
 name = "streaming-redirection"
@@ -1168,11 +1177,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "streaming-sandbox"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+ "serde",
+ "serde_json",
+ "streaming-host-sdk",
+ "streaming-worker-windows",
+]
+
+[[package]]
 name = "streaming-sdk"
 version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "streaming-security"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "streaming-host-sdk",
 ]
 
 [[package]]
@@ -1194,6 +1222,14 @@ name = "streaming-usbip"
 version = "0.1.0"
 dependencies = [
  "rustix",
+]
+
+[[package]]
+name = "streaming-worker-windows"
+version = "0.1.0"
+dependencies = [
+ "streaming-host-sdk",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1271,15 +1307,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tsuki-sdk"
-version = "0.1.0"
-dependencies = [
- "semver",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1349,61 +1376,6 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
-
-[[package]]
-name = "vibeshine-network-reporting"
-version = "0.1.0"
-
-[[package]]
-name = "vibeshine-portable"
-version = "1.0.0"
-
-[[package]]
-name = "vibeshine-portable-session"
-version = "1.0.0"
-dependencies = [
- "vibeshine-portable",
- "vibeshine-sdk",
-]
-
-[[package]]
-name = "vibeshine-sdk"
-version = "0.7.0"
-dependencies = [
- "rustix",
- "semver",
- "serde",
- "serde_json",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "vibeshine-sdk-sandbox"
-version = "0.1.0"
-dependencies = [
- "rustix",
- "serde",
- "serde_json",
- "vibeshine-sdk",
- "vibeshine-sdk-security",
- "vibeshine-worker-windows",
-]
-
-[[package]]
-name = "vibeshine-sdk-security"
-version = "0.1.0"
-dependencies = [
- "serde",
- "vibeshine-sdk",
-]
-
-[[package]]
-name = "vibeshine-worker-windows"
-version = "0.1.0"
-dependencies = [
- "vibeshine-sdk",
- "windows-sys 0.61.2",
-]
 
 [[package]]
 name = "walkdir"

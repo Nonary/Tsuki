@@ -15,7 +15,7 @@ namespace Isolated {
 inline bool confined() {
   return ::prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) == 1 &&
          ::prctl(PR_GET_SECCOMP, 0, 0, 0, 0) == 2 &&
-         qgetenv("M7_CORE_SANDBOX") == "on" && qgetenv("QT_QPA_PLATFORM") == "offscreen";
+         qgetenv("STREAMING_CORE_SANDBOX") == "on" && qgetenv("QT_QPA_PLATFORM") == "offscreen";
 }
 
 inline QString sceneFile() {

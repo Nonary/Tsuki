@@ -30,7 +30,7 @@ try {
         $start.WorkingDirectory = $dir
         $start.Arguments = $Arguments
         $start.UseShellExecute = $false
-        $start.EnvironmentVariables['M7_CORE_SANDBOX'] = if ($Native) { 'off' } else { 'on' }
+        $start.EnvironmentVariables['STREAMING_CORE_SANDBOX'] = if ($Native) { 'off' } else { 'on' }
         $start.RedirectStandardError = $true
         $start.RedirectStandardOutput = $true
         $proc = [Diagnostics.Process]::Start($start)

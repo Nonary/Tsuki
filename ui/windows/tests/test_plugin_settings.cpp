@@ -17,7 +17,7 @@ class PluginSettingsTest : public QObject {
     return {};
   }
   static void screenshot(QQuickWindow *window, QString name) {
-    const auto out = qEnvironmentVariable("M7_TEST_SETTINGS_FRAMES");
+    const auto out = qEnvironmentVariable("STREAMING_TEST_SETTINGS_FRAMES");
     if (out.isEmpty()) return;
     QTest::qWait(80);
     QVERIFY(window->grabWindow().save(QDir(out).filePath(name + ".png")));
@@ -25,8 +25,8 @@ class PluginSettingsTest : public QObject {
 
 private slots:
   void editFromHost() {
-    const auto backend = qEnvironmentVariable("M7_TEST_PLUGIN_BACKEND");
-    QVERIFY2(!backend.isEmpty(), "Set M7_TEST_PLUGIN_BACKEND to the built tsuki executable");
+    const auto backend = qEnvironmentVariable("STREAMING_TEST_PLUGIN_BACKEND");
+    QVERIFY2(!backend.isEmpty(), "Set STREAMING_TEST_PLUGIN_BACKEND to the built tsuki executable");
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
 #ifdef Q_OS_WIN
@@ -51,7 +51,7 @@ private slots:
     QQmlEngine engine;
     PluginSettingsHost host(engine, manager);
     const QString managed = "tsuki.shadow-lift";
-    manager.run("install", {"tsuki:collection", managed});
+    manager.run("install", {"streaming:collection", managed});
     QTRY_VERIFY(!manager.busy());
     QVERIFY2(manager.ok(), qPrintable(manager.message()));
     auto *w = qobject_cast<QQuickWindow *>(host.open(nullptr, id));

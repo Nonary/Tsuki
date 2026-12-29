@@ -185,7 +185,7 @@ def main():
                 print(f'{endpoint:14} {name:19} {loss/n:12.1f} {covered/n:9.1%} {offset/n:23.1f}')
         if args.save_model:
             with args.save_model.open('x', encoding='utf-8') as out:
-                json.dump(dict(contract='m7-next-frame-quantile/1', fps=args.fps, quantile=Q,
+                json.dump(dict(contract='streaming-next-frame-quantile/1', fps=args.fps, quantile=Q,
                                features=FEATURES, endpoints=ENDPOINTS, weights=model.weights,
                                training_pairs=model.seen), out, indent=2, allow_nan=False)
                 out.write('\n')

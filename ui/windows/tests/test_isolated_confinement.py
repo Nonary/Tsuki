@@ -20,7 +20,7 @@ int main(int argc, char **argv) {
   if (argc > 1 && QByteArray(argv[1]) == "--isolated-scene") {
     QGuiApplication app(argc, argv);
     if (app.applicationFilePath() != "/app/tsuki-launcher" ||
-        app.platformName() != "offscreen" || qgetenv("M7_CORE_SANDBOX") != "on" ||
+        app.platformName() != "offscreen" || qgetenv("STREAMING_CORE_SANDBOX") != "on" ||
         qEnvironmentVariableIsSet("LAUNCHER_TEST_PRIVATE") ||
         prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) != 1 ||
         prctl(PR_GET_SECCOMP, 0, 0, 0, 0) != 2) return 11;

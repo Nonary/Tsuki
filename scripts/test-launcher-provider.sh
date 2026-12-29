@@ -25,7 +25,7 @@ reject() {
 "$work/tsuki-launcher" --test-artwork
 # The default must require the worker, ignore shell opt-outs, and work even
 # if the native sidecar is removed. Native mode requires the actual sidecar.
-M7_CORE_SANDBOX=off reject run
+STREAMING_CORE_SANDBOX=off reject run
 native
 cat > "$work/tsuki" <<'PY'
 #!/usr/bin/env python3
@@ -34,7 +34,7 @@ assert sys.argv[1:] == ["plugins", "launcher-layout"]
 assert sys.stdin.buffer.read() == b"launcher-ui/1\n"
 # Correct length and tag, but the worker omitted Diagnostics or chose
 # an unsupported display mode.
-layout = bytearray(b"M7UI1") + bytes([0, 1, 2, 1, 2, 0, 0, 2, *range(9)] + [0] * 18)
+layout = bytearray(b"STUI1") + bytes([0, 1, 2, 1, 2, 0, 0, 2, *range(9)] + [0] * 18)
 if os.getenv("BAD_MODE"):
     layout[-1] = 3
 else:
@@ -49,7 +49,7 @@ run
 rm "$work/core-plugins/core.launcher-ui.rcc"
 run
 reject native
-# The gallery imports Moonlight.Ui from the host with the stock scene absent.
+# The gallery imports Streaming.Ui from the host with the stock scene absent.
 "$(qmake6 -query QT_INSTALL_LIBEXECS)/rcc" --binary "$examples/gallery/scene.qrc" -o "$work/core-plugins/core.launcher-ui.gallery.rcc"
 cp "$examples/gallery/launcher-ui.json" "$work/core-plugins/"
 run
@@ -84,8 +84,8 @@ for request in '{}' '{"level":"user"}' '{"level":"user","required":[],"optional"
     write_launcher_binding core.launcher-ui launcher-ui/1 "$request"; run
 done
 for request in null '[]' '{"level":"root"}' '{"level":"admin"}' '{"required":null}' '{"unknown":true}' \
-               '{"required":[{"interface":"vibeshine.worker","major":1,"operation":"gpu"}]}' \
-               '{"optional":[{"interface":"vibeshine.worker","major":1,"operation":"network"}]}'; do
+               '{"required":[{"interface":"streaming.worker","major":1,"operation":"gpu"}]}' \
+               '{"optional":[{"interface":"streaming.worker","major":1,"operation":"network"}]}'; do
     write_launcher_binding core.launcher-ui.test launcher-ui/1 "$request"; reject run; reject native
     write_launcher_binding core.launcher-ui launcher-ui/1 "$request"; reject run
 done
@@ -95,7 +95,7 @@ write_launcher_binding ../core-plugins/core.launcher-ui.test launcher-ui/1; reje
 # Exercise native scene replacement only in an explicitly opted-out profile.
 (
     touch portable.dat
-    ./tsuki plugins manage install tsuki:collection tsuki.shadow-lift >install.jsonl
+    ./tsuki plugins manage install streaming:collection tsuki.shadow-lift >install.jsonl
     # The editor is also available with a broken launcher binding and no stock RCC.
     ./tsuki-launcher --test-plugin-settings
     # Exercise the published example unchanged, including its own preference.
@@ -109,7 +109,7 @@ write_launcher_binding ../core-plugins/core.launcher-ui.test launcher-ui/1; reje
     # delegates to the built-in editor. The editor issues an independent read.
     cat > Main.qml <<'QML'
 import QtQuick
-import Moonlight.Ui 1.0 as Ui
+import Streaming.Ui 1.0 as Ui
 Window {
     id: app
     width: 540; height: 420

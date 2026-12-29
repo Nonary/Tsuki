@@ -6,7 +6,7 @@
   },
   "modules": [
     {
-      "id": "client.input-policy",
+      "id": "client.input.policy",
       "contract": "client-input-policy/1",
       "targets": [
         "x86_64-unknown-linux-gnu",
@@ -17,14 +17,14 @@
       ]
     },
     {
-      "id": "client.launcher-input",
+      "id": "client.launcher.input",
       "contract": "launcher-input/1",
       "targets": [
         "x86_64-unknown-linux-gnu"
       ]
     },
     {
-      "id": "core.launcher-ui",
+      "id": "client.launcher.ui",
       "contract": "launcher-ui/1",
       "targets": [
         "x86_64-unknown-linux-gnu",
@@ -35,19 +35,184 @@
       ]
     },
     {
-      "id": "client.vrr",
+      "id": "client.video.pacing",
       "contract": "video-pacing/1",
       "targets": [
         "x86_64-unknown-linux-gnu"
       ]
     },
     {
-      "id": "client.frame-repair",
+      "id": "client.video.repair",
       "contract": "video-repair/1",
       "targets": [
         "x86_64-unknown-linux-gnu",
         "x86_64-pc-windows-msvc",
         "x86_64-pc-windows-gnu"
+      ]
+    },
+    {
+      "id": "client.worker.launcher-ui",
+      "contract": "client-worker/3",
+      "targets": [
+        "x86_64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-pc-windows-gnu"
+      ]
+    },
+    {
+      "id": "client.worker.launcher-input",
+      "contract": "client-worker/3",
+      "targets": [
+        "x86_64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-pc-windows-gnu"
+      ]
+    },
+    {
+      "id": "client.worker.input-policy",
+      "contract": "client-worker/3",
+      "targets": [
+        "x86_64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-pc-windows-gnu"
+      ]
+    },
+    {
+      "id": "client.worker.video-decoder",
+      "contract": "client-worker/3",
+      "targets": [
+        "x86_64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-pc-windows-gnu"
+      ]
+    },
+    {
+      "id": "client.worker.sdl-render",
+      "contract": "client-worker/3",
+      "targets": [
+        "x86_64-unknown-linux-gnu"
+      ]
+    },
+    {
+      "id": "client.worker.grayscale",
+      "contract": "client-worker/3",
+      "targets": [
+        "x86_64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-pc-windows-gnu"
+      ]
+    },
+    {
+      "id": "client.worker.hud",
+      "contract": "client-worker/3",
+      "targets": [
+        "x86_64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-pc-windows-gnu"
+      ]
+    },
+    {
+      "id": "client.worker.vrr",
+      "contract": "client-worker/3",
+      "targets": [
+        "x86_64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-pc-windows-gnu"
+      ]
+    },
+    {
+      "id": "client.worker.video-repair.fsr3",
+      "contract": "client-worker/3",
+      "targets": [
+        "x86_64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-pc-windows-gnu"
+      ]
+    },
+    {
+      "id": "client.worker.opus-sdl",
+      "contract": "client-worker/3",
+      "targets": [
+        "x86_64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-pc-windows-gnu"
+      ]
+    },
+    {
+      "id": "client.worker.common-c",
+      "contract": "client-worker/3",
+      "targets": [
+        "x86_64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-pc-windows-gnu"
+      ]
+    },
+    {
+      "id": "client.worker.host-provider.gamestream",
+      "contract": "client-worker/3",
+      "targets": [
+        "x86_64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-pc-windows-gnu"
+      ]
+    },
+    {
+      "id": "client.worker.session-provider.gamestream",
+      "contract": "client-worker/3",
+      "targets": [
+        "x86_64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-pc-windows-gnu"
+      ]
+    },
+    {
+      "id": "client.worker.sdl-desktop",
+      "contract": "client-worker/3",
+      "targets": [
+        "x86_64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-pc-windows-gnu"
+      ]
+    },
+    {
+      "id": "client.worker.sdl-gamepad",
+      "contract": "client-worker/3",
+      "targets": [
+        "x86_64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-pc-windows-gnu"
+      ]
+    },
+    {
+      "id": "client.worker.multiseat",
+      "contract": "client-worker/3",
+      "targets": [
+        "x86_64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-pc-windows-gnu"
+      ]
+    },
+    {
+      "id": "client.worker.dxgi-render",
+      "contract": "client-worker/3",
+      "targets": [
+        "x86_64-pc-windows-msvc",
+        "x86_64-pc-windows-gnu"
+      ]
+    },
+    {
+      "id": "client.worker.xinput",
+      "contract": "client-worker/3",
+      "targets": [
+        "x86_64-pc-windows-msvc",
+        "x86_64-pc-windows-gnu"
+      ]
+    },
+    {
+      "id": "client.worker.stereo-worker",
+      "contract": "client-worker/3",
+      "targets": [
+        "x86_64-unknown-linux-gnu"
       ]
     }
   ]

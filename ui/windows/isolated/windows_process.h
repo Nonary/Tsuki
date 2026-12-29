@@ -41,7 +41,7 @@ inline bool confined() {
       GetTokenInformation(token, TokenIntegrityLevel, &integrity, sizeof integrity, &size) &&
       IsWellKnownSid(integrity.label.Label.Sid, WinLowLabelSid);
   CloseHandle(token);
-  return isolated && qputenv("M7_CORE_SANDBOX", "on") &&
+  return isolated && qputenv("STREAMING_CORE_SANDBOX", "on") &&
          qputenv("QT_QPA_PLATFORM", "offscreen") && qputenv("QT_QUICK_BACKEND", "software") &&
          qputenv("QT_QUICK_CONTROLS_STYLE", "Basic") &&
          qputenv("QSG_RENDER_LOOP", "basic") && qputenv("QML_DISABLE_DISK_CACHE", "1") &&

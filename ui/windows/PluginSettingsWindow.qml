@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Moonlight.Ui 1.0 as Ui
+import Streaming.Ui 1.0 as Ui
 import QtQuick.Templates as T
 
 // No Main.qml, navigation stack, discovery or pairing dependency. This window

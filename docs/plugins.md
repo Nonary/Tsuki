@@ -78,7 +78,7 @@ python3 examples/plugins/make-invert.py "$work/invert"
 openssl genpkey -algorithm Ed25519 -out "$work/private.pem"
 openssl pkey -in "$work/private.pem" -pubout -out "$work/publisher.pem"
 openssl pkeyutl -sign -rawin -inkey "$work/private.pem" \
-    -in "$work/invert/module.m7" -out "$work/invert/module.sig"
+    -in "$work/invert/module.stream" -out "$work/invert/module.sig"
 target/debug/tsuki plugins verify "$work/invert" "$work/publisher.pem"
 scripts/make-video-fixture.sh "$work/clip"
 SDL_VIDEODRIVER=dummy target/debug/tsuki video-fixture "$work/clip" \
@@ -101,12 +101,12 @@ after startup does not change an active session. For the explicit directory flag
 
 ## Package contract
 
-A local directory contains `module.m7` and `module.sig` (raw 64-byte Ed25519
-signature over **all** of `module.m7`). The module begins with three ASCII
+A local directory contains `module.stream` and `module.sig` (raw 64-byte Ed25519
+signature over **all** of `module.stream`). The module begins with three ASCII
 lines, each terminated by LF (no CR or BOM):
 
 ```text
-tsuki-module/1
+streaming-module/1
 <contract>
 <id>
 ```
@@ -126,5 +126,5 @@ To make the unsigned face swap example in a Bash shell, then sign as above:
 
 ```sh
 mkdir "$work/swap"
-printf 'tsuki-module/1\ncontroller/face-map/1\nexample.swap\n\001\000\003\002' > "$work/swap/module.m7"
+printf 'streaming-module/1\ncontroller/face-map/1\nexample.swap\n\001\000\003\002' > "$work/swap/module.stream"
 ```

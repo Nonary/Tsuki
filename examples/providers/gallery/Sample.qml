@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
-import Moonlight.Ui 1.0 as Ui
+import Streaming.Ui 1.0 as Ui
 
 Ui.Panel {
     id: sample

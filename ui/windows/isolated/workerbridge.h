@@ -272,6 +272,7 @@ signals:
   void done(bool ok);
   // The trusted launcher handles pairing and diagnostics itself.
   void pairingPin(QString pin);
+  void pairingQr(QString modules, int side);
   void exported(bool ok, QString result);
 };
 

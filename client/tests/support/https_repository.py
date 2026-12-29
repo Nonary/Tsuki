@@ -33,7 +33,7 @@ def prepare(root):
     # with certificate verification disabled exercises the release TLS stack.
     key = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-noenc"]
     openssl("req", "-x509", *key, "-keyout", "ca.key", "-out", "ca.pem", "-days", "1",
-            "-subj", "/CN=M7 ephemeral test CA", "-addext", "basicConstraints=critical,CA:TRUE",
+            "-subj", "/CN=the client ephemeral test CA", "-addext", "basicConstraints=critical,CA:TRUE",
             "-addext", "keyUsage=critical,keyCertSign,cRLSign")
     openssl("req", "-new", *key, "-keyout", "server.key", "-out", "server.csr", "-subj", "/CN=localhost")
     (root / "server.ext").write_text("basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n"
@@ -52,11 +52,11 @@ def prepare(root):
         def contrast(v, limit):
             return max(0, min(limit, v + (2 * v - limit) * serial // 16))
 
-        data = f"tsuki-module/1\n{contract}\n{plugin_id}\n".encode()
+        data = f"streaming-module/1\n{contract}\n{plugin_id}\n".encode()
         data += bytes(contrast(v, 255) for v in range(256))
         data += b"".join(struct.pack("<H", contrast(v, 1023)) for v in range(1024))
         digest = hashlib.sha256(data).hexdigest()
-        artifact = f"/artifacts/{digest}.m7"
+        artifact = f"/artifacts/{digest}.stream"
         artifacts[artifact] = data
         artifacts[f"/artifacts/{digest}.sig"] = sign(data)
         manifest = {

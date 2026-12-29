@@ -2,7 +2,7 @@
 
 A repository is a static HTTPS directory, not an executable plugin server. This example builds one containing **Luma Negative**, a signed 8/10-bit video filter. You need Python 3.9+, OpenSSL 3 or later, and a private Ed25519 signing key that **you** control. No signing key is included here. Neither building the client nor installing a plugin requires a private key.
 
-Upload `tsuki-plugins.zip` from the example below as a GitHub release asset. Publish the fingerprint separately. Mark preview builds as prereleases in GitHub. Increment the catalog serial across both channels, keeping plugin versions monotonic. If the release includes multiple ZIPs, give just one a name containing `tsuki`. A flat release containing `index.json` and each digest-named `.m7` and `.sig` file also works and takes precedence.
+Upload `tsuki-plugins.zip` from the example below as a GitHub release asset. Publish the fingerprint separately. Mark preview builds as prereleases in GitHub. Increment the catalog serial across both channels, keeping plugin versions monotonic. If the release includes multiple ZIPs, give just one a name containing `tsuki`. A flat release containing `index.json` and each digest-named `.stream` and `.sig` file also works and takes precedence.
 
 ## Build a release
 
@@ -25,11 +25,11 @@ The last command prints the SHA-256 fingerprint of the **raw** 32-byte Ed25519 p
 site-1/
   index.json
   artifacts/
-    <64 lowercase hex SHA-256 digits>.m7
+    <64 lowercase hex SHA-256 digits>.stream
     <same digest>.sig
 ```
 
-To create your own collection, copy `example-catalog.json`, choose your own publisher and stable lowercase plugin IDs (never `core.*`), and supply `<id>/module.m7` for each stable descriptor. To offer a preview alongside it, add a second descriptor with the same ID, a newer version such as `1.1.0-rc.1` and a separate `<id>/pre-release.m7` file. Each channel accepts at most one entry per ID. Set real names, concise descriptions, fuller plain-text details, a symbolic icon, a category and a semantic version. No file paths or remote artwork links are taken from the catalog. Use `platforms: []` for a portable luma LUT or `["linux", "windows"]` for a controller map supporting both platforms. Use `source` to identify each plugin by its GitHub repository or JSON binding. Declare required and optional GitHub URLs as version maps in `dependencies` and `optionalDependencies`. Each managed operation still accepts a single data plugin.
+To create your own collection, copy `example-catalog.json`, choose your own publisher and stable lowercase plugin IDs (never `core.*`), and supply `<id>/module.stream` for each stable descriptor. To offer a preview alongside it, add a second descriptor with the same ID, a newer version such as `1.1.0-rc.1` and a separate `<id>/pre-release.stream` file. Each channel accepts at most one entry per ID. Set real names, concise descriptions, fuller plain-text details, a symbolic icon, a category and a semantic version. No file paths or remote artwork links are taken from the catalog. Use `platforms: []` for a portable luma LUT or `["linux", "windows"]` for a controller map supporting both platforms. Use `source` to identify each plugin by its GitHub repository or JSON binding. Declare required and optional GitHub URLs as version maps in `dependencies` and `optionalDependencies`. Each managed operation still accepts a single data plugin.
 
 [`make-collection.py`](make-collection.py) demonstrates both operation contracts, including a **strength** setting (`kind: "integer"`, 0–100) for a LUT. 0 is identity; 100 is the full signed curve. Do not declare settings the host cannot bind to a real operation. See the [package contract](../../docs/plugins.md#package-contract) for module header and payload layouts. The publisher checks these two v1 layouts; the client's catalog validator is authoritative for compatibility.
 
@@ -77,12 +77,12 @@ For a planned rotation, set `--key` to the **new** Ed25519 private key, add `--p
 
 - `index.json` contains `key` (raw 32-byte Ed25519 public key, lowercase hex), `signature` (64-byte Ed25519 signature, lowercase hex), `catalog` (**a JSON string**, not a nested object), and optionally `rotation` (64-byte signature, lowercase hex). Caps: 512 KiB envelope and 256 KiB catalog text.
 - Sign the exact UTF-8 bytes of the decoded `catalog` string. There is **no canonicalization**, pre-hash, BOM or implicit final newline. The JSON *inside* that string is `{schema:1, serial, name, description, plugins:[...]}`. The signature authenticates all descriptor fields, including `sha256`.
-- `artifacts/<sha256>.m7` is the complete data-only module (up to 2,560 bytes); hash **all** bytes, header included. `artifacts/<sha256>.sig` is **64 raw binary bytes**, not hex/PEM, signed by the same Ed25519 key over that same complete module.
+- `artifacts/<sha256>.stream` is the complete data-only module (up to 2,560 bytes); hash **all** bytes, header included. `artifacts/<sha256>.sig` is **64 raw binary bytes**, not hex/PEM, signed by the same Ed25519 key over that same complete module.
 - `rotation`, when provided, is signed by the **old** Ed25519 key over the ASCII bytes `tsuki-repository-key-rotation/v1`, followed by one NUL byte and the **raw 32 bytes** of the new public key. No hex, newline or prefix length is added. The new key still signs the new catalog and modules. Keep keys separate across repositories.
 
 ## Audit the built-in collection
 
-The SDK’s `streaming-plugins` crate embeds the official `tsuki:collection` source at build time. It does not fetch this example repository or contact any server. For the bundled serial 2 release, the pinned raw Ed25519 public key has SHA-256 fingerprint `215e4230c3f0c6cb049d535b3246dcd2d34d655351dafc9c2e6100035bae94f1`. The signing key was ephemeral; there is no private key to recover or use. A future official release requires a deliberate client build and review of its pin and signed assets, not a network re-key.
+The SDK’s `streaming-client-plugins` crate embeds the official `streaming:collection` source at build time. It does not fetch this example repository or contact any server. For the bundled serial 2 release, the pinned raw Ed25519 public key has SHA-256 fingerprint `215e4230c3f0c6cb049d535b3246dcd2d34d655351dafc9c2e6100035bae94f1`. The signing key was ephemeral; there is no private key to recover or use. A future official release requires a deliberate client build and review of its pin and signed assets, not a network re-key.
 
 For a future **official application release**:
 

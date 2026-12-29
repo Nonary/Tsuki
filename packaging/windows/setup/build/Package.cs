@@ -83,7 +83,7 @@ internal sealed class Package {
                 "drivers/USBIP/LICENSE.txt", "Start-Multiuser.ps1", "ChildDesktop.cs", "Install-DisplayService.ps1", "addons/AmaterasuSeat.addon64",
                 "web/index.html", "docs/multiuser.md", "docs/NOTICES.txt", "licenses/FFmpeg-LICENSE.txt",
                 "licenses/FFmpeg-README.txt", "licenses/Opus-COPYING.txt", "README.txt" } :
-            new[] { "tsuki.exe", "tsuki-ui-backend.exe", "tsuki-pyro.dll", "SDL2.dll",
+            new[] { "tsuki.exe", "tsuki-ui-backend.exe", "streaming-client-pyro.dll", "SDL2.dll",
                 "UI/Qt6Core.dll", "UI/Qt6Quick.dll", "UI/SDL3.dll", "UI/platforms/qwindows.dll",
                 "UI/platforms/qoffscreen.dll", "core-plugins/video-pacing.json", "core-plugins/core.vrr.dll",
                 "UI/core-plugins/launcher-ui.json", "UI/core-plugins/core.launcher-ui.rcc", "UI/LICENSE",

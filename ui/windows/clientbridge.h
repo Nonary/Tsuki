@@ -55,7 +55,7 @@ class Client : public StreamingQt::ClientBridge {
 
 public:
   explicit Client(QString program = launcherBackendPath())
-      : ClientBridge(std::move(program), diagnosticsPath()) {
+      : ClientBridge(std::move(program), diagnosticsPath(), "tsuki") {
     connect(this, &Client::endpointUsed, this, [](const QString &endpoint) {
       QSettings().setValue("endpoint", endpoint);
     });

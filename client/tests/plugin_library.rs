@@ -12,8 +12,20 @@ use streaming_sdk::Endpoint;
 use tempfile::TempDir;
 
 const BIN: &str = env!("CARGO_BIN_EXE_tsuki");
-const COLLECTION: &str = "tsuki:collection";
+const COLLECTION: &str = "streaming:collection";
 const FILTER: &str = "tsuki.shadow-lift";
+
+#[test]
+fn embedded_abi_exposes_only_client_services() {
+    let mut bridge = Endpoint::open("bridge", b"{}").unwrap();
+    let domains: Vec<String> = bridge.call_json_empty("domains").unwrap();
+    let linked = |name| domains.iter().any(|domain| domain == name);
+    assert!(linked("client") && linked("viewer") && linked("managers"));
+    assert!(!linked("capture") && !linked("network") && !linked("packages"));
+    let table = String::from_utf8(bridge.call("catalog", b"managers").unwrap()).unwrap();
+    assert!(table.lines().any(|row| row.starts_with("@share.viewer\t")));
+    assert!(!table.lines().any(|row| row.starts_with("@share.manager\t")));
+}
 
 fn scratch() -> TempDir {
     private_dir().tempdir().unwrap()
@@ -36,7 +48,7 @@ fn private_dir() -> tempfile::Builder<'static, 'static> {
         use std::os::unix::fs::PermissionsExt;
         builder.permissions(fs::Permissions::from_mode(0o700));
     }
-    builder.prefix("m7-library-");
+    builder.prefix("streaming-library-");
     builder
 }
 
@@ -815,13 +827,13 @@ fn stream_accepts_a_signed_controller_map_and_rejects_a_second_mapping() {
     let cli = Cli::fresh();
     let home = cli.home.path();
     let key = PKey::generate_ed25519().unwrap();
-    let module = b"tsuki-module/1\ncontroller/face-map/1\nexample.swap\n\x01\x00\x03\x02";
+    let module = b"streaming-module/1\ncontroller/face-map/1\nexample.swap\n\x01\x00\x03\x02";
     let signature = Signer::new_without_digest(&key)
         .unwrap()
         .sign_oneshot_to_vec(module)
         .unwrap();
     fs::write(home.join("publisher.pem"), key.public_key_to_pem().unwrap()).unwrap();
-    fs::write(home.join("module.m7"), module).unwrap();
+    fs::write(home.join("module.stream"), module).unwrap();
     fs::write(home.join("module.sig"), signature).unwrap();
 
     let endpoint = "127.0.0.1:9";
@@ -835,7 +847,7 @@ fn stream_accepts_a_signed_controller_map_and_rejects_a_second_mapping() {
         cli.stream(endpoint, &[map, trust, "--pad=1,0,0,0"])
             .contains("built-in face swap")
     );
-    fs::write(home.join("module.m7"), &module[..module.len() - 1]).unwrap();
+    fs::write(home.join("module.stream"), &module[..module.len() - 1]).unwrap();
     assert!(
         cli.stream(endpoint, &[map, trust])
             .contains("could not be verified")

@@ -34,5 +34,5 @@ copy /y ..\assets\Inter-OFL.txt "%DEST%\Inter-OFL.txt" || exit /b 1
 copy /y ..\assets\material\LICENSE "%DEST%\LICENSE-Material-Icons.txt" || exit /b 1
 copy /y ..\LICENSE-PyroWave "%DEST%\LICENSE-PyroWave" || exit /b 1
 copy /y ..\..\..\target\release\tsuki.exe "%DEST%\..\tsuki-ui-backend.exe" || exit /b 1
-copy /y ..\..\..\sdk\modules\client\pyro\tsuki-pyro.dll "%DEST%\..\tsuki-pyro.dll" || exit /b 1
+copy /y ..\..\..\sdk\modules\client\pyro\streaming-client-pyro.dll "%DEST%\..\streaming-client-pyro.dll" || exit /b 1
 copy /y ..\..\..\target\release\tsuki.exe "%DEST%\..\tsuki.exe" || exit /b 1

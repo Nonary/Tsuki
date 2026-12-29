@@ -1,5 +1,6 @@
 #include "scene.h"
 #include "hostbridge.h"
+#include <qt/launcherscene.h>
 #include "display.h"
 #include "sandbox.h"
 #include "../clientbridge.h"
@@ -175,9 +176,15 @@ bool SceneWindow::open(const QDir &core, const QString &id) {
   s.rate.start();
   if (!start(s.process, core, id, s.smoke)) return false;
   s.started = true;
-  s.deadline.start(15000);
   if (!s.smoke) s.display.load(id);
-  s.send({{"kind", "init"}, {"id", id}, {"state", s.bridge.initial()}, {"display", s.display.values()}});
+  QJsonObject init{{"kind", "init"}, {"id", id}, {"state", s.bridge.initial()}, {"display", s.display.values()}};
+  if (id == "core.launcher-ui") {
+    const auto layout = StreamingQt::requestLauncherLayout(launcherBackendPath());
+    if (!layout.isEmpty()) init.insert("layout", QJsonObject::fromVariantMap(layout));
+    setTitle(tr("Tsuki · Sandboxed launcher · F10 for built-in settings and updates"));
+  }
+  s.deadline.start(15000);
+  s.send(init);
   if (!s.broken && s.image.isNull()) s.startup.exec();
   if (s.broken || s.image.isNull()) return false;
   qInfo().noquote() << "[launcher] isolated external" << id << "(launcher-ui/1)"

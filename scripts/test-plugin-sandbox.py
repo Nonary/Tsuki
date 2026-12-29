@@ -38,7 +38,7 @@ def test(args, root):
     env = dict(os.environ, HOME=str(root), XDG_CONFIG_HOME=str(root / "config"),
                XDG_DATA_HOME=str(root / "data"), XAUTHORITY=str(xauth), SDL_VIDEODRIVER="dummy")
     for key in list(env):
-        if key.startswith("M7_PLUGIN_") or key == "M7_CORE_SANDBOX":
+        if key.startswith("STREAMING_PLUGIN_") or key == "STREAMING_CORE_SANDBOX":
             del env[key]
 
     def run(*command, success=True, **variables):
@@ -137,9 +137,9 @@ __attribute__((constructor)) static void start_check(void) {
 """)
     install()
     assert play() == adjusted and not marker.exists()
-    assert play(M7_PLUGIN_SANDBOX="off") == adjusted and not marker.exists()
-    assert play(M7_CORE_SANDBOX="off") == adjusted and not marker.exists()
-    assert "invalid GPU identity" in play(success=False, M7_PLUGIN_GPU="/dev/dri")
+    assert play(STREAMING_PLUGIN_SANDBOX="off") == adjusted and not marker.exists()
+    assert play(STREAMING_CORE_SANDBOX="off") == adjusted and not marker.exists()
+    assert "invalid GPU identity" in play(success=False, STREAMING_PLUGIN_GPU="/dev/dri")
     manage("uninstall", ID)
     for action in ["_exit(8);", "for (;;) {}"]:
         build(body=action)
@@ -185,7 +185,7 @@ __attribute__((constructor)) static void start_check(void) {
 }
 """)
         install()
-        assert play(M7_PLUGIN_GUEST_ADMIN="on") == adjusted
+        assert play(STREAMING_PLUGIN_GUEST_ADMIN="on") == adjusted
         assert not marker.exists()
         manage("uninstall", ID)
         print("Guest UID 0 has no access to the private file or output path")
@@ -210,8 +210,8 @@ __attribute__((constructor)) static void start_check(void) {
             build('#include <libdrm/drm.h>\n__attribute__((constructor)) static void gpu_check(void) {\n'
                   + checks + '}')
             install()
-            assert play(M7_PLUGIN_GPU=args.gpu if allowed else "",
-                        M7_PLUGIN_GUEST_ADMIN="on" if args.guest else "off") == adjusted
+            assert play(STREAMING_PLUGIN_GPU=args.gpu if allowed else "",
+                        STREAMING_PLUGIN_GUEST_ADMIN="on" if args.guest else "off") == adjusted
             manage("uninstall", ID)
         print(f"Default denied {len(nodes)} GPU nodes. Only {selected} accepted a DRM query")
 
@@ -234,7 +234,7 @@ __attribute__((constructor)) static void start_check(void) {
         return result
 
     def native(*command):
-        result = run(*command, M7_CORE_SANDBOX="off")
+        result = run(*command, STREAMING_CORE_SANDBOX="off")
         assert marker.is_file(), result
         marker.unlink()
         return result
@@ -242,7 +242,7 @@ __attribute__((constructor)) static void start_check(void) {
     # The same package executes inside a private ABI worker by default.
     # Test the boundary from its constructor, before the first callback.
     isolated_or_native = native_marker.replace("    int fd =", r"""
-    const char *grants = getenv("VIBESHINE_EFFECTIVE_GRANTS");
+    const char *grants = getenv("STREAMING_EFFECTIVE_GRANTS");
     if (grants) {
         check(strstr(grants, "\"level\":\"user\"") && strstr(grants, "\"operations\":[]"));
         check(!getenv("HOME") && !getenv("XAUTHORITY"));
@@ -258,28 +258,28 @@ __attribute__((constructor)) static void start_check(void) {
     build(isolated_or_native)
     image.rename(core / "core.video-filter.levels.so")
     manifest = core / "video-filter.json"
-    gpu = {"interface": "vibeshine.worker", "major": 1, "operation": "gpu"}
+    gpu = {"interface": "streaming.worker", "major": 1, "operation": "gpu"}
     for request in (None, [], {"level": "admin"}, {"level": "root"}, {"required": None},
                     {"unknown": True}, {"required": [gpu]}, {"optional": [gpu]}):
         manifest.write_text(json.dumps(dict(binding, privileges=request)))
         refused("plugins", "check-media")
-        refused("plugins", "check-media", M7_CORE_SANDBOX="off")
+        refused("plugins", "check-media", STREAMING_CORE_SANDBOX="off")
     for request in ({}, {"level": "user"}, {"level": "user", "required": [], "optional": []}):
         manifest.write_text(json.dumps(dict(binding, privileges=request)))
-        preflight = run("plugins", "check-media", M7_PLUGIN_SANDBOX="off")
+        preflight = run("plugins", "check-media", STREAMING_PLUGIN_SANDBOX="off")
         assert "independent SDK User media worker" in preflight.stderr, preflight
         assert "checked 1 package media providers" in preflight.stdout and not marker.exists()
         preflight = native("plugins", "check-media")
         assert "checked 1 package media providers" in preflight.stdout, preflight
     shutil.copyfile(BINDING, manifest)  # Existing bindings omit privileges.
     assert play() == adjusted and not marker.exists()
-    assert play(M7_CORE_SANDBOX="off") == adjusted and marker.exists()
+    assert play(STREAMING_CORE_SANDBOX="off") == adjusted and marker.exists()
     marker.unlink()
     # A provider that requires host filesystem access still fails closed.
     build(native_marker)
     image.replace(core / "core.video-filter.levels.so")
     refused("plugins", "check-media")
-    assert play(M7_CORE_SANDBOX="off") == adjusted and marker.exists()
+    assert play(STREAMING_CORE_SANDBOX="off") == adjusted and marker.exists()
     marker.unlink()
     manifest.unlink()
     print("Core filter runs in a separate SDK worker. No automatic native fallback")
@@ -292,7 +292,7 @@ __attribute__((constructor)) static void start_check(void) {
 __attribute__((constructor)) static void unexpected_draw(void) { _exit(87); }
 """)
     assert play() == baseline
-    assert play(M7_CORE_SANDBOX="off") == baseline
+    assert play(STREAMING_CORE_SANDBOX="off") == baseline
     draw.unlink()
 
     # Each executable package gets a fresh zero-grant SDK process, even
@@ -300,10 +300,10 @@ __attribute__((constructor)) static void unexpected_draw(void) { _exit(87); }
     probe = root / "probe.worker"
     compile_plugin(probe, r"""
 int main(void) {
-    const char *grants = getenv("VIBESHINE_EFFECTIVE_GRANTS");
+    const char *grants = getenv("STREAMING_EFFECTIVE_GRANTS");
     check(grants && strstr(grants, "\"level\":\"user\"") && strstr(grants, "\"operations\":[]"));
-    check(!getenv("HOME") && !getenv("XAUTHORITY") && !getenv("M7_TEST_SENTINEL"));
-    check(!getenv("M7_PLUGIN_GUEST_ADMIN") && !getenv("M7_PLUGIN_GPU"));
+    check(!getenv("HOME") && !getenv("XAUTHORITY") && !getenv("STREAMING_TEST_SENTINEL"));
+    check(!getenv("STREAMING_PLUGIN_GUEST_ADMIN") && !getenv("STREAMING_PLUGIN_GPU"));
     check(geteuid() != 0);
     check(access("/worker", X_OK) == 0);
     check(access("/dev/dri", F_OK) != 0);
@@ -321,7 +321,7 @@ int main(void) {
     unsigned size = atoi(bytes + 8);
     check(size && size <= 16*1024*1024);
     unsigned char *frame = malloc(size), meta[56];
-    check(frame && fwrite("M7FILT01", 8, 1, stdout) && !fflush(stdout));
+    check(frame && fwrite("STFILT01", 8, 1, stdout) && !fflush(stdout));
     while (fread(meta, sizeof(meta), 1, stdin)) {
         check(fread(frame, size, 1, stdin));
         frame[0] ^= 127;
@@ -339,8 +339,8 @@ int main(void) {
         assert not state["installed"][0]["enabled"]
         manage("enable", package)
         for mode in ("on", "off"):
-            result = run("video-fixture", CLIP, "--managed-plugins", M7_CORE_SANDBOX=mode,
-                         M7_PLUGIN_GPU=args.gpu or "0000:00:02.0", M7_TEST_SENTINEL="1")
+            result = run("video-fixture", CLIP, "--managed-plugins", STREAMING_CORE_SANDBOX=mode,
+                         STREAMING_PLUGIN_GPU=args.gpu or "0000:00:02.0", STREAMING_TEST_SENTINEL="1")
             assert result.stderr.count(f"{package}: independent SDK User worker") == 1, result
             assert result.stderr.count("core.tsuki: shared SDK User worker") == int(mode == "on"), result
             assert "video.filter.worker" not in result.stderr and "submitted 60" in result.stdout, result
@@ -367,7 +367,7 @@ int main(void) {
     check(fread(&length, 4, 1, stdin) && length < 65536);
     char config[65536];
     check(fread(config, length, 1, stdin));
-    check(fwrite("M7FILT01", 8, 1, stdout) && !fflush(stdout));
+    check(fwrite("STFILT01", 8, 1, stdout) && !fflush(stdout));
     check(fread(config, 56, 1, stdin));
     _exit(8);
 }
@@ -400,12 +400,12 @@ int main(void) {
     compile_plugin(core / "core.vrr.so", native_marker + '#include "tests/pacing_behind.c"')
     compile_plugin(core / "core.video-repair.fsr3.so", native_marker + """
 #include "repair_provider.h"
-static void *start(const M7OpenV1 *info) { return malloc(1); }
+static void *start(const StreamingOpenV1 *info) { return malloc(1); }
 static void reset(void *ctx) {}
-static int32_t repair(void *ctx, const M7RepairFrameV1 *frame, uint32_t *rtp) { return 0; }
-M7_MEDIA_EXPORT const M7MediaV1 *m7_get_media_v1(void) {
-    static const M7RepairMediaV1 table = {
-        .base = {.version = M7_MEDIA_ABI, .size = sizeof(table),
+static int32_t repair(void *ctx, const StreamingRepairFrameV1 *frame, uint32_t *rtp) { return 0; }
+STREAMING_MEDIA_EXPORT const StreamingMediaV1 *streaming_get_media_v1(void) {
+    static const StreamingRepairMediaV1 table = {
+        .base = {.version = STREAMING_MEDIA_ABI, .size = sizeof(table),
                  .id = "core.video-repair.fsr3", .contract = "video-repair/1",
                  .open = start, .close = free, .reset = reset},
         .repair = repair
@@ -433,10 +433,10 @@ M7_MEDIA_EXPORT const M7MediaV1 *m7_get_media_v1(void) {
         if args.core_plugins:
             shutil.copy2(args.core_plugins / f"{owner}.so", core)
             run("plugins", command, *extra)
-            run("plugins", command, *extra, M7_CORE_SANDBOX="off")
+            run("plugins", command, *extra, STREAMING_CORE_SANDBOX="off")
         manifest.write_text(json.dumps(dict(json.loads(declaration.read_text()), privileges={"level": "admin"})))
         refused("plugins", command)
-        refused("plugins", command, M7_CORE_SANDBOX="off")
+        refused("plugins", command, STREAMING_CORE_SANDBOX="off")
         manifest.unlink()
         print(f"{owner} embedded User isolation and native opt-out passed")
 
@@ -457,15 +457,15 @@ __attribute__((constructor)) static void unexpected_load(void) { _exit(87); }
 """)
     compile_plugin(core / "core.host-provider.test.so", native_marker + """
 #include "stream_provider.h"
-static void *start(const M7OpenV1 *info) { return malloc(1); }
+static void *start(const StreamingOpenV1 *info) { return malloc(1); }
 static int32_t request(void *ctx, const char *op, const uint8_t *args, size_t n,
-                       M7WriteV1 reply, void *dst) {
+                       StreamingWriteV1 reply, void *dst) {
     if (!strcmp(op, "authorize")) return -42;
     return reply(dst, (const uint8_t *)op, strlen(op));
 }
-M7_MEDIA_EXPORT const M7MediaV1 *m7_get_media_v1(void) {
-    static const M7HostProviderV1 host = {
-        .base = {.version = M7_MEDIA_ABI, .size = sizeof(host),
+STREAMING_MEDIA_EXPORT const StreamingMediaV1 *streaming_get_media_v1(void) {
+    static const StreamingHostProviderV1 host = {
+        .base = {.version = STREAMING_MEDIA_ABI, .size = sizeof(host),
                  .id = "core.host-provider.test", .contract = "host-provider/1",
                  .open = start, .close = free},
         .call = request
@@ -476,16 +476,16 @@ M7_MEDIA_EXPORT const M7MediaV1 *m7_get_media_v1(void) {
     session_binding = core / "session-provider.json"
     original = session_binding.read_bytes()
     session_binding.unlink()
-    partial = refused("probe", address, M7_CORE_SANDBOX="off")
+    partial = refused("probe", address, STREAMING_CORE_SANDBOX="off")
     assert "must be selected together" in partial.stderr, partial
     session_binding.write_bytes(original)
     for command in ("discover", "probe", "pair", "ui-pair-v1", "ui-status-v1", "ui-library-v3"):
         params = [] if command == "discover" else [address]
-        refused(command, *params, M7_PLUGIN_SANDBOX="off")
+        refused(command, *params, STREAMING_PLUGIN_SANDBOX="off")
         result = native(command, *params)
         assert result.stdout == command, result
     refused("stream", address, "1")
-    result = run("stream", address, "1", success=False, M7_CORE_SANDBOX="off")
+    result = run("stream", address, "1", success=False, STREAMING_CORE_SANDBOX="off")
     assert "failed authorize (-42)" in result.stderr and marker.exists(), result
     print("GameStream pairing and alternate provider admission passed")
 

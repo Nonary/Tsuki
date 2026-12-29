@@ -39,7 +39,7 @@ pub fn install(home: &Path, host: SocketAddr) {
     cert.sign(&key, MessageDigest::sha256()).unwrap();
     let cert = hex::encode(cert.build().to_der().unwrap());
     let profile = format!(
-        "tsuki-profile-v1\nTEST\n{}\n0102030405060708\n{cert}\n{}\n{cert}\n",
+        "streaming-profile-v1\nTEST\n{}\n0102030405060708\n{cert}\n{}\n{cert}\n",
         host.port(),
         hex::encode(key.private_key_to_der().unwrap())
     );

@@ -84,6 +84,7 @@ for module in ["QtQml", "QtQuick", "QtCore", "QML"]:
 for module in ["QtCore", "QtQml", "QtQml/Models", "QtQml/WorkerScript", "QtQuick",
                "QtQuick/Controls", "QtQuick/Controls/impl", "QtQuick/Controls/Basic",
                "QtQuick/Controls/Basic/impl", "QtQuick/Templates", "QtQuick/Effects",
+               "QtQuick/Dialogs", "QtQuick/Dialogs/quickimpl",
                "QtQuick/Layouts", "QtQuick/Window", "QtQuick/Shapes"]:
     roots.extend((qt / "qml" / module).glob("*.so"))
 mounts = installed_libraries(roots, cache)
@@ -98,7 +99,7 @@ for path in ["/lib64/ld-linux-x86-64.so.2", "/lib/ld-linux-aarch64.so.1",
 
 env = {"HOME": "/tmp/home", "XDG_RUNTIME_DIR": "/tmp/run", "LANG": "C.UTF-8",
        "LD_LIBRARY_PATH": ":".join(sorted({str(p.parent) for p in mounts if not p.is_relative_to(qt)})),
-       "M7_CORE_SANDBOX": "on", "QT_QPA_PLATFORM": "offscreen",
+       "STREAMING_CORE_SANDBOX": "on", "QT_QPA_PLATFORM": "offscreen",
        "QT_QUICK_BACKEND": "software", "QSG_RENDER_LOOP": "basic",
        "QML_IMPORT_PATH": f"/app:{qt}/qml", "QT_PLUGIN_PATH": str(plugins),
        "QT_QUICK_CONTROLS_STYLE": "Basic"}

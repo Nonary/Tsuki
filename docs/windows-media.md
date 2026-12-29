@@ -1,5 +1,15 @@
 # Session gamepad input and Windows media
 
+## Verify sandboxed updates on Windows
+
+Use an unpacked Windows build with matching `tsuki.exe` and `tsuki-ui-backend.exe`, plus the deployed `UI` folder. When the backend uses SDL2-compat, put its matching `SDL3.dll` beside both backend executables. The Qt launcher has its own copy under `UI`. Run from a signed-in desktop so the offscreen AppContainer can initialize and DXGI can present the demo.
+
+Point the test at the unsigned worker packages and launcher RCC for the backend target. Use the release filenames, such as `client.launcher.ui--x86_64-pc-windows-gnu.bin`. The test signs the artifacts with a temporary key, uses a disposable profile, checks playback and launcher recovery, and verifies all three executable hashes after rollback.
+
+```powershell
+python -B scripts/test-worker-updates.py stage/tsuki.exe artifacts --qt stage/UI --dxgi
+```
+
 ## Gamepad input on Linux and Windows
 
 The viewer detects SDL2-mapped gamepads before launch and starts
@@ -59,7 +69,7 @@ identity through reordering. A PQ output is selected only on an active PQ
 monitor; otherwise PQ/BT.2020 is tone-mapped to SDR/BT.709. A software
 fallback for standard codecs keeps negotiated depth, chroma, and reference
 recovery. The PyroWave-specific renderer lives in `sdk/modules/client/pyro/renderer.cpp`
-and is built as `tsuki-pyro.dll`. Its contract is the packet map and
+and is built as `streaming-client-pyro.dll`. Its contract is the packet map and
 critical prefix from the backend, the public PyroWave codec API, and tightly
 packed Y/Cb/Cr output for the shared presenter. It uses the pinned Qt **wire
 parser**. The Vulkan codec still performs synchronous readback. For scheduled VRR

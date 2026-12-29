@@ -77,7 +77,7 @@ struct Test {
   ComPtr<ID3D11RenderTargetView> view[5];
   ComPtr<ID3D11Query> done;
   HANDLE surfaceHandle{}, admission{};
-  const M7PacingV1 *api{};
+  const StreamingPacingV1 *api{};
   Policy *policy{};
   std::vector<Frame> frames;
   std::vector<int> map{-1};
@@ -101,7 +101,7 @@ struct Test {
     WNDCLASSW wc{};
     wc.lpfnWndProc = DefWindowProcW;
     wc.hInstance = GetModuleHandleW(nullptr);
-    wc.lpszClassName = L"M7FixedHandoffFixture";
+    wc.lpszClassName = L"StreamingFixedHandoffFixture";
     RegisterClassW(&wc);
     auto mon = MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY);
     mi.cbSize = sizeof(mi);
@@ -222,13 +222,13 @@ struct Test {
         OK(pm->AddBufferFromResource(tex.Get(), &buf[i]));
       }
       auto lib = LoadLibraryExW(dll, nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
-      auto get = lib ? (M7GetPacingV1)GetProcAddress(lib, "m7_get_pacing_v1")
+      auto get = lib ? (StreamingGetPacingV1)GetProcAddress(lib, "streaming_get_pacing_v1")
                      : nullptr;
       api = get ? get() : nullptr;
-      need(m7_pacing_compatible(api), "pacing plugin");
+      need(streaming_pacing_compatible(api), "pacing plugin");
       int32_t fixed[6]{};
       policy = api->open(120, 120, 0, 1, 1,
-                         M7_FIXED_PACING | 2 /* historical 1.4.2 recovery bit */, fixed);
+                         STREAMING_FIXED_PACING | 2 /* historical 1.4.2 recovery bit */, fixed);
       need(policy != nullptr, "open pacer");
     } else {
       ComPtr<IDXGIFactory5> f5;
@@ -393,7 +393,7 @@ struct Test {
       api->reset(policy);
     }
     if (comp) {
-      M7FrameMeta meta{};
+      StreamingFrameMeta meta{};
       meta.tags[0] = ix + 1;
       meta.tags[1] = UINT(f.rtp);
       meta.tags[2] = 1;

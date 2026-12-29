@@ -1,9 +1,9 @@
 # Launcher ↔ plugin manager
 
-Tsuki uses the SDK’s `streaming-plugins` manager through `streaming-client`.
+Tsuki uses the SDK’s `streaming-client-plugins` manager through `streaming-client-runtime`.
 Apps with their own streaming code can pass the command and arguments below
 directly to [`Manager::request`](../sdk/plugins/src/lib.rs) in Rust or
-[`m7_plugins_request`](../sdk/client/include/plugin_manager.h) in C.
+[`streaming_plugins_request`](../sdk/client/include/plugin_manager.h) in C.
 These calls return one result without CLI progress records. The
 [standalone viewer](../sdk/examples/plugin-only/README.md) shows how to apply
 the selection in an existing frame loop.
@@ -34,7 +34,7 @@ only to show argument boundaries.
 | `uninstall ID` | Remove the package and its saved settings. |
 
 `REPO` is the exact canonical `address` returned in a repository row (including
-the trailing `/` on HTTPS base URLs). `tsuki:collection` is the local,
+the trailing `/` on HTTPS base URLs). `streaming:collection` is the local,
 client-pinned repository. `FINGERPRINT` is 64 lowercase hex characters: SHA-256
 of the raw Ed25519 public key, **not** an artifact digest. Confirm it via a
 separate trusted channel before `trust`. Addresses are limited to 2,048 UTF-8
@@ -216,7 +216,7 @@ The plugin chooses which actions to display and must recheck the selection durin
 
 A provider that supports hosted playback sets `Module.hosted_status` to the game status resource and returns that same resource in `Target::Status`. The launcher requires exactly one such provider and keeps the original endpoint. Use `None` for standalone-only modules. Set `Route.local_video` only for routes supporting negotiated shared frames. `Route::new` leaves it off. The transport checks loopback and media compatibility before requesting the handoff.
 
-The Tsuki ABI build includes Multiseat by default. To test the SDK runtime without it, run `cargo test --manifest-path sdk/runtime/Cargo.toml --no-default-features --lib`. Define `TSUKI_NO_LAUNCH_PLUGIN` when building a corresponding Qt launcher. This combination hides seat actions and rejects seat arguments.
+The Tsuki ABI build includes Multiseat by default. To test the SDK runtime without it, run `cargo test --manifest-path sdk/runtime/Cargo.toml --no-default-features --lib`. Define `STREAMING_NO_LAUNCH_PLUGIN` when building a corresponding Qt launcher. This combination hides seat actions and rejects seat arguments.
 
 Only the pinned paired serverinfo reader evaluates direct children of a single version 1 envelope. A typical console advertises the following contract.
 
@@ -228,7 +228,7 @@ Only the pinned paired serverinfo reader evaluates direct children of a single v
 
 Unknown features do nothing. Ambiguous, oversized and malformed envelopes cannot enable an action. Each local provider matches the exact tuple and supported contract. The core settings page controls consent. No host-provided package or code runs. A managed console with an available worker can advertise `multiseat-managed` version 1 with capability `session-worker` from the same provider and client. Tsuki requires that contract at discovery and preflight. It produces `multiseat local 0`, keeps the console pin and library, and passes `--seat=isolated`. Only `seat-v1/isolated/serverinfo` supplies activity for the launch or resume decision. Console activity and run stamps stay on the console. The shared desktop feature `multiseat-local` version 2 alone never enables isolation.
 
-Independent legacy hosts use a locally configured port and a separate pin. The launcher opts into a bounded `multiseat STATE PORT` row after the normal v3 metadata by setting `TSUKI_LIBRARY_FEATURES=1`. This row is transient. The per-PC default is keyed to the authenticated console library identity.
+Independent legacy hosts use a locally configured port and a separate pin. The launcher opts into a bounded `multiseat STATE PORT` row after the normal v3 metadata by setting `STREAMING_LIBRARY_FEATURES=1`. This row is transient. The per-PC default is keyed to the authenticated console library identity.
 
 Streams still use the selected library’s `--library-host` and app ID. The console action uses `--seat=console`. Only legacy destinations use `--seat=isolated:PORT`. An isolated launch verifies the console selection, then uses the destination’s pairing, current activity, run stamp, app identity and resume mode throughout negotiation. Only the versioned seat paths can serve a seat request. A refusal never triggers a legacy retry, cancellation or switch to another seat. Old backend and host combinations retain normal streaming without the extra actions.
 

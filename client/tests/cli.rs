@@ -43,6 +43,7 @@ fn core_update_channel_persists_and_operator_pins_take_precedence() {
             .args(args)
             .env_remove("STREAMING_MODULES")
             .env_remove("STREAMING_MODULAR_CLIENT")
+            .env("STREAMING_CORE_SANDBOX", "on")
             .env("LOCALAPPDATA", home)
             .env("HOME", home)
             .env("XDG_DATA_HOME", home.join("data"))
@@ -56,12 +57,17 @@ fn core_update_channel_persists_and_operator_pins_take_precedence() {
     };
     let initial = updater(&["status"], false);
     assert_eq!(initial["channel"], "stable");
+    let input = if cfg!(any(windows, target_os = "linux")) {
+        "client.worker.input-policy"
+    } else {
+        "client.input.policy"
+    };
     assert!(
         initial["modules"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|entry| { entry["id"] == "client.input-policy" && entry["configured"] == true })
+            .any(|entry| { entry["id"] == input && entry["configured"] == true })
     );
     for channel in ["pre-release", "stable", "pre-release"] {
         assert_eq!(updater(&["channel", channel], false)["channel"], channel);

@@ -1,6 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import Moonlight.Ui 1.0 as Ui
+import Streaming.Ui 1.0 as Ui
 
 // A plugin can replace entire paint delegates and still use the stock controls.
 Ui.Theme {

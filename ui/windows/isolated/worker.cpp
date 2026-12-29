@@ -98,9 +98,12 @@ int runWorker(int argc, char **argv) {
       const auto display = m["display"].toObject();
       if (display["reducedMotion"].isBool()) bridge.setReducedMotion(display["reducedMotion"].toBool());
       if (display["language"].isString()) preferences->setLanguage(display["language"].toString());
-      engine.setInitialProperties({{"launcherPreferences", QVariant::fromValue(preferences)},
-                                   {"launcherUpdates", QVariant::fromValue(&updates)},
-                                   {"cliRequest", QVariantMap{}}});
+      QVariantMap initial{{"launcherPreferences", QVariant::fromValue(preferences)},
+                          {"launcherUpdates", QVariant::fromValue(&updates)},
+                          {"cliRequest", QVariantMap{}}};
+      if (!m["layout"].toObject().isEmpty())
+        initial.insert("launcherLayout", m["layout"].toObject().toVariantMap());
+      engine.setInitialProperties(initial);
       engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
       window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
       if (!window) return app.exit(1);

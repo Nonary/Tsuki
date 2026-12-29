@@ -12,13 +12,13 @@ foreach ($mode in $Cases) {
     if ($mode -eq 'control') { $ull = ' --fixed-composition-control' }
     $timed = $mode -in 'vrr','control','ultra'
     Write-Output "Testing $mode presentation"
-    $feed = Join-Path $env:TEMP ("m7-timing-" + [guid]::NewGuid() + ".jsonl")
+    $feed = Join-Path $env:TEMP ("streaming-timing-" + [guid]::NewGuid() + ".jsonl")
     $start = New-Object Diagnostics.ProcessStartInfo
     $start.FileName = $exe
     $start.WorkingDirectory = Split-Path $exe
     $start.Arguments = "demo-video --stats --overlay --timing-feed=`"$feed`" --check-backbuffer --presentation=fullscreen,1,0 --vrr=$vrr,1000,9950,120,500,1,0$ull"
     if ($vrr) {
-        $trace = Join-Path $env:TEMP ("m7-flips-" + [guid]::NewGuid())
+        $trace = Join-Path $env:TEMP ("streaming-flips-" + [guid]::NewGuid())
         $start.Arguments += " --trace-dir=`"$trace`""
     }
     $start.UseShellExecute = $false

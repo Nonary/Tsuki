@@ -65,7 +65,7 @@ def run(root, backend, stack, ports=None, hosted=False):
     shutil.copy2(backend, exe)
     (root / "portable.dat").touch()
     env = dict(os.environ, HOME=str(root), XDG_CONFIG_HOME=str(root / "config"),
-               XDG_DATA_HOME=str(root / "data"), TSUKI_LIBRARY_FEATURES="1",
+               XDG_DATA_HOME=str(root / "data"), STREAMING_LIBRARY_FEATURES="1",
                XDG_RUNTIME_DIR=str(root), WAYLAND_DISPLAY="seat-test",
                SDL_VIDEODRIVER="wayland", SDL_AUDIODRIVER="dummy")
     # Keep both native windows off the operator's desktop.
@@ -223,7 +223,7 @@ def run(root, backend, stack, ports=None, hosted=False):
         assert viewer.returncode == 0 and "live media connection started" in out, (out, err)
         assert "core.grayscale" in err and "Host closed the stream after playback" in out, (out, err)
         totals = re.search(r"video totals: access units (\d+), decoded (\d+), submitted (\d+)", out)
-        if env.get("AMATERASU_LOCAL_VIDEO_V1"):
+        if env.get("STREAMING_LOCAL_VIDEO_V1"):
             assert "SDK v1 composited first picture" in out, (out, err)
             assert totals and totals.groups()[:2] == ("0", "0") and int(totals[3]) > 30, (out, err)
         else:

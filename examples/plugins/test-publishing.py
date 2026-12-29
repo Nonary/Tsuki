@@ -45,10 +45,13 @@ class Publishing(unittest.TestCase):
         expected = json.loads(source.read_bytes())
         expected.update(schema=1, serial=serial)
         for p in expected["plugins"]:
-            filename = "pre-release.m7" if "-" in p["version"].split("+")[0] else "module.m7"
+            filename = "pre-release.stream" if "-" in p["version"].split("+")[0] else "module.stream"
             data = (modules / p["id"] / filename).read_bytes()
+            if site == BUNDLE:
+                # Serial 2 was signed before the neutral module header.
+                data = data.replace(b"streaming-module/1\n", b"tsuki-module/1\n", 1)
             digest = p["sha256"] = hashlib.sha256(data).hexdigest()
-            self.assertEqual(data, (site / "artifacts" / (digest + ".m7")).read_bytes())
+            self.assertEqual(data, (site / "artifacts" / (digest + ".stream")).read_bytes())
             self.verify(key, data, (site / "artifacts" / (digest + ".sig")).read_bytes())
         self.assertEqual(expected, catalog)
         return envelope
@@ -60,7 +63,7 @@ class Publishing(unittest.TestCase):
         self.assertIsNotNone(pin, "release must have an independently compiled public key")
         self.check_site(BUNDLE, bytes.fromhex(pin[1]), modules, modules / "catalog.json", 2)
         for plugin_id in ("tsuki.shadow-lift", "tsuki.evening"):
-            data = (modules / plugin_id / "module.m7").read_bytes().split(b"\n", 3)[3]
+            data = (modules / plugin_id / "module.stream").read_bytes().split(b"\n", 3)[3]
             for bits, samples in ((8, list(data[:256])), (10, list(struct.unpack("<1024H", data[256:])))):
                 scale = 1 << (bits - 8)
                 self.assertEqual(samples, sorted(samples), "no tone reversals")
@@ -71,7 +74,7 @@ class Publishing(unittest.TestCase):
                 else:
                     self.assertEqual(samples[64 * scale], 64 * scale)
                     self.assertLess(samples[235 * scale], 210 * scale)
-        pad = (modules / "tsuki.southpaw/module.m7").read_bytes().split(b"\n", 3)[3]
+        pad = (modules / "tsuki.southpaw/module.stream").read_bytes().split(b"\n", 3)[3]
         self.assertEqual(bytes([0, 2, 1, 3]), pad)
 
     def check_archive(self, release, site):
@@ -91,9 +94,9 @@ class Publishing(unittest.TestCase):
         source.write_text(json.dumps(catalog))
         folder = self.work / entry["id"]
         self.script("make-invert.py", folder)
-        preview = bytearray((folder / "module.m7").read_bytes())
+        preview = bytearray((folder / "module.stream").read_bytes())
         preview[-2] = 1
-        (folder / "pre-release.m7").write_bytes(preview)
+        (folder / "pre-release.stream").write_bytes(preview)
         key = self.work / "operator.pem"
         subprocess.run(["openssl", "genpkey", "-algorithm", "Ed25519", "-out", key], check=True)
         public = subprocess.check_output(["openssl", "pkey", "-in", key, "-pubout", "-outform", "DER"])
@@ -103,7 +106,7 @@ class Publishing(unittest.TestCase):
                     "--key", key, "--serial", "1", "--release-zip", release, site)
         self.check_site(site, public[len(SPKI):], self.work, source, 1)
         self.check_archive(release, site)
-        self.assertEqual(len(list((site / "artifacts").glob("*.m7"))), 2)
+        self.assertEqual(len(list((site / "artifacts").glob("*.stream"))), 2)
 
     def test_publication_and_rotation(self):
         source = EXAMPLES / "example-catalog.json"

@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs as Dialogs
-import Moonlight.Ui 1.0 as Ui
+import Streaming.Ui 1.0 as Ui
 import QtQuick.Layouts
 import "ConsoleStyle.js" as Style
 import "ConsoleKeyboardService.js" as Keyboard

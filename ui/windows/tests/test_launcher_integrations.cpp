@@ -215,12 +215,12 @@ private slots:
     QVERIFY(version->property("text").toString().contains("2.0.0"));
     QVERIFY(target->setProperty("currentIndex", 1));
     QVERIFY(QMetaObject::invokeMethod(target, "activated", Q_ARG(int, 1)));
-    QCOMPARE(ui->property("selectedId").toString(), "client.hud");
+    QCOMPARE(ui->property("selectedId").toString(), "client.video.hud");
     QVERIFY(!rollback->property("visible").toBool());
     QVERIFY(QMetaObject::invokeMethod(install, "clicked"));
     QTRY_VERIFY(rollback->property("visible").toBool());
     QVERIFY(version->property("text").toString().contains("Selected 2.0.0"));
-    QCOMPARE(updates.selections(), QStringList{"client.hud"});
+    QCOMPARE(updates.selections(), QStringList{"client.video.hud"});
     QVERIFY(QMetaObject::invokeMethod(rollback, "clicked"));
     QTRY_VERIFY(!rollback->property("visible").toBool());
     QVERIFY(version->property("text").toString().contains("Selected 1.0.0"));
@@ -430,9 +430,9 @@ static int moduleFixture(const QStringList &args) {
     std::puts("{}");
     return 0;
   }
-  const bool installed = args == QStringList{"update", "client.hud"};
+  const bool installed = args == QStringList{"update", "client.video.hud"};
   const bool offer = args == QStringList{"check"};
-  const bool rollback = args == QStringList{"rollback", "client.hud"};
+  const bool rollback = args == QStringList{"rollback", "client.video.hud"};
   const bool policy = args == QStringList{"policy", "check"};
   const bool channels = args == QStringList{"policy", "off"} ||
                         (args.size() == 2 && args.first() == "channel" &&
@@ -440,7 +440,7 @@ static int moduleFixture(const QStringList &args) {
   if (!installed && !offer && !rollback && !policy && !channels && args != QStringList{"tick"})
     return 3;
   const QJsonObject row{
-      {"id", "client.hud"}, {"configured", true}, {"bundled", "1.0.0"},
+      {"id", "client.video.hud"}, {"configured", true}, {"bundled", "1.0.0"},
       {"selected", installed ? "2.0.0" : "1.0.0"}, {"can_rollback", installed},
       {"changed", installed || rollback}, {"error", QJsonValue::Null},
       {"available", offer ? QJsonValue("2.0.0") : QJsonValue(QJsonValue::Null)}};

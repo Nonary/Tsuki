@@ -19,7 +19,7 @@ public:
 
   QWindow *open(QWindow *parent, const QString &owner) {
     if (!window) {
-      QQmlComponent component(&engine, QUrl("qrc:/m7-settings/PluginSettingsWindow.qml"));
+      QQmlComponent component(&engine, QUrl("qrc:/streaming-settings/PluginSettingsWindow.qml"));
       std::unique_ptr<QObject> root(component.createWithInitialProperties(
           {{"manager", QVariant::fromValue(&manager)}}));
       auto *w = qobject_cast<QWindow *>(root.get());

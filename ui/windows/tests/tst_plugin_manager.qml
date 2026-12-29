@@ -18,7 +18,7 @@ TestCase {
     property var services
     readonly property var app: services ? services.window : null
     readonly property var manager: services ? services.backend.plugins : null
-    readonly property string official: "tsuki:collection"
+    readonly property string official: "streaming:collection"
     readonly property string lutId: "test.soft-light"
     readonly property string lutContract: "post-process/luma-lut/1"
     function repo(address) {

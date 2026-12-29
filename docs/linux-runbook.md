@@ -29,7 +29,7 @@ For the packaged Flatpak, the user socket unit targets the app’s data director
 
 ## Local build and offline checks
 
-Install the [SDK runtime prerequisites](../sdk/runtime/README.md#run-without-an-application-checkout). The SDK includes pinned transport and Linux PyroWave sources. Set `M7_PYRO_LIB_DIR=''` to build only standard codecs. Offline Cargo builds require cached dependencies. On a new machine, fetch the dependencies for both the application and the SDK runtime before going offline. Cargo builds the embedded worker separately from the runtime lockfile.
+Install the [SDK runtime prerequisites](../sdk/runtime/README.md#run-without-an-application-checkout). The SDK includes pinned transport and Linux PyroWave sources. Set `STREAMING_PYRO_LIB_DIR=''` to build only standard codecs. Offline Cargo builds require cached dependencies. On a new machine, fetch the dependencies for both the application and the SDK runtime before going offline. Cargo builds the embedded worker separately from the runtime lockfile.
 
 Default [SDK isolation](decisions/0008-plugin-sandbox.md) needs Python 3, Bubblewrap, libseccomp and working user namespaces. External media workers also use `/usr/bin/readelf` from binutils and `/sbin/ldconfig` to locate system libraries. Install SDL 2.24 or newer and Mesa EGL with the software rasterizer for drawing. Check that the runtime can start workers inside any outer container.
 

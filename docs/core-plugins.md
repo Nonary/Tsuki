@@ -6,7 +6,7 @@ On Linux and Windows, Tsuki runs stock policies in one [SDK User worker](decisio
 
 Leave **Sandbox core plugins** enabled when adding a supported third-party binding and its matching library or scene to `core-plugins/`. Restart Tsuki after changing the package. If a provider competes with a stock provider, choose it under **Settings → Plugins → Core**.
 
-To run trusted code with direct access to the client, clear **Settings → Diagnostics → Sandbox core plugins** and restart. Package code then runs with full client access. To select native mode for a single direct backend command, set `M7_CORE_SANDBOX=off` in its environment. This choice leaves [unsigned Linux filters](plugins.md#local-linux-filters) isolated.
+To run trusted code with direct access to the client, clear **Settings → Diagnostics → Sandbox core plugins** and restart. Package code then runs with full client access. To select native mode for a single direct backend command, set `STREAMING_CORE_SANDBOX=off` in its environment. This choice leaves [unsigned Linux filters](plugins.md#local-linux-filters) isolated.
 
 Core bindings can omit `privileges` or declare `"privileges":{"level":"user","required":[],"optional":[]}`. Requests for elevation or extra operations, including optional ones, are rejected. The SDK [callback policy](../sdk/runtime/src/plugins/authority.rs) checks which command may invoke each role. Its worker sandbox separately enforces process isolation.
 
@@ -19,7 +19,7 @@ version is available. Each choice is scoped to the repository and plugin ID.
 Tsuki application notifications and the shared core module channel are separate.
 
 A signed catalog can contain one stable version and one preview per plugin ID.
-The example publisher reads `module.m7` and `pre-release.m7` respectively from
+The example publisher reads `module.stream` and `pre-release.stream` respectively from
 the plugin directory. Clients predating channel selection reject duplicate IDs.
 
 ## Updating a core module
@@ -34,20 +34,20 @@ for feed provisioning, schedule and batch CLI commands.
 
 Use `tsuki modules list` in the installed package. For components outside the built-in feeds, such as the HUD, configure a dedicated
 publisher for each ID using the [Streaming SDK guide](../sdk/modules/README.md).
-The [playback input policy](../sdk/modules/input/README.md),
+The [playback input policy](../sdk/modules/client/input/README.md),
 [launcher navigation](../sdk/client/qt/README.md), [statistics HUD](../sdk/modules/hud/README.md)
 and launcher scene each have independent versions and rollback history.
 
 ```sh
-tsuki modules check client.hud
-tsuki modules update client.hud
-tsuki modules status client.hud
+tsuki modules check client.video.hud
+tsuki modules update client.video.hud
+tsuki modules status client.video.hud
 tsuki demo-video --stats
-tsuki modules rollback client.hud
+tsuki modules rollback client.video.hud
 ```
 
 Reopen the player after rollback. A new launcher process can pick up
-`client.launcher-input`. The external `core.launcher-ui` resource requires
+`client.launcher.input`. The external `core.launcher-ui` resource requires
 native mode. Updating a native library or RCC does not replace a policy or
 scene compiled into the application. The launcher keeps
 the recovery editor, focus handling and saved user preferences. The UI resource
@@ -104,8 +104,8 @@ being streamed. A running instance keeps the provider it opened.
 
 An operator can separately pin [signed module updates](https://github.com/Nonary/Streaming-SDK/tree/main/modules)
 for any versioned binding, the linked defaults with matching native provider contracts,
-Linux FFmpeg decoding and keyboard mapping. The modular Linux build groups FFmpeg and PyroWave in `client.decode` and puts presentation in `client.render`. It adds `client.transport`, `client.vrr` and `client.frame-repair`.
-`client.audio` updates the output shared by both workers. `client.input` updates keyboard mapping, desktop and controller providers together. `client.redirection` governs clipboard paste limits.
+Linux FFmpeg decoding and keyboard mapping. The modular Linux build groups FFmpeg and PyroWave in `client.video.decoder` and puts presentation in `client.video.renderer`. It adds `client.network.transport`, `client.video.pacing` and `client.video.repair`.
+`client.audio.output` updates the output shared by both workers. `client.input.devices` updates keyboard mapping, desktop and controller providers together. `client.device.redirection` governs clipboard paste limits.
 Provider bindings still use their established IDs such as `core.vrr`. Use the update ID for downloads.
 Use `tsuki modules list` for ID, contract, target and bundled version.
 Update the owner of a shared library to switch all its bindings together.
@@ -114,9 +114,9 @@ Run `python3 -B scripts/test-module-updates.py target/debug/tsuki` on Linux
 to check linked IDs. Add `--qt PATH` for a Qt build with the launcher binding.
 The package still determines the provider ID, contract and settings. With the
 same absolute `STREAMING_MODULES` configuration as the viewer, use
-`tsuki modules check client.vrr`, then `tsuki modules update client.vrr`.
+`tsuki modules check client.video.pacing`, then `tsuki modules update client.video.pacing`.
 In native mode a new viewer process picks up the verified library. Use
-`tsuki modules rollback client.vrr` to select the previous version.
+`tsuki modules rollback client.video.pacing` to select the previous version.
 
 ## Run several plugins together
 
@@ -139,7 +139,7 @@ If plugins cannot share a claim, the user picks one under **Settings → Plugins
 
 ### Stack an operation
 
-For a shared operation, each claimant must declare the same operation as `stackable`, for example `"claims":{"picture.effect":"stackable"}`. The provider starts before its consumer. Stable IDs break ties. Input mappers can pass an event onward with `M7_DESKTOP_DEFAULT`. A wrapper can use the existing `m7_support_v1` continuation. Stock VRR claims `video-pacing` exclusively.
+For a shared operation, each claimant must declare the same operation as `stackable`, for example `"claims":{"picture.effect":"stackable"}`. The provider starts before its consumer. Stable IDs break ties. Input mappers can pass an event onward with `STREAMING_DESKTOP_DEFAULT`. A wrapper can use the existing `streaming_support_v1` continuation. Stock VRR claims `video-pacing` exclusively.
 
 A plugin can release one claim to a compatible direct dependency while keeping its other operations.
 
@@ -170,18 +170,18 @@ Your plugin can work with another one that wants the same thing. You declare it.
 Name the versions you tested, with a comma between two conditions. `^1.9` and `*` work too. A plugin without a version only matches `*`. Outside the range the user has to pick again. This works for `video-pacing/1`, `video-filter/1`, `video-draw/1`, `desktop-input/1` and `client-protocol/1`.
 
 1. Your plugin goes in front, and all calls for the shared claim go to it.
-2. Export `m7_support_v1` from [support_provider.h](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/support_provider.h) to get the other plugin's functions. Call them whenever it should take part.
+2. Export `streaming_support_v1` from [support_provider.h](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/support_provider.h) to get the other plugin's functions. Call them whenever it should take part.
 3. Leave out what you do not want to change. Those calls go straight to the other plugin. The header lists a few functions that belong together.
 4. The host still opens, resets and closes both. Do not pass that on.
 5. If you decline, or fail later, the other one carries on alone. A crash takes down the whole viewer, as always.
 
-A `desktop-input/1` plugin needs no export. It returns `M7_DESKTOP_DEFAULT` and the event goes on to the next one. A `client-protocol/1` file has no code, so support means that [its declarations replace the shared ones](client-protocol.md#several-files).
+A `desktop-input/1` plugin needs no export. It returns `STREAMING_DESKTOP_DEFAULT` and the event goes on to the next one. A `client-protocol/1` file has no code, so support means that [its declarations replace the shared ones](client-protocol.md#several-files).
 
 With more than two plugins, one has to support all the others, directly or through another one. If B supports A and C supports B, they run as C, B, A. If B and C both support A but not each other, the user picks one of them and A runs behind it. A plugin can also support two that do not know each other, and then has to implement everything itself.
 
 ### Share a library, fail safely
 
-**One library, several contracts.** Export `m7_get_provider_v1(contract)` and add `"library":"<core ID>"` to each further binding. The parts can share state. Each keeps its own table, settings, open and close. Mind that session hooks run on another thread.
+**One library, several contracts.** Export `streaming_get_provider_v1(contract)` and add `"library":"<core ID>"` to each further binding. The parts can share state. Each keeps its own table, settings, open and close. Mind that session hooks run on another thread.
 
 **When one fails.** A draw or source plugin that cannot load or reports an error is dropped with a warning and the stream goes on. So is a pacing or filter plugin with a supported one behind it. A broken input or session plugin still stops the affected operation as described under each contract, because running without it could send the wrong input or skip a check.
 
@@ -191,7 +191,7 @@ These stay with the host, whatever is installed: the final Present, pairing and 
 
 ## Build a launcher with shared UI elements
 
-Import `Moonlight.Ui 1.0` in a trusted launcher scene. The [element catalog and gallery](ui-elements.md) show how to style 43 controls, render provider settings and package a replacement scene. Tsuki and the standalone editor share the same settings form.
+Import `Streaming.Ui 1.0` in a trusted launcher scene. The [element catalog and gallery](ui-elements.md) show how to style 43 controls, render provider settings and package a replacement scene. Tsuki and the standalone editor share the same settings form.
 
 A launcher can expose a **Theme** choice in its own binding. [Tsuki](../ui/windows/core-ui/launcher-ui.json) uses a fixed minimal interface. The [gallery](../examples/providers/gallery/launcher-ui.json) offers Night and Print. Theme choices belong to the provider that declares them. See [how to bind a theme](ui-elements.md#remember-a-launcher-theme).
 
@@ -206,7 +206,7 @@ invalidates open edit snapshots for that provider.
 | Owner | Where to declare fields | How to consume effective values |
 | --- | --- | --- |
 | Client protocol | Declare settings in the [binding](../sdk/client/examples/providers/client-protocol.json). | Reference the keys in the [data file](../sdk/client/examples/providers/core.client-protocol.example.json). The backend validates fields, grants and operation scope. |
-| Native package module | `settings` array in its binding, as in [Luma levels](https://github.com/Nonary/Streaming-SDK/blob/main/client/examples/video-filter.json) | Read `info->settings` in `open`. Use [`m7_setting`](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/provider_settings.h) with a declared key. |
+| Native package module | `settings` array in its binding, as in [Luma levels](https://github.com/Nonary/Streaming-SDK/blob/main/client/examples/video-filter.json) | Read `info->settings` in `open`. Use [`streaming_setting`](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/provider_settings.h) with a declared key. |
 | Qt scene | Same array in [`launcher-ui.json`](../examples/providers/launcher/launcher-ui.json) | Read the matching page in `backend.plugins.settingsPages` after a successful state read. Observe the next reply to apply changes immediately. |
 | Linked Rust provider | Pass a field builder to `builtin!` alongside the provider, as in [Grayscale](../sdk/runtime/src/video/layers.rs) | Call `prefs.linked(Self::MODULE)` on the session’s preferences when creating the instance. |
 | Managed repository operation | The signed manifest declares fields supported by its [operation contract](plugins.md). | The backend verifies the artifact and applies the settings when binding the operation. A new operation needs an implementation in the host. |
@@ -231,17 +231,17 @@ v1 table prefix and size checks for existing roles.
 
 ## Native media providers
 
-Implement the C ABI in [media_provider.h](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/media_provider.h). Export `m7_get_media_v1` and return a static `M7MediaV1` with version 1, its byte size, matching ID and contract, `open`, `close` and the callbacks for one role. Use host bitness and C calling conventions. Leave unrelated callbacks null and keep exceptions inside the module. The application resolves only the selected package files. Inventory reads descriptors without loading native code. `tsuki plugins check-media` loads the selected libraries, checks their tables and saved settings, then unloads them without opening a device.
+Implement the C ABI in [media_provider.h](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/media_provider.h). Export `streaming_get_media_v1` and return a static `StreamingMediaV1` with version 1, its byte size, matching ID and contract, `open`, `close` and the callbacks for one role. Use host bitness and C calling conventions. Leave unrelated callbacks null and keep exceptions inside the module. The application resolves only the selected package files. Inventory reads descriptors without loading native code. `tsuki plugins check-media` loads the selected libraries, checks their tables and saved settings, then unloads them without opening a device.
 
 The viewer opens video and input providers on its owner thread. GameStream audio opens in the disposable output process. A native session opens its package audio and data outputs on the session worker. Every successful open has exactly one close before unload, including failed startup of a later component. The host passes effective settings as a null-terminated array of borrowed UTF-8 key/value pairs. Copy the values you need during open. Each callback borrows its arguments for the call. The SDL window remains valid through renderer close. A running instance keeps its original configuration.
 
 * **Decoder** consumes complete coded access units and their metadata. Copy any compressed data needed after `send`. Return a complete planar frame and its matching metadata from `receive`, or zero when drained. The host caps output at 16 receive calls per unit. `reset` starts a new reference chain. Hardware-only requests require the hardware capability. Explicit VA-API device selection belongs to the linked decoder.
 * **Filter** edits the decoded frame in place after the optional signed luma operation or linked grayscale stage. It receives tightly packed Y, U and V planes with the negotiated subsampling and sample depth. See the [working example](https://github.com/Nonary/Streaming-SDK/blob/main/client/examples/levels.c).
-* **FSR Frame Smoothing** extends the media table with [one size-checked callback](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/repair_provider.h). Playback checks the boolean `enabled` setting before loading the module. Explicit package preflight still checks the ABI while disabled. The size-checked open structure supplies the session’s VRR frame interval tolerance in microseconds. Linux uses a fixed-refresh-capable clock. When the provider advertises `M7_REPAIR_VULKAN_FSR`, the PyroWave presenter sets that flag, supplies a null device and passes the extended schedule. The provider returns the motion fraction and the presenter applies FSR to its decoded images. Other Linux codecs lend the SDL OpenGL renderer. On Windows the host lends the DXGI device through close and passes a pre-HUD RGB surface, the previous presentation target and an optional scheduled VRR timing request. The renderer or provider retains the previous real image on the GPU. The provider can suggest a deadline and replace pixels for that slot. Only the presenter submits the picture. See [FSR Frame Smoothing](judder-repair.md) for build and test instructions.
-* **Renderer** receives the borrowed SDL2 window and final frame. It owns graphics resources. Use the OpenGL or Vulkan window capability if needed. Report accepted or skipped submissions. To receive decoder output time, advertise `M7_RENDER_DECODE_OUTPUT` and check for the same flag in `open`. Only then read the extended `M7RenderFrameV1` in `submit`. Its `decoder_output_us` uses the local decode submission clock before filters. Zero means unknown. Display timestamps remain unknown. Wayland feedback requires a linked presenter. The RGB oracle requires the linked SDL renderer. DXGI VRR and Ultra Low Latency require the linked Windows presenter.
-* **Controller source** supplies up to 16 basic gamepad states, primary first. Session code retains focus policy, face mapping, disconnect chords and release. The v1 package interface covers buttons, sticks and triggers. For optional battery reports on the primary controller, advertise `M7_CONTROLLER_BATTERY` with a full `M7ControllerMediaV1` table. The viewer calls `battery` on the polling thread after a nonempty sample. Return 1 with state and percentage as defined in the header, 0 for unavailable or a negative code on error. An invalid reading skips that update while button input continues. The [extended source table](sdk-extensions.md#existing-media-slots) adds indexed contact surfaces, primary sensors and feedback. Its `attached` callback routes additional controller states. A separate `battery_at` callback can report readings for those indices.
+* **FSR Frame Smoothing** extends the media table with [one size-checked callback](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/repair_provider.h). Playback checks the boolean `enabled` setting before loading the module. Explicit package preflight still checks the ABI while disabled. The size-checked open structure supplies the session’s VRR frame interval tolerance in microseconds. Linux uses a fixed-refresh-capable clock. When the provider advertises `STREAMING_REPAIR_VULKAN_FSR`, the PyroWave presenter sets that flag, supplies a null device and passes the extended schedule. The provider returns the motion fraction and the presenter applies FSR to its decoded images. Other Linux codecs lend the SDL OpenGL renderer. On Windows the host lends the DXGI device through close and passes a pre-HUD RGB surface, the previous presentation target and an optional scheduled VRR timing request. The renderer or provider retains the previous real image on the GPU. The provider can suggest a deadline and replace pixels for that slot. Only the presenter submits the picture. See [FSR Frame Smoothing](judder-repair.md) for build and test instructions.
+* **Renderer** receives the borrowed SDL2 window and final frame. It owns graphics resources. Use the OpenGL or Vulkan window capability if needed. Report accepted or skipped submissions. To receive decoder output time, advertise `STREAMING_RENDER_DECODE_OUTPUT` and check for the same flag in `open`. Only then read the extended `StreamingRenderFrameV1` in `submit`. Its `decoder_output_us` uses the local decode submission clock before filters. Zero means unknown. Display timestamps remain unknown. Wayland feedback requires a linked presenter. The RGB oracle requires the linked SDL renderer. DXGI VRR and Ultra Low Latency require the linked Windows presenter.
+* **Controller source** supplies up to 16 basic gamepad states, primary first. Session code retains focus policy, face mapping, disconnect chords and release. The v1 package interface covers buttons, sticks and triggers. For optional battery reports on the primary controller, advertise `STREAMING_CONTROLLER_BATTERY` with a full `StreamingControllerMediaV1` table. The viewer calls `battery` on the polling thread after a nonempty sample. Return 1 with state and percentage as defined in the header, 0 for unavailable or a negative code on error. An invalid reading skips that update while button input continues. The [extended source table](sdk-extensions.md#existing-media-slots) adds indexed contact surfaces, primary sensors and feedback. Its `attached` callback routes additional controller states. A separate `battery_at` callback can report readings for those indices.
 * **Draw and source** share the presenter's D3D11 device. See [draw on the stream picture](draw-plugins.md).
-* **Desktop input** maps focused viewer events to at most four legacy reports using [desktop_provider.h](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/desktop_provider.h). Returning `M7_DESKTOP_DEFAULT` passes one event on. The host handles local shortcuts first, validates the full batch and releases held input on focus loss or failure. A malformed result suspends desktop capture for that session.
+* **Desktop input** maps focused viewer events to at most four legacy reports using [desktop_provider.h](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/desktop_provider.h). Returning `STREAMING_DESKTOP_DEFAULT` passes one event on. The host handles local shortcuts first, validates the full batch and releases held input on focus loss or failure. A malformed result suspends desktop capture for that session.
 * **Audio output** receives the actual rate and channel count at open. The base worker callback receives interleaved signed 16-bit PCM. The optional [data view](sdk-extensions.md#provider-defined-streams) describes encoding, layout, stride, rate and byte count. `reset` discards queued audio on mute. The worker retains Opus decoding and shutdown. Return immediately with queued or dropped. Keep stdout free for worker IPC.
 * **Data output** accepts a provider-defined stream via `data-stream-v1 data-output`. Its provider owns interpretation and timing. A data-aware audio output can accept an independent stream via `data-stream-v1 audio-output`.
 
@@ -251,8 +251,8 @@ A broken explicit media binding is an error for that operation. It cannot silent
 
 ## Launcher and pacing contracts
 
-* For **pacing**, export `m7_get_pacing_v1` returning a static, complete
-  [`M7PacingV1`](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/pacing_provider.h) function table. Version,
+* For **pacing**, export `streaming_get_pacing_v1` returning a static, complete
+  [`StreamingPacingV1`](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/pacing_provider.h) function table. Version,
   size and required callbacks are checked before use. The optional
   `capture_stats_with_window` tail is used only when present in the reported
   table size; older `/1` plugins still load. Build for the backend's
@@ -263,7 +263,7 @@ A broken explicit media binding is an error for that operation. It cannot silent
   The same provider supports fixed-refresh frame pacing without enabling VRR.
   If the provider is missing or incompatible, the built-in presenter logs a warning and runs without policy pacing or its graph data. `plugins check-pacing` checks
   loading and ABI without opening a window; it does not test monitor support.
-  A binding with settings also requires `m7_configure_pacing_v1` from
+  A binding with settings also requires `streaming_configure_pacing_v1` from
   [provider_settings.h](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/provider_settings.h). The host calls it
   before opening the policy. Existing bindings without fields keep the original
   ABI. The stock graph line width is independent of per-PC VRR settings.
@@ -287,22 +287,22 @@ pacing provider before planning the frame. No shared state or provider ID
 check is needed. Both providers can be replaced independently.
 
 The optional request tails in [repair_provider.h](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/repair_provider.h)
-preserve the `M7RepairFrameV1` prefix. Check the platform and the request's
-`size` before reading a tail. DXGI passes `M7DxgiRepairFrameV1` and Linux
-passes `M7GpuRepairFrameV1`. Both report how much of the current pre-decode
+preserve the `StreamingRepairFrameV1` prefix. Check the platform and the request's
+`size` before reading a tail. DXGI passes `StreamingDxgiRepairFrameV1` and Linux
+passes `StreamingGpuRepairFrameV1`. Both report how much of the current pre-decode
 queue overlapped the preceding deliberate hold, in microseconds. Linux also
 passes the previous effective handoff, the decode and draw costs of a completed
 Vulkan slot, and an optional output pointer for the earliest feasible display
 time. Zero means unavailable. A provider must never retain the pointer.
 Older hosts can still supply the shorter requests.
 
-| From [video-repair/1](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/repair_provider.h) | In [M7TimingProposalV1](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/pacing_provider.h) |
+| From [video-repair/1](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/repair_provider.h) | In [StreamingTimingProposalV1](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/pacing_provider.h) |
 | --- | --- |
-| On scheduled VRR, set `schedule->target_us` and `schedule->source_period_us` even if the original pixels are kept. | `M7_TIMING_CADENCE` supplies a future QPC deadline and the intended interval from the preceding picture, both in microseconds. The deadline must be within 40 ms and the period longer than one refresh and at most 25 ms. |
-| Return 1 after reconstruction and write `*rtp`. | `M7_TIMING_RECONSTRUCTED` supplies `intended_rtp` in 90 kHz ticks. Zero is valid at wrap. Exclude this picture from measured and modeled capture latency. |
+| On scheduled VRR, set `schedule->target_us` and `schedule->source_period_us` even if the original pixels are kept. | `STREAMING_TIMING_CADENCE` supplies a future QPC deadline and the intended interval from the preceding picture, both in microseconds. The deadline must be within 40 ms and the period longer than one refresh and at most 25 ms. |
+| Return 1 after reconstruction and write `*rtp`. | `STREAMING_TIMING_RECONSTRUCTED` supplies `intended_rtp` in 90 kHz ticks. Zero is valid at wrap. Exclude this picture from measured and modeled capture latency. |
 
 The flags are independent. The optional `plan_with_proposal` tail in
-`M7PacingV1` receives the **original** frame metadata and the proposal for
+`StreamingPacingV1` receives the **original** frame metadata and the proposal for
 the duration of one call. Check the proposal size before reading its fields.
 Return the proposed deadline to use its cadence and wait budget. Returning
 another deadline declines the cadence. The presenter still enforces spacing
@@ -314,18 +314,18 @@ reconstructed RTP with capture fields cleared when pixels were replaced,
 then applying a valid schedule after planning. Only one plan controls each real submission.
 The [C fixture](../sdk/runtime/native/tests/repair_planning.c) exercises both paths.
 
-Core VRR 1.6.4 adds an optional `repaint_stats` callback to `M7PacingV1`.
-Check `m7_pacing_has_repaint_stats` before calling it. The presenter supplies
+Core VRR 1.6.4 adds an optional `repaint_stats` callback to `StreamingPacingV1`.
+Check `streaming_pacing_has_repaint_stats` before calling it. The presenter supplies
 session counts. On scheduled VRR the provider replaces them with counts from
 the [pacing score window](judder-repair.md#pacing-score). When `score_valid`
 is set, divide signed `gain_ppm` by 10,000 for percentage points. This is
-read-only telemetry. The fixed-size `M7PolicyStats` layout is unchanged.
+read-only telemetry. The fixed-size `StreamingPolicyStats` layout is unchanged.
 
 Core VRR 1.6.5 adds the optional `repair_needed` callback. After checking
-`m7_pacing_has_comparison`, the scheduled Wayland Vulkan presenter calls
+`streaming_pacing_has_comparison`, the scheduled Wayland Vulkan presenter calls
 it before preparing each picture. This starts an independent ordinary VRR
 comparison. When it returns zero, the presenter sets `observe_only` in
-the size-checked `M7AdaptiveRepairFrameV1` request. The repair provider
+the size-checked `StreamingAdaptiveRepairFrameV1` request. The repair provider
 retains source history for stall prediction and returns no timing proposal
 or pixel correction. A `score_valid` value of 2 compares against ordinary
 VRR, while 1 retains the fixed-handoff RTP comparison. GPU pixel counts
@@ -336,15 +336,15 @@ for Windows and ordinary VRR alongside [Wayland timed FIFO](presentation-timing.
 on Linux Vulkan. The provider snapshot exposes the [display smoothness score](presentation-timing.md#score-accounting)
 in `quality_ppm` when `evaluated_us` is nonzero. The optional `score` callback
 returns the rolling pair and miss counts, measurement source and display coverage. Call it through
-`m7_pacing_score` to support providers with a shorter `video-pacing/1` table.
+`streaming_pacing_score` to support providers with a shorter `video-pacing/1` table.
 Core VRR 1.9.4 adds the optional `intended_interval` callback. Check
-`m7_pacing_has_intended_interval` and read it immediately after `commit`.
+`streaming_pacing_has_intended_interval` and read it immediately after `commit`.
 The value is the intended spacing in microseconds for both Smoothness windows. Zero means the provider
 has no eligible motion pair. Keep the value with that presentation ID for delayed
 display feedback.
 
 Core VRR 1.9.6 appends the optional `timed_slot` callback. Check
-`m7_pacing_has_timed_slot` and read after `plan` and before `commit`.
+`streaming_pacing_has_timed_slot` and read after `plan` and before `commit`.
 It returns the same smoothed source time used by `intended_interval`,
 in client microseconds before buffering. Zero means there is no RTP slot.
 The Wayland presenter associates the slot with the original presentation

@@ -77,7 +77,7 @@ $backendFiles = @(
     }
 ) | Select-Object -Unique
 $sceneFiles = @(Get-ProviderFiles $sceneDir 'launcher-ui' 'core.launcher-ui' 'rcc')
-$pyro = if ($UseBuiltPyro) { Join-Path $workspace 'sdk\modules\client\pyro\tsuki-pyro.dll' } else { "$RuntimePackage\tsuki-pyro.dll" }
+$pyro = if ($UseBuiltPyro) { Join-Path $workspace 'sdk\modules\client\pyro\streaming-client-pyro.dll' } else { "$RuntimePackage\streaming-client-pyro.dll" }
 foreach ($f in $backend,$gui,"$RuntimePackage\UI\platforms\qoffscreen.dll",$pyro) {
     if (!(Test-Path -LiteralPath $f -PathType Leaf)) { throw "Missing build or matching runtime: $f" }
 }
@@ -88,7 +88,7 @@ New-Item -ItemType Directory -Path $stage | Out-Null
 try {
     Get-ChildItem -LiteralPath $RuntimePackage -File | Where-Object { $_.Extension -eq '.dll' -or $_.Name -like 'LICENSE*' } | Copy-Item -Destination $stage
     Copy-Item -LiteralPath "$RuntimePackage\UI" -Destination "$stage\UI" -Recurse
-    if ($UseBuiltPyro) { Copy-Item -LiteralPath $pyro "$stage\tsuki-pyro.dll" -Force }
+    if ($UseBuiltPyro) { Copy-Item -LiteralPath $pyro "$stage\streaming-client-pyro.dll" -Force }
     # Never inherit stale executable QML or pacing code from the runtime package.
     $stageUiPlugins = "$stage\UI\core-plugins"
     if (Test-Path -LiteralPath $stageUiPlugins) { Remove-Item -LiteralPath $stageUiPlugins -Recurse -Force }
@@ -107,7 +107,7 @@ try {
     $marker = Join-Path $stage 'portable.dat'
     New-Item -ItemType File -Path $marker | Out-Null
     Push-Location $stage
-    $oldSandbox = $env:M7_CORE_SANDBOX
+    $oldSandbox = $env:STREAMING_CORE_SANDBOX
     try {
         # Verify the isolated worker and the packaged DLLs independently.
         # The embedded policies can still run when an external DLL is broken.
@@ -116,7 +116,7 @@ try {
             $pacing += '--require-timing-proposals'
         }
         foreach ($mode in 'off','on') {
-            $env:M7_CORE_SANDBOX = $mode
+            $env:STREAMING_CORE_SANDBOX = $mode
             & '.\tsuki-ui-backend.exe' @pacing
             if ($LASTEXITCODE -ne 0) { throw "Pacing provider check failed (sandbox $mode)" }
             & '.\tsuki-ui-backend.exe' plugins check-media
@@ -158,7 +158,7 @@ try {
             } finally { $p.Dispose() }
         }
     } finally {
-        $env:M7_CORE_SANDBOX = $oldSandbox
+        $env:STREAMING_CORE_SANDBOX = $oldSandbox
         Pop-Location
     }
     Remove-Item -LiteralPath $marker

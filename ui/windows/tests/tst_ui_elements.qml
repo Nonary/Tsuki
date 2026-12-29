@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtTest
-import Moonlight.Ui 1.0 as Ui
+import Streaming.Ui 1.0 as Ui
 
 Item {
     id: stage

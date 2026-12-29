@@ -18,6 +18,8 @@ namespace Isolated {
 class Confirmation final : public QRasterWindow {
   Q_OBJECT
   QString question;
+  QImage code;
+  QTimer expiry;
   bool allow = false, pin = false;
   std::function<void(bool)> answer;
   QRect button(bool affirmative) const {
@@ -35,7 +37,10 @@ class Confirmation final : public QRasterWindow {
     auto f = p.font();
     f.setPixelSize(18);
     p.setFont(f);
-    p.drawText(QRect(28, 24, width() - 56, height() - 110), Qt::AlignCenter | Qt::TextWordWrap, question);
+    const int offset = code.isNull() ? 0 : code.height() + 12;
+    if (offset) p.drawImage((width() - code.width()) / 2, 24, code);
+    p.drawText(QRect(28, 24 + offset, width() - 56, height() - 110 - offset),
+               Qt::AlignCenter | Qt::TextWordWrap, question);
     for (bool yes : {false, true}) {
       if (yes && pin) continue;
       p.fillRect(button(yes), QColor(yes == allow ? "#236fb6" : "#323e50"));
@@ -78,6 +83,25 @@ public:
     setTitle(tr("Tsuki — Launcher request"));
     setMinimumSize({530, 248});
     resize(580, 260);
+    expiry.setSingleShot(true);
+    connect(&expiry, &QTimer::timeout, this, [this] {
+      code = {};
+      update();
+    });
+  }
+  // Both pairing methods stay in the host prompt, outside the scene's pixels.
+  void showCode(const QString &modules, int side) {
+    if (!busy() || !pin || side < 21 || side > 65 || modules.size() != side * side) return;
+    const int cell = 280 / (side + 8);
+    code = QImage((side + 8) * cell, (side + 8) * cell, QImage::Format_RGB32);
+    code.fill(Qt::white);
+    QPainter p(&code);
+    for (int i = 0; i < modules.size(); ++i)
+      if (modules[i] == '1')
+        p.fillRect((4 + i % side) * cell, (4 + i / side) * cell, cell, cell, Qt::black);
+    resize(580, 520);
+    expiry.start(120000);
+    update();
   }
   Q_INVOKABLE QVariant routePadButton(QVariant, QVariant button) {
     const auto key = button.toString();
@@ -98,6 +122,9 @@ public:
     }
     answer = std::move(reply);
     question = std::move(text);
+    code = {};
+    expiry.stop();
+    resize(580, 260);
     pin = showPin;
     allow = false;
     show();
@@ -329,6 +356,9 @@ public:
       if (task == "pair")
         prompt.ask(
             tr("Enter PIN %1 on %2.").arg(pin, pairingEp), [this](bool) { client.cancelPair(); }, true);
+    });
+    connect(&c, &Client::pairingQr, this, [this](const QString &modules, int side) {
+      if (task == "pair") prompt.showCode(modules, side);
     });
     connect(&c, &Client::streamConnected, this, [this] { send({{"op", "streamConnected"}}); });
     connect(&c, &Client::stageChanged, this,

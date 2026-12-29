@@ -24,10 +24,10 @@ signals:
 class Probe : public QObject {
   Q_OBJECT
   LauncherApplication &application;
-  QString repositoryDir = qEnvironmentVariable("M7_FIXTURE_REPO");
-  Client client{qEnvironmentVariable("M7_FIXTURE_BACKEND")};
+  QString repositoryDir = qEnvironmentVariable("STREAMING_FIXTURE_REPO");
+  Client client{qEnvironmentVariable("STREAMING_FIXTURE_BACKEND")};
   NoDiscovery discovery;
-  Artwork artwork{qEnvironmentVariable("M7_FIXTURE_BACKEND")};
+  Artwork artwork{qEnvironmentVariable("STREAMING_FIXTURE_BACKEND")};
   QNetworkAccessManager network;
   LauncherUpdates updates{network, {}, "0.0.0", {}};
   StreamingQt::LauncherInput::PadDevices devices;
@@ -96,13 +96,13 @@ public:
   }
 public slots:
   void qmlEngineAvailable(QQmlEngine *engine) {
-    auto directory = QFileInfo(qEnvironmentVariable("M7_FIXTURE_BACKEND")).dir();
+    auto directory = QFileInfo(qEnvironmentVariable("STREAMING_FIXTURE_BACKEND")).dir();
 #ifdef Q_OS_WIN
     if (!directory.cd("UI")) qFatal("Missing UI directory in the Windows test package");
 #endif
     // Theme tests run the native package scene with the disposable companion.
     const auto ui = StreamingQt::loadLauncherUi(QDir(directory.filePath("core-plugins")),
-                                                qEnvironmentVariable("M7_FIXTURE_BACKEND"), false);
+                                                qEnvironmentVariable("STREAMING_FIXTURE_BACKEND"), false);
     auto *prefs = new LauncherPreferences(*engine, ui.id);
     prefs->setParent(engine);
     prefs->setControllerFullscreen(false);
@@ -113,13 +113,13 @@ public slots:
     ctx->setContextProperty("artwork", &artwork);
     ctx->setContextProperty("prefs", prefs);
     ctx->setContextProperty("releaseCheck", &updates);
-    ctx->setContextProperty("repositoryUrl", qEnvironmentVariable("M7_FIXTURE_URL"));
+    ctx->setContextProperty("repositoryUrl", qEnvironmentVariable("STREAMING_FIXTURE_URL"));
   }
 };
 
 int main(int argc, char **argv) {
-  if (qEnvironmentVariableIsEmpty("M7_FIXTURE_REPO") || qEnvironmentVariableIsEmpty("M7_FIXTURE_BACKEND") ||
-      qEnvironmentVariableIsEmpty("M7_FIXTURE_URL")) {
+  if (qEnvironmentVariableIsEmpty("STREAMING_FIXTURE_REPO") || qEnvironmentVariableIsEmpty("STREAMING_FIXTURE_BACKEND") ||
+      qEnvironmentVariableIsEmpty("STREAMING_FIXTURE_URL")) {
     qCritical("Run with scripts/test-plugin-library.sh and an isolated profile.");
     return 2;
   }
@@ -129,7 +129,7 @@ int main(int argc, char **argv) {
 #ifdef Q_OS_WIN
   // A fixture must never read or write the user's registry preferences.
   QSettings::setDefaultFormat(QSettings::IniFormat);
-  QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, qEnvironmentVariable("M7_FIXTURE_REPO"));
+  QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, qEnvironmentVariable("STREAMING_FIXTURE_REPO"));
 #endif
   Probe setup(app);
   return quick_test_main_with_setup(argc, argv, "plugin_library_live", nullptr, &setup);

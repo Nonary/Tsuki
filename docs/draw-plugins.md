@@ -40,10 +40,10 @@ Set `area` to the part of the window you cover. An area without a size hides the
 
 From bottom to top:
 
-1. `M7_LAYER_BACK`: more picture, such as the other half of a split screen
+1. `STREAMING_LAYER_BACK`: more picture, such as the other half of a split screen
 2. Layers that take no input
-3. Layers with `M7_LAYER_POINTER` or `M7_LAYER_FOCUS`
-4. `M7_LAYER_CURSOR`: a mouse pointer
+3. Layers with `STREAMING_LAYER_POINTER` or `STREAMING_LAYER_FOCUS`
+4. `STREAMING_LAYER_CURSOR`: a mouse pointer
 
 Within a level the one opened or clicked last is on top, as with windows on a desktop.
 
@@ -53,15 +53,15 @@ Fill in the half of the viewport you claimed. `source` is the part of the stream
 
 ## Effects
 
-Read `M7_IMAGE_PICTURE` and write the whole target. `M7_DRAW_PREVIOUS` also lends the previous stream picture, before any plugin changed it. An effect costs one full-size GPU copy per picture. So does a layer that asks for the picture below it with `M7_DRAW_PICTURE`.
+Read `STREAMING_IMAGE_PICTURE` and write the whole target. `STREAMING_DRAW_PREVIOUS` also lends the previous stream picture, before any plugin changed it. An effect costs one full-size GPU copy per picture. So does a layer that asks for the picture below it with `STREAMING_DRAW_PICTURE`.
 
 ## Take input
 
-A layer with `M7_LAYER_POINTER` gets the clicks and touches inside its area. One with `M7_LAYER_FOCUS` gets the keys, and the mouse while it is captured for relative motion. The game gets everything else.
+A layer with `STREAMING_LAYER_POINTER` gets the clicks and touches inside its area. One with `STREAMING_LAYER_FOCUS` gets the keys, and the mouse while it is captured for relative motion. The game gets everything else.
 
-They arrive at the [`desktop-input/1`](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/desktop_provider.h) plugin with the same ending: `core.desktop-input.menu` belongs to `core.video-draw.menu`. Those events carry `M7_INPUT_LAYER`. A press and everything until its release go to the same place, even if the layer closes meanwhile. Return `M7_DESKTOP_DEFAULT` to pass an event on as if the layer were not there.
+They arrive at the [`desktop-input/1`](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/desktop_provider.h) plugin with the same ending: `core.desktop-input.menu` belongs to `core.video-draw.menu`. Those events carry `STREAMING_INPUT_LAYER`. A press and everything until its release go to the same place, even if the layer closes meanwhile. Return `STREAMING_DESKTOP_DEFAULT` to pass an event on as if the layer were not there.
 
-One library can hold both halves and share its state. Export `m7_get_provider_v1(contract)` and point the second binding at the same file:
+One library can hold both halves and share its state. Export `streaming_get_provider_v1(contract)` and point the second binding at the same file:
 
 ```json
 {"contract":"desktop-input/1","id":"core.desktop-input.menu","name":"Menu input","library":"core.video-draw.menu","claims":["input.key.F8"]}
@@ -75,7 +75,7 @@ Controllers do not take this path yet. Their buttons still reach the game while 
 
 `video-source/1` supplies one more image to every draw plugin: a camera, a second computer or a test pattern. Capture on your own thread. `read` returns the newest image and must not block. Change `id` whenever the pixels change, or the host keeps the old upload. Images are RGBA8 or BGRA8 up to 8192 pixels a side, or a D3D11 view on the lent device. Up to eight sources can run.
 
-A source does not appear by itself. A draw plugin puts it on its layer and finds it by provider ID with `m7_find_image`.
+A source does not appear by itself. A draw plugin puts it on its layer and finds it by provider ID with `streaming_find_image`.
 
 ## Animate
 

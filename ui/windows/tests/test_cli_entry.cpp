@@ -117,7 +117,7 @@ esac
     fake.write(R"(#!/bin/sh
 case "$1" in
 ui-library-v3)
-    [ "$AMATERASU_LAUNCH_V1" = test-grant ] || exit 1
+    [ "$STREAMING_LAUNCH_V1" = test-grant ] || exit 1
     echo 'host 6666666666666666666666666666666666666666666666666666666666666666 5043 1'
     echo 'meta 0 47984 1 1    '
     echo 'multiseat local 0'

@@ -1,5 +1,5 @@
 import QtQuick
-import Moonlight.Ui 1.0 as Ui
+import Streaming.Ui 1.0 as Ui
 import QtQuick.Controls
 import "ConsoleStyle.js" as Style
 

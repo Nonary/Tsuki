@@ -88,6 +88,12 @@ ColumnLayout {
             }
         }
     }
+    ConsoleText {
+        Layout.fillWidth: true
+        visible: typeof coreUpdater === "undefined"
+        wrapMode: Text.Wrap
+        text: qsTr("Press F10 to open the built-in launcher for module updates, rollback and calibration.")
+    }
     CoreUpdateSettings {
         id: modules
         Layout.fillWidth: true

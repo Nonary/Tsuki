@@ -102,7 +102,7 @@ earlier Linux 60/300-second windows, and maps them to these defaults. Other
 saved frame budgets stay relative until the user edits the allowance.
 Bare CLI numbers still mean thousandths of a source frame. The native
 pacing API receives the equivalent value at the negotiated stream FPS
-with `M7_FIXED_BUFFER_TIME` for millisecond profiles.
+with `STREAMING_FIXED_BUFFER_TIME` for millisecond profiles.
 
 At startup the worker estimates one refresh for GPU work, half a refresh
 for presentation and up to two tolerances of the configured allowance.
@@ -150,14 +150,14 @@ service time does not change the estimated cost of earlier holds.
 
 #### Older providers
 
-Core VRR 1.9.0 exports `m7_vrr_playout_v6`. Without a timed slot callback,
+Core VRR 1.9.0 exports `streaming_vrr_playout_v6`. Without a timed slot callback,
 the presenter uses this clock with at least five swapchain images and a
 buffer allowance above 25 ms. The viewer still
 supports v4, v5 and smaller surfaces. Legacy frame-based inputs accept
 0.25–6 frames on Linux and 0.25–4 on Windows. Older providers may still
 apply their original frame-based limits.
 
-Core VRR 1.9.1 adds `m7_vrr_playout_v6_smooth` for **Smooth VRR timing**.
+Core VRR 1.9.1 adds `streaming_vrr_playout_v6_smooth` for **Smooth VRR timing**.
 The final deadline, previews and buffer trials all use the selected planner.
 The standard planner retains its packet jitter filter. With Smooth enabled,
 when both the preceding interval and the filtered source period exceed one

@@ -51,8 +51,8 @@ def create(directory):
         plugins.append(descriptor)
         folder = directory / plugin_id
         folder.mkdir()
-        header = f"tsuki-module/1\n{contract}\n{plugin_id}\n".encode("ascii")
-        (folder / "module.m7").write_bytes(header + payload)
+        header = f"streaming-module/1\n{contract}\n{plugin_id}\n".encode("ascii")
+        (folder / "module.stream").write_bytes(header + payload)
 
     add("shadow-lift", "Shadow Lift", "Bring out details in dim corridors without bleaching bright skies.",
         "Lifts the darker midtones of the streamed image, leaving the black floor and highlights alone. "

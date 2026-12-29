@@ -53,7 +53,7 @@ struct LauncherDefaults {
     return result;
   }
   static LauncherDefaults load() {
-    for (const auto *path : {":/launcher-defaults.json", ":/m7-settings/launcher-defaults.json"}) {
+    for (const auto *path : {":/launcher-defaults.json", ":/streaming-settings/launcher-defaults.json"}) {
       QFile file(path);
       if (file.open(QIODevice::ReadOnly) && file.size() <= 32768) {
         auto defaults = parse(file.readAll());

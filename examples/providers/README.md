@@ -18,11 +18,11 @@ mkdir "$pkg/core-plugins"
 cc -std=c11 -shared -fPIC -O2 -Isdk/client/include sdk/client/examples/levels.c \
     -o "$pkg/core-plugins/core.video-filter.levels.so"
 cp sdk/client/examples/video-filter.json "$pkg/core-plugins/"
-M7_CORE_SANDBOX=off "$pkg/tsuki" plugins check-media
+STREAMING_CORE_SANDBOX=off "$pkg/tsuki" plugins check-media
 python3 sdk/client/examples/providers/settings.py "$pkg/tsuki"
 python3 sdk/client/examples/providers/settings.py "$pkg/tsuki" core.video-filter.levels \
     --set direction=Darker --set strength=9
-M7_CORE_SANDBOX=off SDL_VIDEODRIVER=dummy "$pkg/tsuki" video-fixture sdk/runtime/assets/sweep-720p.h264au
+STREAMING_CORE_SANDBOX=off SDL_VIDEODRIVER=dummy "$pkg/tsuki" video-fixture sdk/runtime/assets/sweep-720p.h264au
 ```
 
 Set `--set enabled=false` and run the fixture again. The canonical decoder hash stays the same. The renderer input should now match that hash. Use `--reset` to remove this provider's overrides. Each change takes effect on the next open.
@@ -39,8 +39,8 @@ On Linux, add the portable zoom provider to the same private package. Use a disp
 cc -std=c11 -shared -fPIC -O2 -Isdk/client/include sdk/client/examples/draw/zoom.c \
     -o "$pkg/core-plugins/core.video-draw.zoom.so"
 cp sdk/client/examples/draw/video-draw.zoom.json "$pkg/core-plugins/"
-M7_CORE_SANDBOX=off "$pkg/tsuki" plugins check-media
-M7_CORE_SANDBOX=off "$pkg/tsuki" video-fixture sdk/runtime/assets/sweep-720p.h264au
+STREAMING_CORE_SANDBOX=off "$pkg/tsuki" plugins check-media
+STREAMING_CORE_SANDBOX=off "$pkg/tsuki" video-fixture sdk/runtime/assets/sweep-720p.h264au
 ```
 
 Warm colours and Vignette both opt into stacking. Vignette declares an optional dependency on Warm colours so it can apply its effect after Warm colours. The [guide](../../docs/draw-plugins.md) explains the contract.
@@ -80,7 +80,7 @@ XDG_CONFIG_HOME="$pkg/config" "$pkg/tsuki-launcher"
 
 The first invocation opens the embedded editor before a launcher scene exists. The second opens Diagnostics because isolation blocks external QML. For a trusted package, clear **Sandbox core plugins**, close the window and repeat the last command. This gives all core plugins full client access in the disposable profile.
 
-The native launcher uses [Main.qml](launcher/Main.qml), which imports only Qt modules. The scene contributes its own **Compact rows** setting and can edit the filter or any configurable installed plugin. To add one offline, run `"$pkg/tsuki" plugins manage install tsuki:collection tsuki.shadow-lift`. Reopen the browser. You can edit Shadow Lift while it is disabled.
+The native launcher uses [Main.qml](launcher/Main.qml), which imports only Qt modules. The scene contributes its own **Compact rows** setting and can edit the filter or any configurable installed plugin. To add one offline, run `"$pkg/tsuki" plugins manage install streaming:collection tsuki.shadow-lift`. Reopen the browser. You can edit Shadow Lift while it is disabled.
 
 A Qt scene can call `backend.plugins.showSettings()` for all pages or pass a plugin ID to focus one. To draw your own controls, request `backend.plugins.run("state", [])`, wait for `changed` with `!busy && ok`, then use `settingsPages`. Send the original page revision and full override map with `run("save-settings", [page.id, page.revision, JSON.stringify(overrides)])`. Serialize requests while the bridge is busy. Treat all labels as plain text.
 
@@ -112,7 +112,7 @@ build=$(mktemp -d)
 mkdir "$build/frames"
 (cd "$build" && qmake6 "$root/ui/windows/tests/plugin_settings.pro" && make -j4 && \
     QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QUICK_CONTROLS_STYLE=Basic \
-    M7_TEST_SETTINGS_FRAMES="$build/frames" M7_TEST_PLUGIN_BACKEND="$root/target/debug/tsuki" \
+    STREAMING_TEST_SETTINGS_FRAMES="$build/frames" STREAMING_TEST_PLUGIN_BACKEND="$root/target/debug/tsuki" \
     ./plugin-settings-test)
 ```
 

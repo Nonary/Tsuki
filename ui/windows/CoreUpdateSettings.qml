@@ -150,7 +150,8 @@ ColumnLayout {
         visible: !!root.configured.length
         text: root.selected ? [root.selected.id, qsTr("Bundled %1").arg(root.selected.bundled),
             qsTr("Selected %1").arg(root.selected.selected),
-            root.selected.requires_native_mode ? qsTr("The sandbox uses the bundled version. Executable updates require native mode.") : "",
+            root.selected.requires_native_mode ? qsTr("This native provider stays inactive in the sandbox.") :
+            root.selected.contract === "client-worker/3" ? qsTr("Runs in its own sandbox on the next start.") : "",
             root.selected.available ? qsTr("Available %1").arg(root.selected.available) : ""].filter(Boolean).join(" · ")
             : [qsTr("%1 configured · %2 updates available").arg(root.configured.length).arg(root.offered.length)]
               .concat(root.offered.map(m => qsTr("%1  %2 → %3").arg(m.id).arg(m.selected).arg(m.available))).join("\n")

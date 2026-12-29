@@ -14,6 +14,19 @@ The rewrite makes it possible to try new ideas without maintaining a separate fo
 
 Run `tsuki modules list` to see independently updatable components. The [SDK module guide](https://github.com/Nonary/Streaming-SDK/tree/main/modules) covers signing, rollback and building the modular Linux client with `sdk/modules/distribution.py`.
 
+## Update components
+
+On Linux and Windows, keep the sandbox enabled. Open **Settings → About → Core module updates** or use the commands below. Automatic installation is opt-in. Changes apply the next time the component opens. Restart the launcher for a new scene.
+
+```sh
+tsuki modules updater status
+tsuki modules updater policy install
+tsuki plugins check-workers
+tsuki modules updater rollback client.worker.vrr
+```
+
+The last command rolls back only the frame pacing worker. To reach the built-in settings while using an updated scene, press **F10** outside a stream or run `tsuki-launcher --bundled-launcher`. The [SDK guide](sdk/modules/README.md#sandboxed-client-updates) describes which changes need a new app and how to ship the underlying media libraries separately.
+
 ## Get the source
 
 ```sh
@@ -39,7 +52,7 @@ target/debug/tsuki fixture
 
 Use [Settings → Plugins](docs/plugins.md) to discover, install and manage signed extensions. Normal streaming needs no repository plugins. [Core providers](docs/core-plugins.md) let developers replace the streaming protocol, launcher, decoder, renderer, filters, pacing, input mapping, gamepads and audio output. [Try a replacement UI and native filter](examples/providers/README.md) using the same backend-owned settings pages.
 
-Tsuki uses the SDK’s [`streaming-plugins` manager](sdk/plugins) through `streaming-client`. Apps with their own player can [register existing implementations directly](sdk/plugins/README.md#let-plugins-call-or-replace-an-existing-implementation). The [standalone C example](sdk/examples/plugin-only/README.md) keeps its transport, decoder and frame loop while a packaged plugin wraps or replaces the viewer’s filter. Apps using the full player can register providers at startup with `Application::initialize_with_plugins`.
+Tsuki uses the SDK’s [`streaming-client-plugins` manager](sdk/plugins) through `streaming-client-runtime`. Apps with their own player can [register existing implementations directly](sdk/plugins/README.md#let-plugins-call-or-replace-an-existing-implementation). The [standalone C example](sdk/examples/plugin-only/README.md) keeps its transport, decoder and frame loop while a packaged plugin wraps or replaces the viewer’s filter. Apps using the full player can register providers at startup with `Application::initialize_with_plugins`.
 
 See [command-line entry points](docs/cli.md) for assisted Windows commands and catalog output.
 

@@ -11,14 +11,14 @@ int main(int argc, char **argv) {
   // Ignore old opt-outs and override any shell value with the startup profile.
   const bool native = argc == 2 && QByteArray(argv[1]) == "--native";
   if (QSettings().value("launcher/v1/sandboxedPlugins", true).toBool()) return 13;
-  qputenv("M7_PLUGIN_SANDBOX", "off");
-  qputenv("M7_CORE_SANDBOX", native ? "on" : "off");
-  qputenv("M7_PLUGIN_GUEST_ADMIN", "on");
-  qputenv("M7_PLUGIN_USERNS_FD", "9999");
-  qputenv("M7_PLUGIN_GPU", "inherited");
+  qputenv("STREAMING_PLUGIN_SANDBOX", "off");
+  qputenv("STREAMING_CORE_SANDBOX", native ? "on" : "off");
+  qputenv("STREAMING_PLUGIN_GUEST_ADMIN", "on");
+  qputenv("STREAMING_PLUGIN_USERNS_FD", "9999");
+  qputenv("STREAMING_PLUGIN_GPU", "inherited");
   if (!initializePluginRuntime(false)) return 1;
   if (coreSandboxActive() == native ||
-      qgetenv("M7_CORE_SANDBOX") != (native ? "off" : "on")) return 10;
+      qgetenv("STREAMING_CORE_SANDBOX") != (native ? "off" : "on")) return 10;
   QCoreApplication app(argc, argv);
   const auto program = launcherBackendPath();
   LauncherPlugins manager(program, 8000);
@@ -46,14 +46,14 @@ int main(int argc, char **argv) {
   prefs.setValue(coreSandboxKey, native);
   prefs.sync();
   configurePluginWorker(viewer, false);
-  for (const char *key : {"M7_PLUGIN_SANDBOX", "M7_PLUGIN_GUEST_ADMIN",
-                          "M7_PLUGIN_USERNS_FD", "M7_PLUGIN_GPU"})
+  for (const char *key : {"STREAMING_PLUGIN_SANDBOX", "STREAMING_PLUGIN_GUEST_ADMIN",
+                          "STREAMING_PLUGIN_USERNS_FD", "STREAMING_PLUGIN_GPU"})
     if (qEnvironmentVariableIsSet(key) || viewer.processEnvironment().contains(key)) return 11;
   configurePluginWorker(viewer, true);
   const auto environment = viewer.processEnvironment();
-  if (environment.value("M7_CORE_SANDBOX") != (native ? "off" : "on")) return 14;
-  if (environment.value("M7_PLUGIN_GPU") != QSettings().value("launcher/v1/pluginGpu").toString() ||
-      environment.contains("M7_PLUGIN_GUEST_ADMIN") != QSettings().value("launcher/v1/pluginGuestAdmin").toBool())
+  if (environment.value("STREAMING_CORE_SANDBOX") != (native ? "off" : "on")) return 14;
+  if (environment.value("STREAMING_PLUGIN_GPU") != QSettings().value("launcher/v1/pluginGpu").toString() ||
+      environment.contains("STREAMING_PLUGIN_GUEST_ADMIN") != QSettings().value("launcher/v1/pluginGuestAdmin").toBool())
     return 12;
   viewer.setProcessChannelMode(QProcess::ForwardedChannels);
   viewer.start(program, {"video-fixture", "core-plugins/test.h264au", "--managed-plugins"});
