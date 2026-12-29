@@ -1,6 +1,6 @@
 # Draw on the stream picture
 
-`video-draw/1` lets plugins add to the finished picture on the GPU. Zoom, split screen, menus, a local pointer and colour effects are all plugins on this contract. They can run at the same time without knowing about each other, and the host has no function for any of them.
+`video-draw/1` lets plugins configure GPU sampling and add to the finished picture. Zoom, split screen, menus, a local pointer and colour effects are all plugins on this contract. They can run at the same time without knowing about each other.
 
 Built-in drawing runs on Windows DXGI and Linux SDL OpenGL or PyroWave Vulkan. Use the [SDK examples](../sdk/client/examples/draw/README.md) for the matching backend. Software fallback plays without GPU layers. A replacement renderer owns its own composition.
 
@@ -13,8 +13,9 @@ Include [draw_provider.h](https://github.com/Nonary/Streaming-SDK/blob/main/clie
 | `layer` | Menus, pointers, counters, a second picture | Always. Every plugin draws on its own surface. |
 | `viewport` | Zoom (`picture.view`) or split screen (`picture.place`) | A zoom and a split screen work together. Two zooms need a choice. |
 | `effect` | Changing the whole picture (`picture.effect`) | All claimants must [opt into stacking](core-plugins.md#stack-an-operation) when declaring claim modes. |
+| `plan` | Configuring the viewer’s scaling pass (`picture.effect`) | Exclusive by default. Can combine with other stackable plans, layers, zoom and placement. |
 
-The binding of a plugin with `viewport` or `effect` has to [claim](core-plugins.md#run-several-plugins-together) that part of the picture:
+The binding of a plugin with `viewport`, `effect` or `plan` has to [claim](core-plugins.md#run-several-plugins-together) that part of the picture.
 
 ```json
 {"contract":"video-draw/1","id":"core.video-draw.zoom","name":"Zoom","claims":["picture.view"]}
@@ -28,7 +29,7 @@ Return NULL from `open` if `base.size` is too short or `backend` is not one you 
 picture → effect → view and place → layers → HUD → Present
 ```
 
-This sequence is fixed, so nobody has to set an order. The host alone draws its HUD and calls Present, which keeps VRR timing in one hand. A draw plugin cannot delay or skip a present. It can only take time on the presenter thread. After 30 measurements in a row over a quarter of a frame interval, counting CPU and GPU time, the host logs one warning that names the plugin.
+The host draws its HUD and calls Present. Time spent on frame callbacks can delay presentation. After 30 measurements in a row over a quarter of a frame interval, counting CPU and GPU time, the host logs one warning that names the plugin. A plan has no frame callback. Its cost is part of the viewer's sampling pass.
 
 A plugin that reports an error is off for the rest of the session. The others never notice. A failed effect gives the original picture back.
 
@@ -53,7 +54,13 @@ Fill in the half of the viewport you claimed. `source` is the part of the stream
 
 ## Effects
 
-Read `STREAMING_IMAGE_PICTURE` and write the whole target. `STREAMING_DRAW_PREVIOUS` also lends the previous stream picture, before any plugin changed it. An effect costs one full-size GPU copy per picture. So does a layer that asks for the picture below it with `STREAMING_DRAW_PICTURE`.
+For accelerated sharp bilinear upscaling, debanding or ordered dithering, follow the [independent SDK example](../sdk/client/examples/draw/README.md). Keep **Sandbox core plugins** on. The viewer opens an `"effectPlan":true` provider with backend `STREAMING_DRAW_PLANNING`. Its only output is a validated 16-byte setting record. The viewer applies it while sampling the original video, before layers and the HUD. Settings listed in `liveSettings` can refresh the plan during playback. The worker needs no graphics API, picture data or device access.
+
+This works on Windows DXGI, Linux desktop OpenGL 3.3 with 8-bit IYUV and Linux PyroWave Vulkan. An unsupported backend skips the plan. The same shaders can also run on software drivers. Check the renderer in the logs before attributing work to a physical GPU.
+
+To combine effects in one sampling pass, each [cooperating provider](../sdk/client/examples/draw/README.md#combine-independent-sampling-plans) declares `"effectPlan":true` and `"claims":{"picture.effect":"stackable"}`. The viewer uses the maximum of each setting across active plans. Reducing one provider’s debanding cannot weaken another’s request. A stopped or revoked worker loses its own contribution. A mix of plans and frame callbacks requires a choice.
+
+For a custom `effect` callback, read `STREAMING_IMAGE_PICTURE` and write the whole target. `STREAMING_DRAW_PREVIOUS` also lends the previous stream picture, before any plugin changed it. An effect costs a full-size picture copy, as does a layer that asks for the picture below it with `STREAMING_DRAW_PICTURE`. Isolated custom callbacks use software Mesa or D3D11 WARP and transfer the image between processes. Direct GPU handles and arbitrary shader injection into the presenter are unavailable to sandboxed plugins.
 
 ## Take input
 
@@ -69,7 +76,12 @@ One library can hold both halves and share its state. Export `streaming_get_prov
 
 The claim here is the key that opens the menu. With `"claims":[]` a plugin only watches, which is all a local pointer needs.
 
-Controllers do not take this path yet. Their buttons still reach the game while a menu is open.
+Controller input reaches the game by default. A matching `session-hooks/1` provider
+can request [viewer menu navigation](https://github.com/Nonary/Streaming-SDK/blob/main/runtime/viewer.md)
+through `navigation.menu`. After approval, Start+Y on the primary controller opens
+the menu. Only its own focused panel can capture D-pad directions, A and B.
+Other buttons and other controllers still reach the game. The hook receives
+actions such as `open` and `select` without controller identity or raw input.
 
 ## Add a second picture
 
@@ -90,6 +102,8 @@ A source does not appear by itself. A draw plugin puts it on its layer and finds
 | `menu.c` | A layer that takes keys and clicks, both halves in one library |
 | `cursor.c` | A pointer that watches input |
 | `warm.c`, `vignette.c` | Two effects. The second supports the first, which knows nothing about it. |
+| `plan.c` | A standalone sampling plan with three live controls and no frame callbacks |
+| `cooperate/upscale.c` | A separate plan that combines with the cooperative binding for `plan.c` |
 | `pattern.c` | A source |
 
 [`scripts/test-draw-plugins.sh`](../scripts/test-draw-plugins.sh) builds the examples and checks their pixels in 8-bit and 10-bit. It runs zoom, split screen, menu and pointer together in every possible load order and expects the same picture each time. It also covers failures, leftover state, previous pictures, HDR white and malformed sources. It then runs the real presenter in a small window with stand-ins for SDL, FFmpeg and Composition, and checks each picture as it is presented. That covers the HUD, repeated pictures, colour mode changes and resizing. It runs on Windows, or on Linux with Wine.

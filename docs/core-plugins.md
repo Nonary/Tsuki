@@ -6,7 +6,7 @@ On Linux and Windows, Tsuki runs stock policies in one [SDK User worker](decisio
 
 Leave **Sandbox core plugins** enabled when adding a supported third-party binding and its matching library or scene to `core-plugins/`. Restart Tsuki after changing the package. If a provider competes with a stock provider, choose it under **Settings → Plugins → Core**.
 
-To run trusted code with direct access to the client, clear **Settings → Diagnostics → Sandbox core plugins** and restart. Package code then runs with full client access. To select native mode for a single direct backend command, set `STREAMING_CORE_SANDBOX=off` in its environment. This choice leaves [unsigned Linux filters](plugins.md#local-linux-filters) isolated.
+To run trusted code with direct access to the client, clear **Settings → Diagnostics → Sandbox core plugins** and restart. Package code then runs with full client access. To select native mode for a single direct backend command, set `STREAMING_CORE_SANDBOX=off` in its environment. This choice leaves [unsigned local filters](plugins.md#local-filters) isolated.
 
 Core bindings can omit `privileges` or declare `"privileges":{"level":"user","required":[],"optional":[]}`. Requests for elevation or extra operations, including optional ones, are rejected. The SDK [callback policy](../sdk/runtime/src/plugins/authority.rs) checks which command may invoke each role. Its worker sandbox separately enforces process isolation.
 
@@ -117,6 +117,45 @@ same absolute `STREAMING_MODULES` configuration as the viewer, use
 `tsuki modules check client.video.pacing`, then `tsuki modules update client.video.pacing`.
 In native mode a new viewer process picks up the verified library. Use
 `tsuki modules rollback client.video.pacing` to select the previous version.
+
+### Verify updates in a temporary profile
+
+Use a trusted test build of Tsuki, OpenSSL and a private directory. The
+[worker builder](../sdk/client/qt/tests/build-stock.py) uses the SDK release
+toolchain and the app's channel list. It generates unsigned worker images.
+The [update test](../scripts/test-worker-updates.py) signs them locally
+with an ephemeral key, probes each selected worker and checks rollback.
+On Linux, run these commands from the Tsuki source directory with Cargo
+dependencies available offline.
+
+```sh
+scratch="$(mktemp -d)"
+python3 -B sdk/client/qt/tests/build-stock.py "$scratch/workers"
+python3 -B scripts/test-worker-updates.py /path/to/tsuki "$scratch/workers"
+```
+
+To test the isolated Qt scene as well, copy the matching
+`core-plugins/core.launcher-ui.rcc` into the workers directory under
+`client.launcher.ui--TARGET.bin` and add `--qt PATH` to the update test.
+Use the exact target from `modules list` and a Qt build directory with the
+launcher binding. The optional repeated argument
+`--verify-role ROLE TEST_BINARY EXACT_TEST` runs an ignored SDK Rust test
+while the temporary image is selected. For example, use `input-policy`
+with the runtime test executable and
+`plugins::sdk_worker::shared::media_tests::isolated_stock_close`.
+The test must report that it ran against the signed worker.
+
+For the Linux native video comparison, use a regular standalone backend,
+the two release libraries and bindings installed into a scratch
+`core-plugins` directory, and the SDK's 720p fixture. This test uses glibc's
+loader diagnostics and a software display to compare native selection,
+isolation and rollback.
+
+```sh
+bash sdk/modules/build-codecs.sh client.video.decoder "$scratch"
+python3 -B sdk/runtime/tests/test-native-video-updates.py /path/to/tsuki \
+    /path/to/core-plugins --decoder "$scratch/client.video.decoder.so"
+```
 
 ## Run several plugins together
 
@@ -235,12 +274,13 @@ Implement the C ABI in [media_provider.h](https://github.com/Nonary/Streaming-SD
 
 The viewer opens video and input providers on its owner thread. GameStream audio opens in the disposable output process. A native session opens its package audio and data outputs on the session worker. Every successful open has exactly one close before unload, including failed startup of a later component. The host passes effective settings as a null-terminated array of borrowed UTF-8 key/value pairs. Copy the values you need during open. Each callback borrows its arguments for the call. The SDL window remains valid through renderer close. A running instance keeps its original configuration.
 
-* **Decoder** consumes complete coded access units and their metadata. Copy any compressed data needed after `send`. Return a complete planar frame and its matching metadata from `receive`, or zero when drained. The host caps output at 16 receive calls per unit. `reset` starts a new reference chain. Hardware-only requests require the hardware capability. Explicit VA-API device selection belongs to the linked decoder.
+* **Packet decoder** consumes complete coded access units and their metadata. Copy any compressed data needed after `send`. Return a complete planar frame and its matching metadata from `receive`, or zero when drained. The host caps output at 16 receive calls per unit. `reset` starts a new reference chain. The isolated packet adapter supports software decode. A trusted native codec needs the hardware capability for a hardware-only request.
+* **Decoder policy** selects linked implementations within the caller's offer. Use the [independent example](../sdk/client/examples/decoder/README.md) with `decoderPlan` and `StreamingDecodePolicyV1` to choose software, hardware, or hardware with software recovery. Tsuki selects and owns the actual VA-API, D3D11VA or other permitted device and checks decoded output. Linux hardware probing requires an explicit VA-API preference or hardware requirement. A policy receives no packets or surfaces.
 * **Filter** edits the decoded frame in place after the optional signed luma operation or linked grayscale stage. It receives tightly packed Y, U and V planes with the negotiated subsampling and sample depth. See the [working example](https://github.com/Nonary/Streaming-SDK/blob/main/client/examples/levels.c).
 * **FSR Frame Smoothing** extends the media table with [one size-checked callback](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/repair_provider.h). Playback checks the boolean `enabled` setting before loading the module. Explicit package preflight still checks the ABI while disabled. The size-checked open structure supplies the session’s VRR frame interval tolerance in microseconds. Linux uses a fixed-refresh-capable clock. When the provider advertises `STREAMING_REPAIR_VULKAN_FSR`, the PyroWave presenter sets that flag, supplies a null device and passes the extended schedule. The provider returns the motion fraction and the presenter applies FSR to its decoded images. Other Linux codecs lend the SDL OpenGL renderer. On Windows the host lends the DXGI device through close and passes a pre-HUD RGB surface, the previous presentation target and an optional scheduled VRR timing request. The renderer or provider retains the previous real image on the GPU. The provider can suggest a deadline and replace pixels for that slot. Only the presenter submits the picture. See [FSR Frame Smoothing](judder-repair.md) for build and test instructions.
 * **Renderer** receives the borrowed SDL2 window and final frame. It owns graphics resources. Use the OpenGL or Vulkan window capability if needed. Report accepted or skipped submissions. To receive decoder output time, advertise `STREAMING_RENDER_DECODE_OUTPUT` and check for the same flag in `open`. Only then read the extended `StreamingRenderFrameV1` in `submit`. Its `decoder_output_us` uses the local decode submission clock before filters. Zero means unknown. Display timestamps remain unknown. Wayland feedback requires a linked presenter. The RGB oracle requires the linked SDL renderer. DXGI VRR and Ultra Low Latency require the linked Windows presenter.
 * **Controller source** supplies up to 16 basic gamepad states, primary first. Session code retains focus policy, face mapping, disconnect chords and release. The v1 package interface covers buttons, sticks and triggers. For optional battery reports on the primary controller, advertise `STREAMING_CONTROLLER_BATTERY` with a full `StreamingControllerMediaV1` table. The viewer calls `battery` on the polling thread after a nonempty sample. Return 1 with state and percentage as defined in the header, 0 for unavailable or a negative code on error. An invalid reading skips that update while button input continues. The [extended source table](sdk-extensions.md#existing-media-slots) adds indexed contact surfaces, primary sensors and feedback. Its `attached` callback routes additional controller states. A separate `battery_at` callback can report readings for those indices.
-* **Draw and source** share the presenter's D3D11 device. See [draw on the stream picture](draw-plugins.md).
+* **Draw and source** can use isolated software graphics or a [viewer-owned drawing plan](draw-plugins.md#effects). Direct D3D11 device access requires trusted native execution.
 * **Desktop input** maps focused viewer events to at most four legacy reports using [desktop_provider.h](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/desktop_provider.h). Returning `STREAMING_DESKTOP_DEFAULT` passes one event on. The host handles local shortcuts first, validates the full batch and releases held input on focus loss or failure. A malformed result suspends desktop capture for that session.
 * **Audio output** receives the actual rate and channel count at open. The base worker callback receives interleaved signed 16-bit PCM. The optional [data view](sdk-extensions.md#provider-defined-streams) describes encoding, layout, stride, rate and byte count. `reset` discards queued audio on mute. The worker retains Opus decoding and shutdown. Return immediately with queued or dropped. Keep stdout free for worker IPC.
 * **Data output** accepts a provider-defined stream via `data-stream-v1 data-output`. Its provider owns interpretation and timing. A data-aware audio output can accept an independent stream via `data-stream-v1 audio-output`.

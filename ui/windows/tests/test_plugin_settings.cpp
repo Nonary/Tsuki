@@ -2,6 +2,7 @@
 #include "../pluginsettingshost.h"
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QScopedValueRollback>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -24,6 +25,44 @@ class PluginSettingsTest : public QObject {
   }
 
 private slots:
+#if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
+  void localInboxAcceptsOnlyUnambiguousPairs() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QVERIFY(QFile(dir.filePath("portable.dat")).open(QFile::WriteOnly));
+    QScopedValueRollback<bool> ready(localFilterWorkersReady, false);
+    LauncherPlugins manager(dir.filePath("fixture.exe"));
+    QVERIFY(manager.localFilters().isEmpty());
+    localFilterWorkersReady = true;
+    const auto inbox = manager.localFilters().value("path").toString();
+    QCOMPARE(QDir(inbox).canonicalPath(), QDir(dir.filePath("data/plugins/inbox")).canonicalPath());
+    for (const QString &name : QStringList{"highlight.worker", "highlight.json",
+                                          "legacy.so", "legacy.json",
+                                          "ambiguous.worker", "ambiguous.so", "ambiguous.json",
+                                          "missing.worker", "other.dll", "other.json",
+                                          "bad name.worker", "bad name.json"}) {
+      QVERIFY(QFile(QDir(inbox).filePath(name)).open(QFile::WriteOnly));
+    }
+    const auto offered = manager.localFilters();
+    QCOMPARE(offered.value("workers").toStringList(), QStringList{"highlight"});
+#ifdef Q_OS_WIN
+    QCOMPARE(offered.value("names").toStringList(), QStringList{"highlight"});
+#else
+    QCOMPARE(offered.value("names").toStringList(), (QStringList{"highlight", "legacy"}));
+#endif
+    for (const QString &name : QStringList{"../highlight", "ambiguous", "missing", "other"}) {
+      manager.run("install-native", {name});
+      QVERIFY(!manager.busy());
+      QCOMPARE(manager.code(), QStringLiteral("invalid_arguments"));
+    }
+    // An inbox result is a snapshot. Recheck the binding before dispatch.
+    QVERIFY(QFile::remove(QDir(inbox).filePath("highlight.json")));
+    manager.run("install-native", {"highlight"});
+    QVERIFY(!manager.busy());
+    QCOMPARE(manager.code(), QStringLiteral("invalid_arguments"));
+  }
+#endif
+
   void editFromHost() {
     const auto backend = qEnvironmentVariable("STREAMING_TEST_PLUGIN_BACKEND");
     QVERIFY2(!backend.isEmpty(), "Set STREAMING_TEST_PLUGIN_BACKEND to the built tsuki executable");

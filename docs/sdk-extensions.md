@@ -2,7 +2,55 @@
 
 The [fork catalog](client-forks.md) identified 38 places where a provider needed more access. The [case map](#case-map) records the public path and verification limits for every case. The package owns feature behavior, wire layouts, UI, storage and history. The viewer owns scheduling, presentation, focus and cleanup. The [streaming providers](../sdk/runtime/stream-providers.md) own authentication and transport. GameStream supplies both roles by default.
 
-These are [trusted package bindings](core-plugins.md). No new package is selected by default. A downloaded catalog entry cannot select native code or grant a route. Treat a native module as part of the application. These checks keep calls within the declared contract. They do not sandbox native code.
+These are [package bindings](core-plugins.md). No new package is selected by default. A downloaded catalog entry cannot select native code or grant a route. Linux and Windows isolate supported package libraries by default. Review the [worker paths and restrictions](../sdk/runtime/sandbox-providers.md) before choosing an interface. In explicitly trusted native mode the library has full application access.
+
+## Optional library display contributor
+
+Tsuki can ask one reviewed SDK worker for aliases, shelf order and filtering
+on a selected group of games. The operator selects this separately for each
+launcher process. No worker is selected by default. Build and inspect the
+[SDK example](../sdk/groups/README.md#one-approved-application-call) with
+the matching client companion. Verify the image, manifest, review and
+the exact title selection before using the displayed receipt.
+
+```sh
+tsuki-launcher --library-view /absolute/path/to/review.json APPROVED_RECEIPT ENDPOINT HOST_ID_HEX APP_ID [APP_ID ...]
+```
+
+Use the Qt launcher executable (`UI\Tsuki.exe` on Windows). Replace the
+placeholders with values from the paired library. The host identity is
+the lowercase hex value in `libraryIdentity()`. App IDs are exact strings.
+The worker receives the current titles for those IDs on each matching
+snapshot, including titles you hid locally if you explicitly selected
+their IDs. It receives temporary numbered slots. Endpoint, host identity,
+app IDs, artwork, running state, preferences, fields and launch permissions
+stay with the application. A different identity, missing selected game or
+unavailable worker leaves all original games intact.
+
+The stock shelf keeps the original name and labels each contributed alias.
+Search matches either name. **View All Apps** restores all original titles
+and order. Running games, direct launch targets and the last visible shelf
+remain accessible. Confirmation and stream selection use the original
+catalog. Alternate launchers can read the optional [display data](../sdk/client/qt/README.md#optional-library-view)
+or ignore it. Omit the flag to disable the worker. A core isolation opt-out
+never loads this worker into the launcher.
+
+On Linux, build the [launcher actions fixture](../examples/providers/controller-launcher/README.md)
+and run the test below with a built companion or a modular package directory.
+The script stages its own synthetic provider, titles and disposable profiles.
+It tests the same display worker in linked and isolated scenes and verifies
+that removing the worker restores the unmodified catalog. Omit `--launcher`
+to test only the companion and worker on Linux or Windows.
+With `--launcher`, add `--measure 15` on Linux to compare interleaved
+library command runs with and without the worker after warmup. The test
+reports wall and CPU time, largest-process peak RSS and companion message
+sizes. It excludes rendering, remote traffic and approval time.
+
+```sh
+cargo build --locked --manifest-path sdk/groups/Cargo.toml --example library_view
+python3 -B ui/windows/tests/test_library_view.py /path/to/tsuki \
+  sdk/groups/target/debug/examples/library_view --launcher /path/to/test-launcher-actions
+```
 
 ## Provider-defined streams
 
@@ -72,6 +120,43 @@ Route declarations can opt into the following behavior.
 
 Use `paired` before playback or `connected` from the active session worker. A connected call rechecks the current app and any selected run. To tie work to one launch, declare separate write operations in the `prepare` and `release` scopes. Supply both calls as `prepare` and `release` in the invocation, including the provider's correlation value. Both are checked before starting. HTTP 2xx is sufficient by default. Set `extensions.check_prepare` to true to require the `StreamingSessionHooksExV1.prepare` callback when a preparation was requested. The callback must exist before the request can run. Inspect the operation reply JSON and return 1 to continue, 0 for refusal with no lease, or another value to abort with cleanup. A decision timeout after two seconds also aborts with cleanup. Tsuki attempts the declared release once on teardown, cancellation or startup failure after acceptance. The peer owns expiry if the reply is lost or release fails.
 
+### Isolated launcher requests
+
+The [Qt scene protocol](../sdk/client/qt/sceneprotocol.h) exposes a subset
+of paired operations after library approval. Read public projections with
+`serverFields()`, `serverFieldOverflow()`, game `fields` and `startFields`.
+`runWithFields` accepts up to eight token values, a bounded
+`refresh_millihz` and up to four nonnegative ANNOUNCE integers for a stream.
+The companion still verifies the provider declaration and selected game.
+The host presents the proposed values before playback.
+
+Use `peerOperation(endpoint, {operation: "sample"})` for a declared paired
+read. Only bounded token maps for `path` and `query` are optional. Requests
+are bound to the current library, require an app prompt and allow one new
+read per second. Call `cancelPeerOperation()` to withdraw. Listen for
+`operationReply` and `done`. The app forwards the status, optional ETag,
+content type and at most 64 KiB of hex-encoded response bytes. Cancellation
+and a 30-second execution timeout stop the companion. A provider must
+declare only public, side-effect-free reads for this use. The app cannot
+determine confidentiality or side effects from the returned bytes.
+
+Opaque free text, arbitrary request bodies and headers, writes and paired
+prepare/release hooks stay in the trusted application or a separately
+authorized provider. Those capabilities can disclose private data or
+change remote state and need a separate policy. Launcher QML never receives
+pairing PINs, credentials or genuine multiseat generation values. Pass the
+opaque generation from `launchOptions()` back to the same library on quit.
+The app rechecks the requested session and uses the authenticated value.
+
+For artwork, call `artwork.reset(endpoint, backend.libraryIdentity())`,
+`setRevisions(games)`, `cached(appId)` and `queue(appId)` after receiving
+a snapshot. The host schedules the first 64 covers and accepts up to 256
+additional current-library requests per snapshot. The existing limit of
+64 cache misses per library visit still applies. The worker keeps at most
+64 re-encoded PNG thumbnails (130 × 181 pixels and 96 KiB each at most).
+Use the URL supplied with `artwork.ready` directly. A local cache filename
+is available only to a trusted scene.
+
 ## Stream callbacks
 
 A package can supply `core-plugins/session-hooks.json` with a matching shared library and the [StreamingSessionHooksV1 table](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/session_hooks.h). The [test module](../sdk/runtime/native/tests/provider_extensions.c) consumes the public headers. Use regular portable settings for provider policy.
@@ -104,12 +189,14 @@ Each file can declare at most 16 channels and 32 message bindings. Core reserves
 
 Signed video answers require a compatible non-PyroWave Sunshine offer. The H.264 limit applies only to H.264. Live extension messages use encrypted Sunshine control, at most 65,500 bytes each. Use `reliable:true` for reliable delivery or `reliable:false` for sequenced delivery. Only the latter may set `unsequenced:true`. Optional `group` selects the generic ordering channel 0 or a separate group 6–15. Unsupported peer groups fail locally. For multiple sends sharing one ID, declare distinct 16-bit `variant` values within one channel. Only variant zero may receive. Proposal and connected-context keys combine the low 16-bit ID with the variant shifted left 16 bits. Only the ID goes on the wire.
 
-The [session worker](../sdk/runtime/src/session/wire.rs) owns open, callbacks and close. On connection it receives UTF-8 JSON with `app`, `resume`, `values`, `server`, `start`, `prepared`, `messages`, `flags` and `answer`. The metadata projections wrap a `fields` object. An absent projection or preparation is null. The IDs, flags and attributes describe admitted extensions.
+The [session worker](../sdk/runtime/src/session/wire.rs) owns open, callbacks and close. Match the hook and protocol suffix, for example `core.session-hooks.example` and `core.client-protocol.example`. Only the selected matching declaration can supply its hook's projected fields, preparations, messages, unit bytes and routes. On connection it receives UTF-8 JSON with `app`, `resume`, `values`, `server`, `start`, `prepared`, `messages`, `flags` and `answer` as applicable. The metadata projections wrap a `fields` object. The IDs, flags and attributes describe admitted extensions.
 
 * `samples` enables block outcomes, arrivals with RTT, decoder output, submission and matched presentation feedback, plus played audio clocks when supplied. Match video by frame and RTP, then presentation events by ID. A refresh reference and a measured flip have separate kinds. Timestamps use the viewer's monotonic microseconds. Zero means unavailable.
 * `units` separately enables borrowed encoded bytes on arrival. Copy before returning. The queue reserves eight sample slots and sixteen inbound message slots. Neither producer waits for a provider callback. A `gap` reports missed delivery or discontinuity. A blocked callback or peer request can cost samples. Keep disk work on a provider-owned queue.
 * Set one nonzero `poll_us` or `poll_ms` to request an interval between proposals. Actual timing depends on scheduling and callback cost. Omitting both disables polling. Media delivery and the independent stream pipe do not depend on this interval. Return idle, a binary message or a connected route call. `result` echoes the provider tag and local acceptance, with JSON for a completed HTTP exchange. A queued send proves no peer action. Inbound messages may arrive independently. Send results are drained separately before polling. Pending work expires with the connection.
 * With `STREAMING_EXTENDED_FACTS` and the full `StreamingSessionHooksExV1` size, the worker can call `counters` before each sample poll. `StreamingCountersV1` groups cumulative terminal block counts by outcome. It also provides video UDP bytes before decryption, packet dispositions, successful recovery requests, frame counts, decoded duration and current ingress depth and drops. A dropped callback does not erase those totals. Intervals, ratios, thresholds and history belong to the provider. Extended observers also get `STREAMING_PRESENT_CALL` with the sampled submit clock and `STREAMING_DISJOINT` on a timing reset. Invalidate correlations on a gap or reset.
+
+For independent, message-only cooperation use a [dedicated control hook](../sdk/runtime/sandbox-providers.md#a-dedicated-control-hook). The trusted operator reviews `plugins peers-v1 stream` separately. A `controlPeer` hook has a private process, a bounded asynchronous request and reply to one approved method, and no access to the connected transport or viewer actions.
 
 ## Existing media slots
 
@@ -120,6 +207,7 @@ Use [provider_extensions.h](https://github.com/Nonary/Streaming-SDK/blob/main/cl
 * **Video filter** draws layers into the existing planar picture and returns normalized source and destination rectangles. The pointer mapper uses the accepted picture’s transform. After a real picture is accepted, `StreamingVideoLayerV2.schedule` may return zero or propose strictly increasing microsecond offsets inside the supplied interval. Respect the supplied capacity (currently four). Pair it with `extra`, which receives the original zero-based index and fresh pixels from the same real picture. Return 1 to request submission. An opportunity expires at the next offset or interval end. New real pictures, unavailable capacity and missed deadlines take precedence. `submitted` reports local admission. Alternatively, supply only `redraw` for idle repaint requests. The presenter checks at intervals of at least 16 ms, re-filters the last accepted layer input and assigns a fresh ID. Linux PyroWave reads back the GPU picture and uploads the result when a CPU filter is enabled.
 * **Desktop input** receives focused events and polls, pressure when available, contact support, time and the viewport. Return up to 16 validated reports or delegate an event. The base mapper keeps its four-report capacity. Contact phases and pen codes use the pinned Limelight API. SDL2 supplies touch pressure. A provider with device access can supply additional pen data. Use `STREAMING_LOCAL_ACTION` with a declared action ID in `x` for window, capture and existing viewer commands. `STREAMING_PAD_BUTTONS` replaces this mapper’s contribution to the primary pad with the standard button mask in `x` (allowed bits `0xf3ff`). Zero releases it. Focus loss or reset clears it without clearing physical buttons.
 * **Controller source** can implement the callbacks in `StreamingPadSourceV2` independently. Return 1 from `attached` for each additional controller index to route (1–15). Keep indices stable. `battery_at` optionally supplies readings for attached indices. Missing or invalid readings leave input attached. Primary battery follows the existing `STREAMING_CONTROLLER_BATTERY` contract. Primary `details` supplies motion, two contacts, supported buttons and capabilities. `surface` can supply a second contact surface. If the transport requires a native arrival descriptor, fill exactly the buffer supplied to `attributes` for index 0. The family and capabilities determine the layout. Cache the data for repeated polls. Primary `feedback` runs on the polling thread. Reset stops outputs and drops pending feedback. For length-delimited waveform and device data, add `STREAMING_DATA_VIEW` and use `StreamingPadSourceExV2.payload`. Scalar effects still use `feedback`. The original inline array is only for legacy reports.
+* **Controller snapshots** use the alternative `StreamingPadSnapshotSourceV1` table with only `STREAMING_PAD_SNAPSHOT`. The viewer owns the device handles, visibility, order and feedback destinations. `map` receives the visible controllers with attachment tokens. Explicit per-device consent adds motion, contact and power readings and enables an optional `feedback_at` veto. Keep a pass-through mapping for missing grants. See [controller assist](../sdk/client/examples/controllers/README.md) for the complete provider, permission limits and migration steps.
 * **Audio output** can implement `StreamingAudioOutputV2.clock` to report played position, positive device rate, timestamp and discontinuity. The worker supplies the clock domain and translates timestamps to viewer time. With `STREAMING_ROLE_V2 | STREAMING_DATA_VIEW`, `StreamingAudioOutputExV2.submit` receives the actual format, byte length and frame stride. The clock callback is optional. Decoded worker blocks are complete `STREAMING_DATA_CHUNK` events without a descriptor. Standalone streams also deliver begin and end events. Inspect the encoding before interpreting any bytes.
 * **Local feedback** is an independent option on a desktop mapper or audio output, including base tables. Advertise `STREAMING_LOCAL_FEEDBACK_SOURCE` and export `streaming_poll_local_feedback_v1` with the `StreamingPollLocalFeedbackV1` signature and C linkage. After a focused input poll or an accepted audio block, return 1 to propose a pulse of 1–250 ms on the selected controller. Only the latest pending request is retained. Focus, expiry and host rumble can suppress it. A packaged controller receives `STREAMING_LOCAL_MOTORS`. Signal analysis and effect selection belong to the provider.
 
@@ -127,11 +215,11 @@ Use [provider_extensions.h](https://github.com/Nonary/Streaming-SDK/blob/main/cl
 
 The existing `--channels` presets select mono, stereo, 5.1 and 7.1. Use `--channel-mask=0x33` for a four-position layout, for example. Launch and RTSP use the same mask. The pinned common-c transport has eight mapping entries and currently requests 48 kHz. The peer must support the chosen layout. The linked device must support the output format. The portable worker reads the negotiated count, rate, mapping and concealment duration. It sizes decoding storage from the codec maximum and forwards the actual decoded frame count for each packet. The separate Linux `--audio` compatibility worker remains stereo. These compatibility settings have no effect on `data-stream-v1`.
 
-A distributor can share its own bounded state between cooperating in-process modules. The SDK provides no global event bus, shared UI state or cross-process pointers.
+Matching overlay roles in one selected image can share bounded state. Independent worker libraries use approved messages, [selected continuations](../sdk/runtime/sandbox-providers.md#cooperation-and-timing) or explicit viewer requests. Cross-process pointers and shared files are unavailable.
 
 ## Case map
 
-**38 implementable, 0 remaining SDK gaps** for an independent author shipping [trusted package providers](core-plugins.md). **0 of 38** through the [repository installer](plugins.md#trust-and-execution) alone. The installer accepts only a luma table and a face-button permutation on Linux and Windows.
+The original [trusted package](core-plugins.md) feasibility review counted 38 implementable cases and none through the [repository installer](plugins.md#trust-and-execution) alone. That review assumed direct device and native library access. It does not establish isolated parity.
 
 The earlier audit found 20 complete paths, 17 partial paths and one blocked workflow. The numbers follow the original [38 Extend rows](client-forks.md). Each row is assessed separately. A provider may supply a launcher, several cooperating modules, its own libraries and device access. It may use the documented backend commands, declarations and exported C interfaces. It cannot use private client symbols, take pairing keys, patch the transport, replace a part the case requires keeping or require a new peer dialect to make a missing operation work.
 
@@ -206,7 +294,7 @@ Planar operations below keep the stock presenter on a CPU-accessible path. [Linu
 | 31 | Delayed drag and gyro mouse | Yes | Use [focused polls](../sdk/runtime/src/desktop.rs) for timers and a provider-owned sensor. Emit ordinary validated button or motion reports and discard pending work on reset. |
 | 32 | Monitor chord | Yes | The [mapper](../sdk/runtime/src/desktop/provider.rs) accepts 16 reports. Send four downs, then use a later focused poll for the four releases after the fork's 50 ms hold. No blocking sleep on the viewer thread is needed. |
 | 33 | Touch and pen | Yes | A device-aware adapter can supply tool, pressure, hover, tilt and rotation, then emit [validated contacts](../sdk/runtime/src/desktop/provider.rs). Core maps positions and cancels on release. Stock SDL2 alone provides finger events and pressure. An adapter needs its own stylus input to reproduce Pencil behavior. |
-| 34 | Pad telemetry | Yes | Supply primary motion and two contacts per surface. Route additional controllers with `attached` and optionally report their readings through `battery_at`. Arrival, active mask, focus release and state delivery stay in the [input route](../sdk/runtime/src/input.rs). Device feedback remains primary-only. |
+| 34 | Pad telemetry | Yes | Legacy V2 supports primary motion, touch and effects plus additional `battery_at` readings. Snapshot providers can use approved per-device telemetry and feedback vetoes. Arrival, active mask, focus release and state delivery stay in the [input route](../sdk/runtime/src/input.rs). |
 | 35 | Rumble and waveform fallback | Yes | The primary source can opt into motors, triggers and length-delimited feedback. The pinned controller waveform protocol currently carries up to 960 bytes of stereo PCM. Its [feedback mailbox](../sdk/runtime/src/input/feedback.rs) delivers resets on selection changes and overflow. The provider handles synthesis and silence. |
 | 36 | Audio-driven vibration | Yes | Analyze PCM in an output provider and propose a pulse through the independent local feedback export. No audio clock callback is needed. The [focused owner](../sdk/runtime/src/input/feedback.rs) can arbitrate expiry and host rumble. The linked [SDL route](../sdk/runtime/native/dualsense/feedback.cpp) requires a selected rumble-capable device. |
 | 37 | Steam Controller attributes and haptics | Yes | A primary family-4 source can declare `LI_CCAP_STEAM_ATTRIBUTES` and write its native descriptor into the [transport-sized buffer](../sdk/runtime/native/transport.c) supplied to `attributes`. It can receive [device haptic reports](../sdk/runtime/native/transport.c). Device settings writes are outside this case. |

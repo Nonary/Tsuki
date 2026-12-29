@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Disposable paired peers, with optional live video from a private Linux desktop."""
+"""Disposable paired peers. Add --headless for Linux/Windows policy and quit tests."""
 import json
 import os
 from pathlib import Path
@@ -60,14 +60,7 @@ class Peer(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
-def run(root, backend, stack, ports=None, hosted=False):
-    exe = root / "tsuki"
-    shutil.copy2(backend, exe)
-    (root / "portable.dat").touch()
-    env = dict(os.environ, HOME=str(root), XDG_CONFIG_HOME=str(root / "config"),
-               XDG_DATA_HOME=str(root / "data"), STREAMING_LIBRARY_FEATURES="1",
-               XDG_RUNTIME_DIR=str(root), WAYLAND_DISPLAY="seat-test",
-               SDL_VIDEODRIVER="wayland", SDL_AUDIODRIVER="dummy")
+def start_display(root, env, stack):
     # Keep both native windows off the operator's desktop.
     compositor_env = {k: v for k, v in env.items() if k not in
                       ("DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "XAUTHORITY")}
@@ -88,6 +81,60 @@ def run(root, backend, stack, ports=None, hosted=False):
     else:
         raise RuntimeError("private KWin compositor unavailable")
 
+
+def protect_profile(profile):
+    """Use the client's normal DPAPI format for this newly minted test profile."""
+    import ctypes as c
+    from ctypes import wintypes as w
+
+    class Blob(c.Structure):
+        _fields_ = [("size", w.DWORD), ("data", c.c_void_p)]
+
+    protect = c.WinDLL("crypt32", use_last_error=True).CryptProtectData
+    protect.argtypes = [c.POINTER(Blob), w.LPCWSTR, c.POINTER(Blob), c.c_void_p,
+                        c.c_void_p, w.DWORD, c.POINTER(Blob)]
+    protect.restype = w.BOOL
+    release = c.WinDLL("kernel32").LocalFree
+    release.argtypes = [c.c_void_p]
+    release.restype = c.c_void_p
+    data = c.create_string_buffer(profile.read_bytes())
+    source, result = Blob(len(data) - 1, c.addressof(data)), Blob()
+    if not protect(source, None, None, None, None, 1, result):  # CRYPTPROTECT_UI_FORBIDDEN
+        raise c.WinError(c.get_last_error())
+    try:
+        profile.write_bytes(c.string_at(result.data, result.size))
+    finally:
+        release(result.data)
+
+
+def run(root, backend, stack, ports=None, hosted=False, *, sandbox_mode=None):
+    exe = root / ("tsuki.exe" if os.name == "nt" else "tsuki")
+    shutil.copy2(backend, exe)
+    (root / "portable.dat").touch()
+    env = dict(os.environ, HOME=str(root), XDG_CONFIG_HOME=str(root / "config"),
+               XDG_DATA_HOME=str(root / "data"), STREAMING_LIBRARY_FEATURES="1",
+               XDG_RUNTIME_DIR=str(root), WAYLAND_DISPLAY="seat-test",
+               SDL_VIDEODRIVER="wayland", SDL_AUDIODRIVER="dummy")
+    if sandbox_mode is None:
+        start_display(root, env, stack)
+    else:
+        # Real streams require a native display. Exercise paired policy and
+        # session management only. No dummy driver exception in production.
+        assert not ports and not hosted
+        for name in ("DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "XAUTHORITY",
+                     "STREAMING_LAUNCH_V1", "STREAMING_CORE_SANDBOX"):
+            env.pop(name, None)
+        env["SDL_VIDEODRIVER"] = "dummy"
+        if os.name == "nt":
+            env.update(LOCALAPPDATA=str(root / "config"), APPDATA=str(root / "roaming"),
+                       PATH=str(backend.resolve().parent) + os.pathsep + env.get("PATH", ""))
+            for name in ("SDL2.dll", "SDL3.dll", "libiconv-2.dll"):
+                library = backend.parent / name
+                if library.is_file():
+                    shutil.copy2(library, root)
+        if not sandbox_mode:
+            env["STREAMING_CORE_SANDBOX"] = "off"
+
     def seat(role):
         peer = stack.enter_context(ThreadingHTTPServer(("127.0.0.1", 0), Peer))
         peer.role, peer.flags, peer.title = role, FEATURE.format(role), "Orbit"
@@ -101,6 +148,8 @@ def run(root, backend, stack, ports=None, hosted=False):
         dest = root / "config/tsuki" / profile.name
         dest.parent.mkdir(parents=True, exist_ok=True)
         profile.write_text(profile.read_text().replace(protocol["HOST"], role))
+        if os.name == "nt":
+            protect_profile(profile)
         profile.rename(dest)
         threading.Thread(target=peer.serve_forever, daemon=True).start()
         stack.callback(peer.shutdown)
@@ -137,7 +186,13 @@ def run(root, backend, stack, ports=None, hosted=False):
         return err
 
     def snapshot():
-        return command("ui-library-v3", address)
+        if sandbox_mode is None:
+            return command("ui-library-v3", address)
+        result = subprocess.run([exe, "ui-library-v3", address], env=env, text=True,
+                                capture_output=True, timeout=12, check=True)
+        assert ("core.client: shared SDK User worker" in result.stderr) == sandbox_mode, result.stderr
+        assert ("core.multiseat: core channel" in result.stderr) == sandbox_mode, result.stderr
+        return result.stdout
 
     def refuse(*args):
         before = [len(h.requests) for h in (console, isolated)]
@@ -154,15 +209,17 @@ def run(root, backend, stack, ports=None, hosted=False):
     library = "--library-host=" + initial.splitlines()[0].split()[1]
     if local or not ports:
         assert "multiseat local 0" in initial
-    if not ports:
+    if not ports and sandbox_mode is None:
         # No settings write or console stream before the first isolated request.
         console.release.set()
-        assert "console is unchanged" in failed(stream("--seat=isolated", "--launch"))
+        first_error = failed(stream("--seat=isolated", "--launch"))
+        assert "console is unchanged" in first_error, first_error
         assert console.requests == [("/seat-v1/isolated/launch", ["42"], None)]
         assert not isolated.requests
         console.requests.clear()
         console.release.clear()
         console.arrived.clear()
+    if not ports:
         # A cached menu must lose authority when withdrawn, disabled, or
         # replaced by a new instance of the same game.
         console.game = 42
@@ -189,10 +246,24 @@ def run(root, backend, stack, ports=None, hosted=False):
         console.flags = FEATURE.format("console")
     settings(False)
     assert "multiseat disabled 0" in snapshot()
-    if not ports:
+    if not ports and sandbox_mode is None:
         refuse(isolated_flag)
     settings(True)
     assert ("multiseat local 0" if local else f"multiseat ready {port}") in snapshot()
+    if sandbox_mode is not None:
+        isolated.flags = FEATURE.format("console")
+        assert f"multiseat incompatible {port}" in snapshot()
+        isolated.flags = FEATURE.format("isolated")
+        profile = root / "config/tsuki" / f"127.0.0.1_{port}.pair"
+        absent = profile.with_suffix(".absent")
+        profile.rename(absent)
+        assert f"multiseat unpaired {port}" in snapshot()
+        absent.rename(profile)
+        assert f"multiseat ready {port}" in snapshot()
+        assert not console.requests and not isolated.requests
+        print("Paired Multiseat discovery, settings restart, session generation, scoped quit, "
+              "withdrawal, incompatible and unpaired checks passed")
+        return
     if hosted:
         assert local
         def game_id(rows, name, running="0"):
@@ -331,7 +402,14 @@ def run(root, backend, stack, ports=None, hosted=False):
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Run this test with Python assertions enabled")
-    if len(sys.argv) == 6 and sys.argv[2] in ("--fixture", "--hosted"):
+    if len(sys.argv) == 3 and sys.argv[2] == "--headless":
+        # Exercise identical application behavior and explicit denials in
+        # native and default isolated mode without starting a desktop.
+        for isolated in (False, True):
+            print("isolated" if isolated else "native", flush=True)
+            with tempfile.TemporaryDirectory() as tmp, ExitStack() as cleanup:
+                run(Path(tmp), Path(sys.argv[1]), cleanup, sandbox_mode=isolated)
+    elif len(sys.argv) == 6 and sys.argv[2] in ("--fixture", "--hosted"):
         with ExitStack() as cleanup:
             run(Path(sys.argv[3]), Path(sys.argv[1]), cleanup, tuple(map(int, sys.argv[4:])), sys.argv[2] == "--hosted")
     else:

@@ -3,6 +3,7 @@
 #include "clirequest.h"
 #include <qt/discovery.h>
 #include <qt/paddevices.h>
+#include <qt/controllerpolicy.h>
 #include "LauncherApplication.h"
 #include "launcherpreferences.h"
 #include "launcherupdates.h"
@@ -23,6 +24,7 @@
 #include <QTimer>
 #include <QWindow>
 #include <memory>
+#include "launcherbroker.h"
 #if defined(Q_OS_LINUX) || defined(TSUKI_ISOLATED_WINDOWS_LAUNCHER)
 #include "isolated/scene.h"
 #endif
@@ -35,9 +37,15 @@ using StreamingQt::LauncherPlugins;
 #define TSUKI_UPDATE_REPO "Nonary/Tsuki"
 #endif
 
-static int runLauncher(LauncherApplication &a, Client &c, const QString &backend = {}) {
+static int runLauncher(LauncherApplication &a, Client &c, const QString &backend = {}, bool smoke = false) {
   StreamingQt::LauncherInput::PadDevices devices(coreSandboxActive() ? QString{} : backend);
   StreamingQt::LauncherInput::PadRouter router;
+  StreamingQt::LauncherInput::ControllerTopology topology;
+#if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
+  StreamingQt::LauncherInput::ControllerPolicy order(smoke ? QString{} : launcherBackendPath());
+#else
+  StreamingQt::LauncherInput::ControllerPolicy order(QString{});
+#endif
   if (coreSandboxActive() && !backend.isEmpty()) {
     QProcess policy;
     policy.setProcessChannelMode(QProcess::ForwardedErrorChannel);
@@ -54,17 +62,27 @@ static int runLauncher(LauncherApplication &a, Client &c, const QString &backend
   QObject::connect(&pad, &QTimer::timeout, [&] {
     auto *focus = a.focusWindow();
     auto *window = a.settings && a.settings == focus ? a.settings.data() : a.launcher.data();
-#if defined(Q_OS_LINUX) || defined(TSUKI_ISOLATED_WINDOWS_LAUNCHER)
     if (focus && focus->transientParent() == a.launcher &&
         focus->objectName() == "isolatedLauncherConfirmation")
       window = focus;
-#endif
+    if (focus && qobject_cast<Isolated::Confirmation *>(focus) &&
+        focus->objectName() == "viewerConfirmation") window = focus;
     const bool enabled = window && a.focusWindow() == window && window->isActive() &&
                          window->isVisible() && a.launcher &&
-                         !a.launcher->property("sessionOwnsInput").toBool();
+                         (window->objectName() == "viewerConfirmation" ||
+                          !a.launcher->property("sessionOwnsInput").toBool());
     if (!enabled)
       devices.suspend();
-    const auto samples = enabled ? devices.samples() : QVector<StreamingQt::LauncherInput::Sample>{};
+    if (a.property("controllerPolicyChanged").toBool()) {
+      a.setProperty("controllerPolicyChanged", false);
+      order.refresh();
+    }
+    QVector<StreamingQt::LauncherInput::Sample> samples;
+    if (enabled) {
+      const auto raw = devices.samples();
+      if (topology.changed(raw)) c.controllerTopologyChanged();
+      samples = order.filter(raw);
+    }
     // Suspending polling (e.g. during playback) isn't a disconnect.
     if (enabled && window->property("gamepadConnected").toBool() != !samples.isEmpty())
       window->setProperty("gamepadConnected", !samples.isEmpty());
@@ -119,6 +137,18 @@ int main(int argc, char **argv) {
 
   Discovery discovery(launcherBackendPath());
   Client c;
+#if defined(Q_OS_LINUX) || defined(TSUKI_ISOLATED_WINDOWS_LAUNCHER)
+  Isolated::Confirmation streamPrompt(nullptr);
+  c.installViewerHost({
+      [&streamPrompt](const QString &text, StreamingQt::ViewerHost::Decision reply) {
+        streamPrompt.askViewer(text, std::move(reply));
+      },
+      [&streamPrompt] { streamPrompt.dismiss(); },
+      [&c](const QString &endpoint, const QString &app, const QJsonObject &patch) {
+        const auto settings = StreamingQt::StreamSettings::merged(c.gamePatch(endpoint, app), patch);
+        return c.saveStreamPatch(endpoint, settings, app);
+      }});
+#endif
   if (smoke)
     c.setAutoDiscovery(false);
   if (commandLine.size() == 2 && commandLine.first() == "--test-artwork") {
@@ -186,6 +216,15 @@ int main(int argc, char **argv) {
   auto args = commandLine;
   if (smoke)
     args.clear();
+#if defined(Q_OS_LINUX) || defined(TSUKI_ISOLATED_WINDOWS_LAUNCHER)
+  if (args.value(0) == "--library-view") {
+    if (!c.configureLibraryView(args.mid(1))) {
+      qCritical("Usage: --library-view REVIEW RECEIPT ENDPOINT HOST_ID_HEX APP_ID [APP_ID ...]");
+      return 2;
+    }
+    args.clear();
+  }
+#endif
   bool builtIn = recoverySmoke || args == QStringList{"--bundled-launcher"};
   if (builtIn) args.clear();
   const auto cli = CliRequest::parse(args);
@@ -234,6 +273,11 @@ int main(int argc, char **argv) {
         a.setLauncherWindow(&window);
         QQmlEngine editor;
         PluginSettingsHost settings(editor, *c.plugins());
+        QObject::connect(c.plugins(), &LauncherPlugins::settingsRequested, &editor,
+                         [&](const QString &id) {
+                           if (window.isVisible() && !window.failed() && !window.sessionOwnsInput())
+                             a.settings = settings.open(&window, id);
+                         }, Qt::QueuedConnection);
         QShortcut shortcut(QKeySequence("Ctrl+Shift+P"), &window);
         QObject::connect(&shortcut, &QShortcut::activated, &window, [&] {
           a.settings = settings.open(&window, {});
@@ -247,7 +291,7 @@ int main(int argc, char **argv) {
         });
         window.present();
         coreUpdates.start();
-        const int result = runLauncher(a, c, launcherBackendPath());
+        const int result = runLauncher(a, c, launcherBackendPath(), smoke);
         if (!recover && !window.failed()) return result;
       }
       // Recovery uses the compiled scene and its own navigation defaults.
@@ -281,6 +325,14 @@ int main(int argc, char **argv) {
   if (cli.properties.contains("serviceEndpoint"))
     artwork.configureService(cli.properties.value("serviceEndpoint").toString(), grant);
   QNetworkAccessManager releaseNetwork;
+  // Bind before creating QML so Component.onCompleted can submit a request.
+  // Enqueued calls run only after the root and its trusted prompt are ready.
+  Isolated::Confirmation confirmation(nullptr);
+  LauncherBroker actions(c, confirmation, [&c](const QJsonObject &reply) { c.actions()->receive(reply); },
+                         [&] { return !smoke && a.launcher && !c.launchContext().hosted; });
+  c.actions()->setTransport([broker = QPointer<LauncherBroker>(&actions)](const QJsonObject &request) {
+    if (broker) broker->handle(request);
+  });
   QQmlApplicationEngine e;
   e.rootContext()->setContextProperty("coreUpdater", &coreUpdates);
   e.rootContext()->setContextProperty("artwork", &artwork);
@@ -318,6 +370,7 @@ int main(int argc, char **argv) {
     qCritical("The launcher-ui/1 root must be a Window");
     return 1;
   }
+  confirmation.setTransientParent(a.launcher);
   auto *shortcut = new QShortcut(QKeySequence("Ctrl+Shift+P"), a.launcher);
   QObject::connect(shortcut, &QShortcut::activated, &c, [&] { c.plugins()->showSettings(); });
   if (smoke)
@@ -330,5 +383,5 @@ int main(int argc, char **argv) {
     });
   if (!smoke)
     coreUpdates.start();
-  return runLauncher(a, c, builtIn ? QString{} : launcherBackendPath());
+  return runLauncher(a, c, builtIn ? QString{} : launcherBackendPath(), smoke);
 }

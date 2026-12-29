@@ -109,10 +109,14 @@ def check(args, tmp):
         publish(tmp / name, key, file, name, row["contract"], row["target"], version)
 
     files = {n: args.artifacts / (n + "--" + row["target"] + ".bin") for n, row in rows.items()}
+    for name in sorted(rows):
+        print("Package", name, rows[name]["contract"], rows[name]["target"], digest(files[name]),
+              flush=True)
     # A valid signature over another role's package must still be rejected.
     issue(UI, files["client.worker.grayscale"], "2.0.0")
     assert updater("update", UI)[UI]["error"]
     assert layout() == base
+    print("Refused a signed worker for another role before activation", flush=True)
     # Even if a publisher wraps the wrong executable in a valid header,
     # the sandbox must reject its OPEN and keep the built-in layout.
     mismatched = tmp / "mismatched.worker"
@@ -122,6 +126,7 @@ def check(args, tmp):
     assert updater("update", UI)[UI]["changed"]
     assert active() == bundled and layout() == base
     assert updater("rollback", UI)[UI]["changed"]
+    print("Refused mismatched OPEN and kept the bundled layout", flush=True)
     for name, file in files.items():
         issue(name, file, "2.0.0")
     assert all(r["available"] == "2.0.0" for r in updater("check").values())
@@ -130,6 +135,20 @@ def check(args, tmp):
     assert all(r["changed"] and r["can_rollback"] and not r["error"] for r in selected.values()), selected
     updated = dict.fromkeys(rows, "2.0.0")
     assert active() == updated
+    # check-workers sends a typed request to each selected role before
+    # reporting its version. Optionally run additional SDK effect tests in
+    # separate processes against these exact temporary selections.
+    for name in sorted(updated):
+        print("PASS signed probe", name, updated[name], "independent SDK User worker", flush=True)
+    for role, binary, test_name in args.verify_role:
+        assert "client.worker." + role in updated
+        result = run(Path(binary).resolve(), "--ignored", "--exact", test_name,
+                     "--test-threads=1", "--nocapture")
+        output = result.stdout + result.stderr
+        marker = f"core.{role} 2.0.0: independent SDK User worker, no additional grants".encode()
+        assert b"1 passed" in result.stdout and marker in result.stderr, output
+        print(output.decode(errors="replace"), flush=True)
+        print("PASS signed effect", role, test_name, flush=True)
     if not WINDOWS or args.dxgi:
         demo = run(exe, "demo-video", "--stats", "--decoder=software")
         for role in (b"video-decoder", b"dxgi-render" if WINDOWS else b"sdl-render", b"hud"):
@@ -193,5 +212,10 @@ if __name__ == "__main__":
     parser.add_argument("--qt", type=Path, help="Linux Qt build directory or packaged Windows UI directory")
     parser.add_argument("--dxgi", action="store_true", help="also run video playback on a Windows desktop")
     parser.add_argument("--alternate", type=Path, help="launcher worker with a changed section order")
+    parser.add_argument("--verify-role", nargs=3, action="append", default=[],
+                        metavar=("ROLE", "TEST_BINARY", "EXACT_TEST"),
+                        help="also run one ignored SDK Rust test against a signed role, repeatable")
+    if not __debug__:
+        parser.error("Python assertions are required")
     with tempfile.TemporaryDirectory() as directory:
         check(parser.parse_args(), Path(directory))

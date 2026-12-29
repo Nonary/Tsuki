@@ -197,6 +197,7 @@ Item {
         property var refreshRates: [120]
         property bool testMode: false
         property bool sandboxCorePlugins: true
+        property bool restrictedScene: false
         property bool activeCoreSandbox: true
         property bool pluginGuestAdmin: false
         property string pluginGpu: ""

@@ -86,6 +86,7 @@ int runWorker(int argc, char **argv) {
   bridge.install(engine);
   QObject::connect(&engine, &QQmlEngine::exit, &app, &QCoreApplication::exit);
   QPointer<QQuickWindow> window;
+  QPointer<LauncherPreferences> preferences;
   QImage previous;
   QTimer displayWatcher;
   QByteArray pending;
@@ -93,12 +94,16 @@ int runWorker(int argc, char **argv) {
     const auto kind = m["kind"].toString();
     if (kind == "init" && !window) {
       bridge.receive(m["state"].toObject());
-      auto *preferences = new LauncherPreferences(engine, m["id"].toString());
+      preferences = new LauncherPreferences(engine, m["id"].toString(), LauncherDefaults::load(), true);
       preferences->setParent(&engine);
+      preferences->setSceneRates(m["rates"].toArray().toVariantList());
       const auto display = m["display"].toObject();
       if (display["reducedMotion"].isBool()) bridge.setReducedMotion(display["reducedMotion"].toBool());
       if (display["language"].isString()) preferences->setLanguage(display["language"].toString());
-      QVariantMap initial{{"launcherPreferences", QVariant::fromValue(preferences)},
+      if (display["displayMode"].isString()) preferences->setDisplayMode(display["displayMode"].toString());
+      if (display["controllerFullscreen"].isBool())
+        preferences->setControllerFullscreen(display["controllerFullscreen"].toBool());
+      QVariantMap initial{{"launcherPreferences", QVariant::fromValue(preferences.data())},
                           {"launcherUpdates", QVariant::fromValue(&updates)},
                           {"cliRequest", QVariantMap{}}};
       if (!m["layout"].toObject().isEmpty())
@@ -116,6 +121,8 @@ int runWorker(int argc, char **argv) {
         scale.write(window, display["size"].toInt());
       const auto snapshot = [&, scale, preferences] {
         QJsonObject values{{"kind", "display"}, {"reducedMotion", bridge.reducedMotion()},
+                           {"displayMode", preferences->displayMode()},
+                           {"controllerFullscreen", preferences->controllerFullscreen()},
                            {"language", preferences->language()}};
         if (scale.isValid()) values.insert("size", scale.read(window).toInt());
         return values;
@@ -137,11 +144,17 @@ int runWorker(int argc, char **argv) {
           qInfo() << "[launcher] isolated smokeShelf passed";
         }
         const bool full = window->visibility() == QWindow::FullScreen;
+        const bool maximized = window->visibility() == QWindow::Maximized;
         // The visible host implements fullscreen. Keep the offscreen window
         // resizable instead of letting Qt fix it to its synthetic screen.
-        if (full || window->visibility() == QWindow::Maximized) window->showNormal();
-        send({{"kind", "ready"}, {"full", full}});
+        if (full || maximized) window->showNormal();
+        send({{"kind", "ready"}, {"full", full}, {"maximized", maximized}});
+        QObject::connect(preferences, &LauncherPreferences::displayModeChanged, window, [preferences] {
+          send({{"kind", "windowMode"}, {"mode", preferences->displayMode()}});
+        });
       });
+    } else if (kind == "displayRates" && preferences) {
+      preferences->setSceneRates(m["rates"].toArray().toVariantList());
     } else if (kind == "rpc") {
       bridge.receive(m["body"].toObject());
     } else if (!window) {
@@ -163,11 +176,13 @@ int runWorker(int argc, char **argv) {
       // A scene's own fullscreen action would otherwise resize the worker
       // to Qt's synthetic screen and violate the host's requested extent.
       const bool toggle = window->visibility() == QWindow::FullScreen;
-      if (toggle) {
+      const bool maximize = window->visibility() == QWindow::Maximized;
+      if (toggle || maximize) {
         window->showNormal();
-        send({{"kind", "fullscreen"}});
+        if (toggle) send({{"kind", "fullscreen"}});
+        else send({{"kind", "windowMode"}, {"mode", "maximized"}});
       }
-      if (!toggle && window->size() == size) capture();
+      if (!toggle && !maximize && window->size() == size) capture();
       else {
         window->resize(size);
         QTimer::singleShot(0, window, capture);

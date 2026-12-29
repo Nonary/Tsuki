@@ -10,6 +10,126 @@ Point the test at the unsigned worker packages and launcher RCC for the backend 
 python -B scripts/test-worker-updates.py stage/tsuki.exe artifacts --qt stage/UI --dxgi
 ```
 
+### Check the real Qt scene from an interactive Windows desktop
+
+Use a normal PowerShell window on the signed-in desktop. Run from the
+Tsuki source root with Python 3 and the matching Qt 6 `rcc.exe` on PATH.
+Use a clean unpacked test package in `stage`, separate from any installed
+copy. Include `tsuki-ui-backend.exe` and its dependencies, `UI\Tsuki.exe`,
+its deployed Qt DLLs and QML imports, and `UI\platforms\qoffscreen.dll`.
+The command builds the independent controller demo in a temporary copy.
+It runs the actual graphical worker under AppContainer. No desktop ACL
+change, live PC or paired session is needed.
+
+```powershell
+@'
+import os, shutil, subprocess, tempfile
+from pathlib import Path
+demo = Path("examples/providers/controller-launcher").resolve()
+with tempfile.TemporaryDirectory() as folder:
+    profile = Path(folder)
+    package = Path(shutil.copytree("stage", profile / "package"))
+    ui = package / "UI"
+    bindings = ui / "core-plugins"
+    bindings.mkdir(exist_ok=True)
+    shutil.copy2(demo / "launcher-ui.json", bindings)
+    scene = bindings / "core.launcher-ui.controller-demo.rcc"
+    subprocess.run(["rcc.exe", "--binary", demo / "scene.qrc", "-o", scene], check=True)
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("STREAMING_", "TSUKI_", "QT_", "QML_"))}
+    for key in ("HOME", "APPDATA", "LOCALAPPDATA", "TMP", "TEMP"):
+        env[key] = str(profile)
+    env.update(STREAMING_CORE_SANDBOX="on", QT_FORCE_STDERR_LOGGING="1",
+               QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software",
+               QT_QPA_FONTDIR=str(Path("ui/windows/assets").resolve()), QML_DISABLE_DISK_CACHE="1")
+    run = subprocess.run([ui / "Tsuki.exe", "--smoke-test"], cwd=ui, env=env,
+                         capture_output=True, timeout=90)
+    print(run.stderr.decode(errors="replace"))
+    marker = b"isolated external core.launcher-ui.controller-demo (launcher-ui/1)"
+    if run.returncode or marker not in run.stderr or b"RGB32" not in run.stderr:
+        raise SystemExit("Isolated Qt scene did not return its first frame")
+'@ | python -B -
+if ($LASTEXITCODE -ne 0) { throw "Qt worker qualification failed" }
+```
+
+This checks that the independent QML scene renders its first frame.
+A linked scene, a synthetic peer or the bundled recovery view cannot pass
+the marker check. A worker exit of `0xc0000142` during USER32 initialization
+leaves this check unverified. Keep isolation enabled when recording failures.
+
+### Check launcher authorization with a synthetic peer
+
+The [wire fixture](../ui/windows/tests/test_wire_host.py) uses the real
+trusted display protocol, launcher broker and confirmation window. Each
+scene starts a separate synthetic peer. It sends one blank frame and a
+fixed sequence of requests. The runner copies its inputs to a temporary
+directory and uses a private test profile. This checks host authorization
+without an interactive desktop. It does not run QML or contact a real PC.
+
+* Check that declining and closing a worker leave the last approved
+  bitrate in place.
+* Check input order and two mock plugin settings pages. Only the selected
+  scene gets its edit revision. Refuse a different owner, an invalid value
+  and stale changes. Simulate a store conflict and require fresh approval
+  after reloading. The test observes the editor request without opening it.
+* Reorder two mock controllers and hide one. Reject duplicate or expired
+  handles and unavailable sensor access. Change the simulated device list
+  during a prompt and check that only one refresh notice reaches the peer.
+* Decline, complete and cancel discovery. The mock supplies an explicit
+  host list, so discovery never starts multicast. Cancel a pending read,
+  select a game and check that a second library cannot see its cached art.
+* Capture one approved Wake-on-LAN packet in memory for a saved PC.
+  Reject an unknown PC, a supplied MAC and an address changed during review.
+  Verify the approved connectivity test receives only the saved address.
+* Approve settings for a game in the mock library. Check the public fields,
+  overflow list, approved invocation data and resulting launch arguments.
+  Clear the override without changing the PC profile.
+* Check a mock stream's startup messages and input ownership, then
+  disconnect locally. Verify that the remote quit command was never sent.
+* Restore and refresh the library. Refuse an identity mismatch, a stale
+  session handle and changes made while a selection is under review.
+  Verify direct launch, hidden games, isolated-session preference and
+  removal of the saved PC.
+* Decline pairing, then cancel while the host displays synthetic pairing
+  data. Check that the peer gets only the public probe status. Verify the
+  exact demo, sleep, seat-quit and console-quit arguments in local receipts.
+* Stop a simulated bandwidth test. On a second run, use Back and repeat
+  the decoder test without remeasuring bandwidth. Refuse to apply results
+  after the profile changes, then verify and save after a fresh approval.
+* Exit the host process. A new host reopens the profile and checks
+  discovery and the PC name. A fresh isolated peer reads the saved bitrate,
+  overlay, VRR and button mapping through `loadStream`. Private diagnostics
+  must stay out of peer replies.
+
+The [test-only header](../ui/windows/tests/wire_fixture_paths.h) replaces
+the final UDP write with an in-memory capture. A recording companion
+handles library, artwork, device, network and stream calls. The launcher
+still starts the peer through the production sandbox.
+
+The test checks the plugin manager's busy state and diagnostic details on
+the trusted side. The peer receives filtered snapshots and edit results.
+This does not establish how a QML scene displays those results.
+
+Build in a new directory with x64 MSVC and the launcher's Qt environment.
+In a developer command prompt, set `TESTS` to the absolute
+`ui\windows\tests` directory, `MDNS` and `MDNS_LIB` to the same qmdnsengine
+inputs as the launcher, and `PACKAGE` to a disposable Windows test build.
+The package needs `tsuki-ui-backend.exe` and its dependencies plus
+`UI\platforms\qoffscreen.dll`. The synthetic peer must never be installed.
+
+```bat
+qmake "%TESTS%\wire_host.pro" CONFIG+=release "MDNS=%MDNS%" "MDNS_LIB=%MDNS_LIB%"
+nmake /NOLOGO release
+cl /nologo /W4 /WX /O1 /TC /MT /Fowire_peer.obj /Fewire_peer.exe "%TESTS%\wire_peer.c" /link kernel32.lib advapi32.lib /ENTRY:mainCRTStartup /SUBSYSTEM:WINDOWS /DYNAMICBASE /NXCOMPAT
+set "QT_QPA_FONTDIR=%TESTS%\..\assets"
+python -B "%TESTS%\test_wire_host.py" release\host-wire.exe --peer wire_peer.exe --package "%PACKAGE%"
+```
+
+The Windows worker verifies AppContainer membership, job and pipe handles,
+low integrity, no elevation and zero capabilities. It does not import
+USER32. On Linux use `qmake6` and `make` for the same project, then run
+`python3 -B /path/to/test_wire_host.py ./host-wire`. The worker runs the
+same synthetic protocol inside the normal Bubblewrap launcher sandbox.
+
 ## Gamepad input on Linux and Windows
 
 The viewer detects SDL2-mapped gamepads before launch and starts

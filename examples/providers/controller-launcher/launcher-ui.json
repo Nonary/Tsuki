@@ -1,0 +1,6 @@
+{
+  "contract": "launcher-ui/1",
+  "id": "core.launcher-ui.controller-demo",
+  "version": "1.0.0",
+  "name": "Controller launcher"
+}

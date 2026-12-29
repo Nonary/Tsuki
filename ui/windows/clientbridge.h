@@ -1,8 +1,11 @@
 #pragma once
 #include "backendpath.h"
+#include "displayrates.h"
 #include "launcherdefaults.h"
 #include "streamlog.h"
 #include <qt/client.h>
+#include <qt/launcheractions.h>
+#include <QProperty>
 #include <QSettings>
 #include <QStandardPaths>
 
@@ -10,6 +13,9 @@
 // locations for diagnostics and logs, and the preferences for each library.
 class Client : public StreamingQt::ClientBridge {
   Q_OBJECT
+  Q_PROPERTY(StreamingQt::LauncherActions *actions READ actions CONSTANT)
+  StreamingQt::LauncherActions launcherActions;
+  QProperty<quint64> controllerGeneration{0};
   StreamLog streamLog;
   LauncherDefaults defaults;
   bool logWarning = false;
@@ -116,7 +122,12 @@ public:
     return validEndpoint(ep) ? QSettings().value("pcInfo/" + ep).toMap()
                              : QVariantMap{};
   }
+  bool canWake(const QString &ep) const {
+    return !launchContext().hosted && savedPcs().contains(ep) &&
+           !wakePacket(lastInfo(ep).value("mac").toString()).isEmpty();
+  }
   Q_INVOKABLE bool wakePc(QString ep) {
+    if (!canWake(ep)) return false;
     auto mac = lastInfo(ep).value("mac").toString();
     return wakeMac(mac);
   }
@@ -188,6 +199,8 @@ private:
     auto profile = readSetting(prefs, ep, "video-v1").toMap();
     if (profile.value("decoder") == "software")
       return false; // Do not silently replace an unrelated preference.
+    if (profile.value("fpsPreset") == "maximum" && fields.contains("fps"))
+      profile.insert("fpsPreset", "fixed"); // Use the measured FPS when this profile reopens.
     for (auto entry = fields.cbegin(); entry != fields.cend(); ++entry)
       profile.insert(entry.key(), entry.value());
     // A single QVariantMap is one registry value or one atomic INI update.
@@ -202,6 +215,127 @@ private:
   }
 
 public:
+  StreamingQt::LauncherActions *actions() { return &launcherActions; }
+  // C++ only. Even a linked scene sees just the approved one-shot invalidation
+  // through LauncherBroker, never the navigation source's stream of changes.
+  void controllerTopologyChanged() { controllerGeneration = controllerGeneration.value() + 1; }
+  QPropertyNotifier observeControllers(std::function<void()> listener) {
+    return controllerGeneration.addNotifier(std::move(listener));
+  }
+  QString trustedProgram() const { return companionPath(); }
+  bool actionsAvailable() { return !launchContext().hosted && idle() && !calibration()->busy(); }
+
+  bool currentLibrary(const QString &ep) const {
+    return !launchContext().hosted && !ep.isEmpty() && libraryEndpoint() == ep && !libraryIdentity().isEmpty();
+  }
+  bool currentGame(const QString &ep, const QString &app) const {
+    static const QRegularExpression controls(R"([\p{C}\p{Zl}\p{Zp}])");
+    if (!currentLibrary(ep) || app.isEmpty() || app.toUtf8().size() > 512 ||
+        controls.match(app).hasMatch()) return false;
+    const auto &games = librarySnapshot().games;
+    return std::any_of(games.cbegin(), games.cend(), [&](const QVariant &row) {
+      return row.toMap().value("appid").toString() == app;
+    });
+  }
+
+  // Only the active, authenticated library and app select this storage.
+  // Encode provider-defined app IDs before they enter QSettings paths.
+  QString gameKey(const QString &app) const {
+    return libraryKey("streamOverrides/v1/" + QString::fromLatin1(app.toUtf8().toHex()));
+  }
+  QJsonObject gamePatch(const QString &ep, const QString &app) const {
+    if (!currentGame(ep, app)) return {};
+    const auto bytes = QSettings().value(gameKey(app)).toByteArray();
+    if (bytes.size() > 4096) return {};
+    const auto patch = QJsonDocument::fromJson(bytes).object();
+    return StreamingQt::StreamSettings::validPatch(patch) ? patch : QJsonObject{};
+  }
+  bool prepareStream(const QString &ep, QStringList &args) const override {
+    if (args.isEmpty()) return false;
+    auto patch = gamePatch(ep, args.first());
+    if (patch.isEmpty()) return true;
+    auto video = patch["video"].toObject();
+    if (video["fpsPreset"] == "maximum") {
+      const auto rates = launcherDisplayRates();
+      const int hz = rates.isEmpty() ? 0 : rates.last().toInt();
+      const bool vrr = patch.contains("vrr") ? patch["vrr"].toString().startsWith('1') :
+                       std::any_of(args.cbegin(), args.cend(), [](const QString &arg) {
+                         return arg.startsWith("--vrr=1,");
+                       });
+      // Match ModeSettings.protectedRate for VRR on the current display.
+      const int protectedRate = hz * (3600 - hz) / 3600;
+      if (hz) video.insert("fps", vrr && protectedRate >= 10 ? protectedRate : hz);
+      patch.insert("video", video);
+    }
+    auto flags = args.mid(1);
+    if (!StreamingQt::StreamSettings::applyArgs(flags, patch)) return false;
+    args = QStringList{args.first()} + flags;
+    return true;
+  }
+  QJsonObject streamProfile(const QString &ep) {
+    const auto source = videoProfile(ep);
+    // Do not disclose app-only fields added to the stored profile later.
+    QJsonObject video;
+    for (const auto *name : {"width", "height", "fps", "fpsPreset", "codec", "hdr", "kbps",
+                            "unlocked", "pace", "decoder", "channels", "muteHost", "muteInactive",
+                            "optimize", "stats", "display", "vsync", "ultraLowLatency", "pacing"})
+      if (source.contains(name)) video[name] = QJsonValue::fromVariant(source.value(name));
+    const auto input = QJsonObject::fromVariantMap(source.value("input").toMap());
+    if (StreamingQt::StreamSettings::validInput(input)) video["input"] = input;
+    if (!StreamingQt::StreamSettings::validVideo(video)) video = {};
+    auto timing = vrr(ep).section(',', 0, 5);
+    if (!StreamingQt::StreamSettings::validVrr(timing)) timing = "0,8ms,9950,120,500,1";
+    return {{"video", video}, {"vrr", timing}, {"grayscale", preference(ep, "grayscale")},
+            {"overlay", preference(ep, "overlay")}};
+  }
+
+  // Called by the trusted prompt handler. Never register the writer as a
+  // Q_INVOKABLE function or let a scene choose a path, key or command name.
+  bool saveStreamPatch(const QString &ep, const QJsonObject &patch, const QString &app = {}) {
+    using namespace StreamingQt::StreamSettings;
+    if (launchContext().hosted || (!ep.isEmpty() && !validEndpoint(ep)) ||
+        (!app.isEmpty() && !currentGame(ep, app)) ||
+        ((app.isEmpty() || !patch.isEmpty()) && !validPatch(patch))) return false;
+    QSettings prefs;
+    prefs.setAtomicSyncRequired(true);
+    prefs.sync();
+    if (prefs.status() != QSettings::NoError) return false;
+    const auto projected = merged(streamProfile(ep), patch);
+    if (patch.contains("video")) {
+      auto video = projected["video"].toObject();
+      if (!video.contains("codec")) video["codec"] = ""; // The app's automatic codec limit.
+      if (!validVideo(video)) return false;
+    }
+    QVariantMap values, before;
+    if (!app.isEmpty()) {
+      // A game save replaces only that game's explicit overrides. An empty
+      // set returns it to the PC profile without touching sibling games.
+      values.insert(gameKey(app), patch.isEmpty() ? QVariant{} :
+                    QVariant(QJsonDocument(patch).toJson(QJsonDocument::Compact)));
+    } else {
+      if (patch.contains("video")) {
+        const auto existing = QJsonObject::fromVariantMap(readSetting(prefs, ep, "video-v1").toMap());
+        const auto updated = merged(existing, patch["video"].toObject());
+        values.insert(settingsKey(ep, "video-v1"), updated.toVariantMap());
+      }
+      for (const auto *key : {"grayscale", "overlay", "vrr"})
+        if (patch.contains(key)) values.insert(settingsKey(ep, key), patch[key].toVariant());
+    }
+    if (values.contains(QString{}) || values.isEmpty()) return false;
+    const auto write = [&](const QVariantMap &map) {
+      for (auto i = map.begin(); i != map.end(); ++i) {
+        if (i->isValid()) prefs.setValue(i.key(), i.value());
+        else prefs.remove(i.key());
+      }
+      prefs.sync();
+    };
+    for (auto i = values.begin(); i != values.end(); ++i) before.insert(i.key(), prefs.value(i.key()));
+    write(values);
+    if (prefs.status() == QSettings::NoError) return true;
+    write(before);
+    return false;
+  }
+
   Q_INVOKABLE QVariantMap videoProfile(QString ep) const {
     return readSetting(QSettings(), ep, "video-v1").toMap();
   }

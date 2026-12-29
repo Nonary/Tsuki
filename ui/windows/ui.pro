@@ -3,10 +3,12 @@ CONFIG += c++17 release
 win32:TARGET = Tsuki
 else:TARGET = tsuki-launcher
 SOURCES += main.cpp
+HEADERS += confirmation.h launcherbroker.h displayrates.h
 win32:DEFINES += TSUKI_ISOLATED_WINDOWS_LAUNCHER
 linux|win32 {
     win32:LIBS += -ladvapi32
-    HEADERS += isolated/hostbridge.h isolated/workerbridge.h isolated/scene.h
+    HEADERS += isolated/hostbridge.h isolated/calibrationhost.h \
+               isolated/workerbridge.h isolated/scene.h
     SOURCES += isolated/scene.cpp isolated/worker.cpp
 }
 RESOURCES += plugin-settings.qrc ../../sdk/client/qml/elements.qrc ui.qrc

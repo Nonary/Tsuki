@@ -36,3 +36,7 @@ copy /y ..\LICENSE-PyroWave "%DEST%\LICENSE-PyroWave" || exit /b 1
 copy /y ..\..\..\target\release\tsuki.exe "%DEST%\..\tsuki-ui-backend.exe" || exit /b 1
 copy /y ..\..\..\sdk\modules\client\pyro\streaming-client-pyro.dll "%DEST%\..\streaming-client-pyro.dll" || exit /b 1
 copy /y ..\..\..\target\release\tsuki.exe "%DEST%\..\tsuki.exe" || exit /b 1
+if defined STREAMING_PEER_WORKER (
+    if not exist "%DEST%\..\libexec" mkdir "%DEST%\..\libexec" || exit /b 1
+    copy /y /b "%STREAMING_PEER_WORKER%" "%DEST%\..\libexec\streaming-peer-worker.exe" || exit /b 1
+)

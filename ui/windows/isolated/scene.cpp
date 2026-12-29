@@ -4,6 +4,7 @@
 #include "display.h"
 #include "sandbox.h"
 #include "../clientbridge.h"
+#include "../displayrates.h"
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QJsonDocument>
@@ -27,7 +28,7 @@ struct SceneWindow::Impl {
   QSize outstanding;
   int messages = 0;
   const bool smoke;
-  bool ready = false, broken = false, started = false, full = false;
+  bool ready = false, broken = false, started = false, full = false, maximized = false;
   bool streaming = false, connected = false;
   HostBridge bridge;
 
@@ -48,6 +49,7 @@ struct SceneWindow::Impl {
     });
     connect(&process, &QProcess::readyReadStandardOutput, &window, [this] { read(); });
     connect(&process, &QProcess::finished, &window, [this](int code, QProcess::ExitStatus status) {
+      bridge.revoke();
       if (image.isNull() || code || status != QProcess::NormalExit)
         fail("worker exited");
       else
@@ -76,6 +78,7 @@ struct SceneWindow::Impl {
   void fail(const char *reason) {
     if (broken) return;
     broken = true;
+    bridge.revoke();
     qWarning("[launcher] Isolated scene stopped (%s)", reason);
     deadline.stop();
     refresh.stop();
@@ -105,12 +108,18 @@ struct SceneWindow::Impl {
     const auto kind = m.value("kind").toString();
     if (kind == "rpc" && m.value("body").isObject()) {
       bridge.handle(m.value("body").toObject());
-    } else if (kind == "fullscreen" && ready) {
+    } else if ((kind == "fullscreen" || kind == "windowMode") && ready) {
+      const auto mode = m.value("mode").toString();
+      if (kind == "windowMode" && !LauncherDefaults::validMode(mode)) return false;
       // Accept one presentation request per recent local gesture. Never
       // disturb a trusted modal prompt or the viewer.
       if (action.isValid() && action.elapsed() < 1000 && window.isActive() && !streaming) {
         action.invalidate();
-        full = !full;
+        if (kind == "fullscreen") full = !full;
+        else {
+          full = mode == "fullscreen";
+          maximized = mode == "maximized";
+        }
         window.present();
       }
     } else if (kind == "display" && ready) {
@@ -119,6 +128,7 @@ struct SceneWindow::Impl {
     } else if (kind == "ready" && !ready) {
       ready = true;
       full = m.value("full").toBool();
+      maximized = m.value("maximized").toBool();
       requestFrame();
     } else if (kind == "same" && outstanding.isValid() && !image.isNull()) {
       outstanding = {};
@@ -176,8 +186,24 @@ bool SceneWindow::open(const QDir &core, const QString &id) {
   s.rate.start();
   if (!start(s.process, core, id, s.smoke)) return false;
   s.started = true;
-  if (!s.smoke) s.display.load(id);
+  if (!s.smoke) {
+    s.display.load(id);
+    s.bridge.bindSceneSettings(id);
+  }
   QJsonObject init{{"kind", "init"}, {"id", id}, {"state", s.bridge.initial()}, {"display", s.display.values()}};
+  init.insert("rates", QJsonArray::fromVariantList(launcherDisplayRates()));
+  const auto updateRates = [this] {
+    scene->send({{"kind", "displayRates"}, {"rates", QJsonArray::fromVariantList(launcherDisplayRates())}});
+  };
+  const auto watch = [this, updateRates](QScreen *screen) {
+    connect(screen, &QScreen::refreshRateChanged, this, updateRates);
+  };
+  for (auto *screen : QGuiApplication::screens()) watch(screen);
+  connect(qGuiApp, &QGuiApplication::screenAdded, this, [watch, updateRates](QScreen *screen) {
+    watch(screen);
+    updateRates();
+  });
+  connect(qGuiApp, &QGuiApplication::screenRemoved, this, updateRates);
   if (id == "core.launcher-ui") {
     const auto layout = StreamingQt::requestLauncherLayout(launcherBackendPath());
     if (!layout.isEmpty()) init.insert("layout", QJsonObject::fromVariantMap(layout));
@@ -194,7 +220,9 @@ bool SceneWindow::open(const QDir &core, const QString &id) {
 }
 
 void SceneWindow::present() {
-  if (scene->full) showFullScreen(); else showNormal();
+  if (scene->full) showFullScreen();
+  else if (scene->maximized) showMaximized();
+  else showNormal();
   requestActivate();
 }
 bool SceneWindow::failed() const { return scene->broken; }

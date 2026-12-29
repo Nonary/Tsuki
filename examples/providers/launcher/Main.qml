@@ -12,7 +12,8 @@ ApplicationWindow {
     property bool gamepadConnected: false
     readonly property var plugins: backend.plugins
     readonly property var pages: plugins.settingsPages
-    readonly property bool compact: pages.some(p => p.id === "core.launcher-ui.settings" && p.config.compact)
+    readonly property var own: pages.find(p => p.id === "core.launcher-ui.settings")
+    readonly property bool compact: own?.config.compact ?? false
     width: 640; height: 460
     minimumWidth: 360; minimumHeight: 260
     visible: true
@@ -65,6 +66,18 @@ ApplicationWindow {
                 }
             }
         }
-        Button { text: qsTr("All settings"); onClicked: shell.plugins.showSettings() }
+        RowLayout {
+            Button { text: qsTr("All settings"); onClicked: shell.plugins.showSettings() }
+            Button {
+                text: shell.compact ? qsTr("Use standard rows") : qsTr("Use compact rows")
+                enabled: !!shell.own?.revision && !shell.plugins.busy
+                onClicked: {
+                    const page = shell.own;
+                    // This page has just one key. Clear its pin to restore the default.
+                    const overrides = shell.compact ? {} : {compact: true};
+                    shell.plugins.run("save-settings", [page.id, page.revision, JSON.stringify(overrides)]);
+                }
+            }
+        }
     }
 }

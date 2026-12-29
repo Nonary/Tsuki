@@ -67,7 +67,9 @@ The [element gallery](../../docs/ui-elements.md) runs directly from QML or in th
 
 ## Swap the UI
 
-With the package above, copy in a [built Qt host](../../ui/windows/README.md). On Linux the two executables share a directory. Adjust the source path in the first line. Use a disposable Qt profile because custom QML runs in the host process.
+Try the [controller launcher](controller-launcher/) to exercise persistent stream settings, game overrides, Wake-on-LAN, network checks and controller management with isolation enabled.
+
+For the settings editor example below, copy a [built Qt host](../../ui/windows/README.md) into the package. On Linux the two executables share a directory. Adjust the source path in the first line. Use a disposable Qt profile for linked tests.
 
 ```sh
 cp /path/to/built/tsuki-launcher "$pkg/"
@@ -78,11 +80,11 @@ cp examples/providers/launcher/launcher-ui.json "$pkg/core-plugins/"
 XDG_CONFIG_HOME="$pkg/config" "$pkg/tsuki-launcher"
 ```
 
-The first invocation opens the embedded editor before a launcher scene exists. The second opens Diagnostics because isolation blocks external QML. For a trusted package, clear **Sandbox core plugins**, close the window and repeat the last command. This gives all core plugins full client access in the disposable profile.
+The first invocation opens the embedded editor before a launcher scene exists. With isolation enabled, an external scene can preview public core settings. Use **Ctrl+Shift+P** to open the trusted editor or let the scene request it with `backend.plugins.showSettings()`. Tsuki confirms a scene request in its own window. To request one page, pass a visible core plugin ID.
 
-The native launcher uses [Main.qml](launcher/Main.qml), which imports only Qt modules. The scene contributes its own **Compact rows** setting and can edit the filter or any configurable installed plugin. To add one offline, run `"$pkg/tsuki" plugins manage install streaming:collection tsuki.shadow-lift`. Reopen the browser. You can edit Shadow Lift while it is disabled.
+The [example scene](launcher/Main.qml) imports only Qt modules. Select **Use compact rows**, approve the change in Tsuki and restart to confirm it persisted. **Use standard rows** removes that override. To try an installed plugin, run `"$pkg/tsuki" plugins manage install streaming:collection tsuki.shadow-lift`. Use **All settings** to open the trusted editor. You can edit Shadow Lift while it is disabled.
 
-A Qt scene can call `backend.plugins.showSettings()` for all pages or pass a plugin ID to focus one. To draw your own controls, request `backend.plugins.run("state", [])`, wait for `changed` with `!busy && ok`, then use `settingsPages`. Send the original page revision and full override map with `run("save-settings", [page.id, page.revision, JSON.stringify(overrides)])`. Serialize requests while the bridge is busy. Treat all labels as plain text.
+To draw your own controls, request `backend.plugins.run("state", [])` and watch `changed` until the relevant page appears in `settingsPages`. Only the active packaged launcher's own page has an edit revision in isolation. Send this revision and the full override map with `run("save-settings", [page.id, page.revision, JSON.stringify(overrides)])`. Serialize requests while the bridge is busy. Treat labels as plain text. On rejection or timeout, recheck the page before offering another edit. Repository management and direct edits to other pages require a trusted frontend.
 
 A different toolkit can implement the [same protocol](../../docs/plugin-protocol.md#portable-plugin-settings) directly. [settings.py](../../sdk/client/examples/providers/settings.py) uses only the Python standard library. A frontend that starts streams directly must also opt into installed repository operations with `--managed-plugins`. The Qt host already does this for launcher streams.
 

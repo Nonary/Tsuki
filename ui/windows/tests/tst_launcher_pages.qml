@@ -236,6 +236,53 @@ TestCase {
         keyClick(Qt.Key_End);
         tryCompare(all, "currentIndex", 13);
     }
+    function test_library_view_keeps_original_name_and_clears_alias_roles() {
+        const backend = services.backend;
+        shell.browse("192.0.2.17");
+        const original = game("2", "Night Flight", false);
+        const decorated = Object.assign({}, original, {
+            libraryView: {alias: "<b>Orbit</b>", order: -7, visible: true}
+        });
+        const filtered = Object.assign(game("3", "Extra", false), {
+            libraryView: {alias: "", order: 1, visible: false}
+        });
+        backend.snapshot("Studio", [game("1", "First", false), decorated, filtered], "2");
+        backend.done(true);
+        const all = control("allGamesShelf"), field = control("gameSearch");
+        const matches = control("matchingGamesShelf"), alias = control("contributedGameTitle");
+        const title = control("selectedGameTitle");
+        tryCompare(all, "count", 2);
+        compare(all.currentIndex, 0);
+        compare(title.text, original.name);
+        compare(alias.text, "Plugin alias: <b>Orbit</b>");
+        compare(alias.textFormat, Text.PlainText);
+        field.text = "orbit";
+        tryCompare(matches, "count", 1);
+        compare(matches.currentApp().appid, "2");
+        compare(title.text, original.name);
+        field.text = "flight";
+        compare(matches.count, 1);
+        field.text = "extra";
+        compare(matches.count, 0);
+        field.text = "";
+        shell.allApps = true;
+        shell.rebuild("2");
+        compare(all.count, 3);
+        compare(all.currentIndex, 1);
+        verify(!alias.visible);
+        shell.allApps = false;
+        shell.rebuild("2");
+        verify(alias.visible);
+        // Matching IDs and row count exercise ListModel.set instead of clear.
+        shell.refreshLibrary();
+        backend.snapshot("Studio", [original, game("1", "First", false)], "2");
+        backend.done(true);
+        compare(title.text, original.name);
+        verify(!alias.visible);
+        compare(all.currentApp().contributedTitle, "");
+        shell.play(all.currentApp().appid);
+        compare(backend.lastArgs.slice(0, 2), ["2", "--launch"]);
+    }
     function test_library_search_filters_visible_games_and_preserves_selection() {
         const backend = services.backend;
         backend.hiddenIds = ["2"];
@@ -427,6 +474,22 @@ TestCase {
         compare(dialog.pin, "");
         keyClick(Qt.Key_Return);
         tryCompare(dialog, "visible", false);
+    }
+    function test_restricted_scene_routes_application_controls_to_tsuki() {
+        services.prefs.restrictedScene = true;
+        shell.navigate("settings");
+        tryCompare(control("settingsCategoryList").currentItem, "activeFocus", true);
+        shell.stepCategory(shell.categories.indexOf("Diagnostics"));
+        verify(!control("sandboxCorePluginsToggle").visible);
+        compare(shell.rowList().map(item => item.objectName), ["testModeToggle", "providerDisclosure"]);
+        control("providerDisclosure").expanded = true;
+        verify(control("providerInventory").visible && !control("activePluginSummary").visible);
+        shell.stepCategory(2);
+        verify(!control("launcherUpdate").visible);
+        shell.stepCategory(1);
+        verify(!control("pluginSettings").visible);
+        shell.enterRows();
+        tryCompare(control("trustedPluginSettings"), "activeFocus", true);
     }
     function test_diagnostics_controls_core_isolation_only_after_restart() {
         shell.navigate("settings");

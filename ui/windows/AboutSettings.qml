@@ -5,6 +5,7 @@ import QtQuick.Layouts
 ColumnLayout {
     id: root
     property var settingsNavigation: null
+    property bool restrictedScene: false
     spacing: Style.px(16, Window.window)
     required property var updates
     readonly property var rows: [setup, community, check, ...(available ? [dismiss] : []), ...modules.rows, quit]
@@ -30,6 +31,7 @@ ColumnLayout {
     SettingsAction {
         settingsNavigation: root.settingsNavigation
         id: setup
+        visible: !root.restrictedScene
         text: qsTr("Setup guide")
         Layout.fillWidth: true
         onClicked: root.browserNote = root.updates.openSetupGuide() ? "" : qsTr("Could not open the browser.")
@@ -37,6 +39,7 @@ ColumnLayout {
     SettingsAction {
         settingsNavigation: root.settingsNavigation
         id: community
+        visible: !root.restrictedScene
         text: qsTr("Community")
         Layout.fillWidth: true
         onClicked: root.browserNote = root.updates.openCommunity() ? "" : qsTr("Could not open the browser.")
@@ -44,6 +47,7 @@ ColumnLayout {
     SettingsAction {
         settingsNavigation: root.settingsNavigation
         id: check
+        visible: !root.restrictedScene
         objectName: "launcherUpdate"
         text: root.available ? qsTr("Download update %1").arg(root.updates.pendingVersion)
                              : root.checking ? qsTr("Checking for updates…") : qsTr("Check for updates")
@@ -62,7 +66,7 @@ ColumnLayout {
         settingsNavigation: root.settingsNavigation
         id: dismiss
         objectName: "launcherDismissUpdate"
-        visible: root.available
+        visible: root.available && !root.restrictedScene
         text: qsTr("Dismiss update")
         Layout.fillWidth: true
         onClicked: {
@@ -92,7 +96,7 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: typeof coreUpdater === "undefined"
         wrapMode: Text.Wrap
-        text: qsTr("Press F10 to open the built-in launcher for module updates, rollback and calibration.")
+        text: qsTr("Press F10 to open the built-in launcher for module updates, rollback and diagnostics exports.")
     }
     CoreUpdateSettings {
         id: modules

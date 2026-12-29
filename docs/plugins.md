@@ -33,11 +33,13 @@ Tsuki runs stock core plugins in one shared [SDK User worker](decisions/0008-plu
 
 To troubleshoot a trusted package or use a legacy native provider, clear **Settings → Diagnostics → Sandbox core plugins** and restart Tsuki. Native code has full access to the client. Re-enable the setting and restart to restore isolation. This choice only affects core plugins.
 
-## Local Linux filters
+## Local filters
 
-Local filters always run in restricted workers. Each [executable filter](decisions/0008-plugin-sandbox.md#local-linux-filters) uses its own SDK sandbox. Legacy shared libraries require Landlock ABI 3 or later.
+On Linux and Windows, open **Plugins → Available → Local filter**. Copy a matching pair such as `highlight.worker` and `highlight.json` to the folder shown. Select **Rescan**, choose the file and select **Install filter**. Review the filter in **Installed** before enabling it. It receives decoded pictures and frame timing. Use playback with CPU filters enabled.
 
-To try an unsigned Linux `video-filter/1` shared library, open **Plugins → Available → Local filter**. Copy a matching pair such as `levels.json` and `levels.so` to the folder shown. Select **Rescan**, choose the file and select **Install filter**. Review the plugin in **Installed** before enabling it. The worker receives decoded pictures and frame timing. Use a playback mode that supports CPU filters.
+Each [executable filter](decisions/0008-plugin-sandbox.md#local-filters) runs in its own SDK User sandbox even if you turn off core plugin isolation. Windows accepts a matching 64-bit console executable, packaged with the `.worker` extension. Use a self-contained binary with system dependencies only. Linux also supports legacy shared libraries with Landlock ABI 3 or later.
+
+For an unsigned Linux `video-filter/1` shared library, use a pair such as `levels.json` and `levels.so`. Windows local import rejects DLLs.
 
 The **Local filter** page also contains two optional permissions for legacy libraries. **Guest administrator for local filters** gives the worker UID 0 in a private Linux user namespace after restart. It grants no host administrator rights. **GPU for local filters** defaults to **No GPU**. Select a PCI address to let local filters open that GPU’s render node on the next stream. If the selected GPU is unavailable, the filter cannot start. These choices leave the core plugins and viewer’s display GPU unchanged.
 

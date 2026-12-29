@@ -17,7 +17,12 @@ fn register_updates() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn main() -> ExitCode {
-    if let Err(error) = register_updates() {
+    // A standalone group has no authority over the user's update profile.
+    let group = std::env::args_os()
+        .skip(1)
+        .take(2)
+        .eq(["plugins", "peers-v1"]);
+    if !group && let Err(error) = register_updates() {
         eprintln!("Tsuki could not initialize core updates ({error}). Using bundled modules.");
     }
     let config = json!({

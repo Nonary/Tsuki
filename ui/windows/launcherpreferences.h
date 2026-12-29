@@ -1,6 +1,7 @@
 #pragma once
 
 #include "launcherdefaults.h"
+#include "displayrates.h"
 
 #include "../../sdk/client/qt/pluginsandbox.h"
 #include <QCoreApplication>
@@ -17,6 +18,7 @@
 #include <QTranslator>
 #include <QVariant>
 #include <memory>
+#include <optional>
 
 class LauncherCatalog final : public QTranslator {
 public:
@@ -38,6 +40,7 @@ private:
 class LauncherPreferences final : public QObject {
   Q_OBJECT
   Q_PROPERTY(QString uiProviderId READ uiProviderId CONSTANT)
+  Q_PROPERTY(bool restrictedScene READ restrictedScene CONSTANT)
   Q_PROPERTY(
       QString language READ language WRITE setLanguage NOTIFY languageChanged)
   Q_PROPERTY(bool testMode READ testMode WRITE setTestMode NOTIFY testModeChanged)
@@ -54,8 +57,9 @@ class LauncherPreferences final : public QObject {
                  setControllerFullscreen NOTIFY controllerFullscreenChanged)
 public:
   explicit LauncherPreferences(QQmlEngine &engine, const QString &providerId = {},
-                               LauncherDefaults defaults = LauncherDefaults::load())
-      : engine(engine), providerId(providerId), defaults(std::move(defaults)) {
+                               LauncherDefaults defaults = LauncherDefaults::load(),
+                               bool isolated = false)
+      : engine(engine), providerId(providerId), defaults(std::move(defaults)), isolated(isolated) {
     // Qt.application.screens exposes QQuickScreenInfo, which has dimensions
     // but no refreshRate. Use the actual QScreen modes, including hotplug.
     auto watch = [this](QScreen *screen) {
@@ -75,46 +79,48 @@ public:
   }
 
   QString uiProviderId() const { return providerId; }
+  bool restrictedScene() const { return isolated; }
   QVariantList refreshRates() const {
-    QVariantList rates;
-    for (auto screen : QGuiApplication::screens()) {
-      const auto hz = qRound(screen->refreshRate());
-      if (hz >= 10 && hz <= 9999 && !rates.contains(hz)) rates.append(hz);
-    }
-    return rates;
+    return sceneRates ? *sceneRates : launcherDisplayRates();
+  }
+  void setSceneRates(const QVariantList &rates) {
+    if (sceneRates && *sceneRates == rates) return;
+    sceneRates = rates;
+    emit refreshRatesChanged();
   }
   QVariantList languages() const { return defaults.languages; }
   QString language() const {
-    const auto id = settings.value("launcher/v1/language", "auto").toString();
+    const auto id = value("language", "auto").toString();
     return defaults.knownLanguage(id) ? id : QStringLiteral("auto");
   }
   void setLanguage(const QString &id) {
     if (!defaults.knownLanguage(id) || language() == id)
       return;
-    settings.setValue("launcher/v1/language", id);
+    set("language", id);
     applyLanguage();
     emit languageChanged();
   }
   QString displayMode() const {
-    const auto mode = settings.value("launcher/v1/displayMode").toString();
+    const auto mode = value("displayMode").toString();
     return LauncherDefaults::validMode(mode) ? mode : defaults.displayMode;
   }
   void setDisplayMode(const QString &mode) {
     if (!LauncherDefaults::validMode(mode) || displayMode() == mode)
       return;
-    settings.setValue("launcher/v1/displayMode", mode);
+    set("displayMode", mode);
     emit displayModeChanged();
   }
-  bool testMode() const { return settings.value("launcher/v1/testMode", false).toBool(); }
-  bool sandboxCorePlugins() const { return savedCoreSandbox(settings); }
-  bool activeCoreSandbox() const { return coreSandboxActive(); }
+  bool testMode() const { return value("testMode", false).toBool(); }
+  bool sandboxCorePlugins() const { return isolated || savedCoreSandbox(settings); }
+  bool activeCoreSandbox() const { return isolated || coreSandboxActive(); }
   void setSandboxCorePlugins(bool enabled) {
-    if (sandboxCorePlugins() == enabled) return;
+    if (isolated || sandboxCorePlugins() == enabled) return;
     settings.setValue(coreSandboxKey, enabled);
     settings.sync();
     emit sandboxCorePluginsChanged();
   }
   QStringList pluginGpus() const {
+    if (isolated) return {};
     QStringList result;
 #ifdef Q_OS_LINUX
     const QDir paths("/dev/dri/by-path");
@@ -126,7 +132,7 @@ public:
 #endif
     return result;
   }
-  QString pluginGpu() const { return settings.value("launcher/v1/pluginGpu").toString(); }
+  QString pluginGpu() const { return isolated ? QString{} : settings.value("launcher/v1/pluginGpu").toString(); }
   Q_INVOKABLE QString pluginGpuLabel(const QString &pci) const {
 #ifdef Q_OS_LINUX
     if (pluginGpus().contains(pci)) {
@@ -142,30 +148,30 @@ public:
     return pci;
   }
   void setPluginGpu(const QString &pci) {
-    if (pci == pluginGpu() || (!pci.isEmpty() && !pluginGpus().contains(pci))) return;
+    if (isolated || pci == pluginGpu() || (!pci.isEmpty() && !pluginGpus().contains(pci))) return;
     settings.setValue("launcher/v1/pluginGpu", pci);
     settings.sync();
     emit pluginGpuChanged();
   }
-  bool pluginGuestAdmin() const { return settings.value("launcher/v1/pluginGuestAdmin", false).toBool(); }
+  bool pluginGuestAdmin() const { return !isolated && settings.value("launcher/v1/pluginGuestAdmin", false).toBool(); }
   void setPluginGuestAdmin(bool value) {
-    if (value == pluginGuestAdmin()) return;
+    if (isolated || value == pluginGuestAdmin()) return;
     settings.setValue("launcher/v1/pluginGuestAdmin", value);
     settings.sync();
     emit pluginGuestAdminChanged();
   }
   void setTestMode(bool enabled) {
     if (enabled == testMode()) return;
-    settings.setValue("launcher/v1/testMode", enabled);
+    set("testMode", enabled);
     emit testModeChanged();
   }
   bool controllerFullscreen() const {
-    return settings.value("launcher/v1/controllerFullscreen", defaults.controllerFullscreen).toBool();
+    return value("controllerFullscreen", defaults.controllerFullscreen).toBool();
   }
   void setControllerFullscreen(bool enabled) {
     if (enabled == controllerFullscreen())
       return;
-    settings.setValue("launcher/v1/controllerFullscreen", enabled);
+    set("controllerFullscreen", enabled);
     emit controllerFullscreenChanged();
   }
 
@@ -197,6 +203,15 @@ signals:
   void controllerFullscreenChanged();
 
 private:
+  // Scene preferences live in memory. The trusted host persists only
+  // allowlisted presentation fields for the active launcher, never testMode.
+  QVariant value(const QString &name, const QVariant &fallback = {}) const {
+    return isolated ? sceneData.value(name, fallback) : settings.value("launcher/v1/" + name, fallback);
+  }
+  void set(const QString &name, const QVariant &value) {
+    if (isolated) sceneData.insert(name, value);
+    else settings.setValue("launcher/v1/" + name, value);
+  }
   void applyLanguage() {
     const auto saved = language();
     const auto id = saved == "auto"
@@ -213,7 +228,10 @@ private:
   QQmlEngine &engine;
   const QString providerId;
   const LauncherDefaults defaults;
+  const bool isolated;
+  QVariantMap sceneData;
   QSettings settings;
   QJsonObject catalogs;
+  std::optional<QVariantList> sceneRates;
   std::unique_ptr<LauncherCatalog> translator;
 };

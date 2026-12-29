@@ -25,7 +25,7 @@ only to show argument boundaries.
 | `remove-repo REPO` | Remove a third-party repository with no installed plugins. |
 | `channel ID REPO stable` / `channel ID REPO pre-release` | Save the channel for this plugin and repository. The change applies to future installs and updates. |
 | `install REPO ID` | Install a compatible package, initially disabled. |
-| `install-native BINDING LIBRARY` | On Linux, copy a local unsigned filter binding and its matching library (`video-filter/1`) or worker executable (`video-filter-worker/1`) into a disabled installation. No code runs during import. |
+| `install-native BINDING IMAGE` | On Linux or Windows, import an unsigned local `.worker` executable with its `video-filter-worker/1` binding. Linux also accepts `video-filter/1` shared libraries. New installations start disabled. No code runs during import. |
 | `update ID` | Install a strictly newer version from this plugin’s trusted source. Keep settings and selection or reject the change. |
 | `enable ID` / `disable ID` | Change the saved selection for subsequent streams. |
 | `save-settings ID REVISION JSON` | Replace one page’s overrides with a JSON object. Pass `{}` to restore defaults. |

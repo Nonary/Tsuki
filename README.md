@@ -14,6 +14,8 @@ The rewrite makes it possible to try new ideas without maintaining a separate fo
 
 Run `tsuki modules list` to see independently updatable components. The [SDK module guide](https://github.com/Nonary/Streaming-SDK/tree/main/modules) covers signing, rollback and building the modular Linux client with `sdk/modules/distribution.py`.
 
+Developers can use [isolated plugin groups](sdk/groups/README.md) with `tsuki plugins peers-v1` on Linux and Windows. Each group runs only for the lifetime of that command.
+
 ## Update components
 
 On Linux and Windows, keep the sandbox enabled. Open **Settings → About → Core module updates** or use the commands below. Automatic installation is opt-in. Changes apply the next time the component opens. Restart the launcher for a new scene.

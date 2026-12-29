@@ -48,9 +48,11 @@ Item {
         const hitList = [];
         for (let i = 0; i < games.count; ++i) {
             const game = games.get(i);
-            const title = game.name.toLocaleLowerCase();
+            const alias = game.contributedTitle || "";
+            const title = (game.name + " " + alias).toLocaleLowerCase();
             if (terms.every(term => title.includes(term)))
-                hitList.push({appid: game.appid, name: game.name, hidden: game.hidden, running: game.running, boxart: game.boxart});
+                hitList.push({appid: game.appid, name: game.name, hidden: game.hidden,
+                              contributedTitle: alias, running: game.running, boxart: game.boxart});
         }
         const selected = resultRow.view.selectedAppId;
         matches.sync(hitList);
@@ -105,6 +107,14 @@ Item {
                 wrapMode: Text.Wrap; maximumLineCount: 2
                 textFormat: Text.PlainText; elide: Text.ElideRight
                 Accessible.role: Accessible.Heading
+            }
+            ConsoleText {
+                objectName: "contributedGameTitle"
+                width: parent.width; role: "secondary"
+                visible: !!page.selectedApp.contributedTitle
+                textFormat: Text.PlainText; elide: Text.ElideRight
+                horizontalAlignment: Text.AlignHCenter
+                text: visible ? qsTr("Plugin alias: %1").arg(page.selectedApp.contributedTitle) : ""
             }
             ConsoleText {
                 objectName: "selectedGameContext"

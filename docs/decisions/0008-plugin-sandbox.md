@@ -42,28 +42,35 @@ The client validates replies before using them. The [callback policy](../../sdk/
 
 ## Third-party core plugins
 
-Keep **Sandbox core plugins** enabled. The package supplies the binding and matching artifact in `core-plugins/`. The client snapshots the selected library and starts a separate SDK User worker with no extra grants. Roles from the same media library share one worker and can share state. The client checks role identity and the size and contents of replies before use.
+Keep **Sandbox core plugins** enabled. The package supplies the binding and matching artifact in `core-plugins/`. The client snapshots the selected library and starts a separate SDK User worker with no extra grants. Matching overlay roles in one media library can share state. An effect plan always has a separate channel and process, including when another binding names the same artifact. The client checks role identity and the size and contents of replies before use.
 
 | Contract | What the worker receives |
 | --- | --- |
-| `video-pacing/1` | A single selected policy, timing records and the SDK's bundled VRR implementation |
-| `video-filter/1` and `video-draw/1` | Frame data, timing and bounded pixel buffers. Drawing uses Mesa software OpenGL or D3D11 WARP. The client owns the presenter. |
+| `video-pacing/1` | A selected base policy and timing records. Up to three optional adjustment wrappers compute bounded delays in private workers before playback. |
+| `host-provider/1`, `session-provider/1` | Selected host command or private handoff, negotiated media and bounded stream I/O. No direct sockets. An embedding application can [approve one connection](../../sdk/runtime/stream-providers.md#one-approved-connection) for one selected role and operation. |
+| Packet `video-decode/1`, `video-render/1` | Coded units and checked software planar buffers. Renderers may fill a [windowless RGBA target](../../sdk/client/examples/render/README.md) or use a private software SDL window where available. Only the viewer updates the display. |
+| [Policy-only `video-decode/1`](../../sdk/client/examples/decoder/README.md) | An approved set of decoder classes and settings at startup. The viewer owns the device, compressed packets, decoded output and permitted fallback. No per-frame policy exchange. |
+| `video-source/1`, `video-repair/1` | Coalesced software source snapshots, or timing and interpolation metadata for host-owned FSR passes. |
+| `video-filter/1` and legacy `video-draw/1` | Frame data, timing and bounded pixel buffers. Drawing uses Mesa software OpenGL or D3D11 WARP. The client owns the presenter. |
+| [Plan-only `video-draw/1`](../draw-plugins.md#effects) | Open settings and approved edits in a private worker. The client validates the sampling mode, deband threshold and dither amplitude and runs a fixed program on its own graphics device. No per-frame exchange. |
 | `controller-source/1` and `desktop-input/1` | Virtual controllers and focused input events. The client routes feedback to the matching device. |
-| `session-hooks/1` | Read-only stream observations and metrics |
-| `audio-output/1` | Audio samples and a playback interface backed by the client’s device |
+| `session-hooks/1` | Per-declaration stream observations, preparation, negotiated messages and checked route or viewer proposals with results. A [dedicated control hook](../../sdk/runtime/sandbox-providers.md#a-dedicated-control-hook) receives only the reviewed message port. |
+| `audio-output/1`, `data-output/1` | Audio samples and a client-owned playback interface, or typed fragments and descriptors. Optional audio clock, buffer metrics and bounded local feedback. |
 | `launcher-ui/1` | A [separate Qt scene](../../ui/windows/README.md) with display and navigation messages. The trusted window retains pairing and launch approval. |
 
-The declarative `client-protocol/1` binding still requests data without loading code. Isolation excludes direct calls into other packages, shared process memory, arbitrary helper libraries and access to host devices. Settings written through the trusted editor take effect on next use. Effects that copy full pictures between processes can reduce playback speed.
+The declarative `client-protocol/1` binding still requests data without loading code. Use a matching binding suffix for the selected session hook. Isolation excludes cross-package function pointers, shared process memory, arbitrary helper libraries and direct access to host devices. The SDK supports [bounded continuations and metadata imports](../../sdk/runtime/sandbox-providers.md#cooperation-and-timing). Approved live settings require an explicit provider callback. Other edits take effect on next use. Effects that copy full pictures between processes can reduce playback speed.
 
 ## Runtime and packaging
 
-* Linux needs `/usr/bin/python3`, `/usr/bin/bwrap`, libseccomp and a working namespace setup. Check that an outer container allows SDK workers. Windows uses the SDK's AppContainer runtime.
+* Linux needs `/usr/bin/python3`, `/usr/bin/bwrap`, libseccomp and a working namespace setup. Check that an outer container allows SDK workers. Windows uses the SDK's AppContainer runtime. On a noninteractive window station the client selects an embedded headless media dispatcher for pure callbacks. Device, window and USER32-dependent modules may be unavailable.
 * Cargo embeds the worker with Opus and both GPU timing policies. The release build strips symbols from this executable to reduce the bytes the SDK stages and verifies at startup. Install the selected VRR and FSR CMake targets with their JSON bindings and native libraries. The standalone worker targets are Linux test fixtures.
 * On Linux and Windows a missing worker, failed handshake or invalid response never authorizes native execution. A required operation fails. An optional effect can be skipped. If the launcher cannot use its worker, a built-in recovery window still offers the Diagnostics setting.
 * To run trusted package plugins natively, clear **Settings → Diagnostics → Sandbox core plugins** and restart the launcher. This gives package code full client access. The launcher applies its saved choice to its children. For a direct backend invocation only, set `STREAMING_CORE_SANDBOX=off`. Old sandbox preferences and `STREAMING_PLUGIN_SANDBOX` do not select native mode.
 * A contract without an isolation adapter remains unavailable in sandbox mode. Keep the package writable only by trusted users. The native setting never disables isolation for unsigned local filters.
 
-## Local Linux filters
+## Local filters
+
+Windows accepts a 64-bit PE console executable for the current architecture. A DLL, a device path, an alternate stream or a file reached through a reparse point is ineligible. The player launches the stored executable in a separate AppContainer and connects its standard streams to one private duplex pipe. Use binary mode for both streams. Include all non-system dependencies in the executable. See the [executable wire check](../../sdk/runtime/tests/test-local-worker.py).
 
 Each enabled executable filter package has its own SDK User process. The client rechecks the installation identity, binding and bytes before starting it. Identical publishers, binaries or permissions never merge approvals. Core diagnostics, legacy guest and GPU settings give these executables no extra access. The existing managed filter slot accepts one active filter at a time.
 
@@ -71,9 +78,9 @@ For an SDK filter, pair `name.worker` with a matching JSON binding using `video-
 
 Each locally installed legacy `video-filter/1` runs in its own Linux process on x86-64 or AArch64. This separate path requires Landlock ABI 3 or newer. The client sends a sealed library snapshot, effective settings and host-sized frame buffers. The filter has access to runtime libraries and the loader cache, with no writable host directory, paired profile or new sockets.
 
-Admission accepts a JSON binding up to 64 KiB and an ELF image up to 3 MiB. The existing 8 MiB store limit still applies. The local namespace separates the installation ID from the library's ABI ID. The digest detects mismatched bytes and does not authenticate a publisher. Startup checks the binding and digest again. Constructors and ABI lookup run inside the worker after filesystem, resource and [seccomp](https://docs.kernel.org/userspace-api/seccomp_filter.html) restrictions. A rejected startup never retries with more access.
+Admission accepts a JSON binding up to 64 KiB and an ELF or PE image up to 3 MiB. The existing 8 MiB store limit still applies. The local namespace separates the installation ID from the library's ABI ID. The digest detects mismatched bytes and does not authenticate a publisher. Startup checks the binding and digest again. Constructors and ABI lookup run inside the worker after filesystem, resource and [seccomp](https://docs.kernel.org/userspace-api/seccomp_filter.html) restrictions. A rejected startup never retries with more access.
 
-The client sends metadata and pixels together with a vectored write. For larger frames it requests a larger socket send buffer in both directions, capped at 512 KiB per request to the kernel. The protocol still handles short transfers and smaller system limits. Only complete replies replace a frame. Startup has four seconds and each frame has 250 ms for the full request and response. A failed frame closes the worker, issues a warning and lets the original picture continue. These are failure limits. Copying full frames across processes has a performance cost. Both paths support synchronous CPU filters. The legacy loader also restricts thread creation.
+On Linux the client sends metadata and pixels together with a vectored write. For larger frames it requests a larger socket send buffer in both directions, capped at 512 KiB per request to the kernel. The protocol still handles short transfers and smaller system limits. Only complete replies replace a frame. Startup has four seconds and each frame has 250 ms for the full request and response. A failed frame closes the worker, issues a warning and lets the original picture continue. These are failure limits. Copying full frames across processes has a performance cost. Both paths support synchronous CPU filters. The legacy loader also restricts thread creation.
 
 For legacy libraries only, the optional guest mode maps the current user and group to ID 0 in a [user namespace](https://man7.org/linux/man-pages/man7/user_namespaces.7.html). The launcher retains a namespace descriptor and only the filter worker joins it. The device grant is independent of guest mode. For CLI testing use `STREAMING_PLUGIN_GUEST_ADMIN=on` and `STREAMING_PLUGIN_GPU=0000:00:02.0` with the actual PCI address from the machine. The worker checks the PCI identity, device type and DRM minor before granting one [render node](https://docs.kernel.org/gpu/drm-uapi.html#render-nodes). This exposes the selected device's driver interface. Vendor-specific device nodes, hardware encoding and host administrator operations are outside this initial implementation.
 

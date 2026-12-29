@@ -394,7 +394,9 @@ ColumnLayout {
         id: localPane
         PluginCopy {
             text: root.inbox && root.inbox.path
-                ? qsTr("Copy a .worker or .so file and its matching .json into %1, then rescan. Unsigned filters start disabled.").arg(root.inbox.path)
+                ? (Qt.platform.os === "windows"
+                    ? qsTr("Copy a .worker executable and its matching .json into %1, then rescan. Unsigned filters start disabled. Only isolated workers are supported.")
+                    : qsTr("Copy a .worker or .so file and its matching .json into %1, then rescan. Unsigned filters start disabled.")).arg(root.inbox.path)
                 : qsTr("The local filter folder is unavailable.")
         }
         PluginCopy {
@@ -423,10 +425,13 @@ ColumnLayout {
             }
         }
         PluginCopy {
-            text: qsTr("Each filter runs in its own sandbox. Only .so libraries use the permissions below. Restart Tsuki after changing guest access.")
+            text: Qt.platform.os === "windows"
+                ? qsTr("Each executable runs in its own AppContainer. It receives the decoded picture and frame timing.")
+                : qsTr("Each filter runs in its own sandbox. Only .so libraries use the permissions below. Restart Tsuki after changing guest access.")
         }
         ConsoleCheckBox {
             id: guestToggle
+            visible: Qt.platform.os === "linux"
             objectName: "pluginGuestAdminToggle"
             settingsNavigation: root.settingsNavigation
             Layout.fillWidth: true
@@ -439,6 +444,7 @@ ColumnLayout {
             settingsNavigation: root.settingsNavigation
             Layout.fillWidth: true
             editorFocusStop: true
+            visible: Qt.platform.os === "linux"
             labelItem: ConsoleText { text: qsTr("GPU for local filters") }
             description: qsTr("Allow .so filters to use one GPU on the next stream. This leaves the display GPU unchanged.")
             editor: AutoResizingComboBox {

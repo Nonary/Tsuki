@@ -22,6 +22,7 @@ ApplicationWindow {
     color: TsukiTheme.canvas
     required property var launcherPreferences
     required property var launcherUpdates
+    readonly property bool restrictedScene: launcherPreferences.restrictedScene === true
     property var cliRequest: ({})
     readonly property bool hosted: !!cliRequest.serviceEndpoint
     // Only the trusted display host supplies this checked, data-only layout.
@@ -147,6 +148,7 @@ ApplicationWindow {
     property bool exporting: false
     property string exportNote: ""
     property bool autoDiscover: !hosted && backend.autoDiscovery()
+    readonly property var launcherActions: backend.actions?.version === 1 ? backend.actions : null
     property int pollIndex: 0
     property bool libraryGone: false
     property string pcStatus: "checking"
@@ -161,7 +163,53 @@ ApplicationWindow {
             })[s] || qsTr("Unknown");
     }
     function wake() {
+        if (launcherActions) {
+            win.note = launcherActions.wakePc(endpoint) ? qsTr("Confirm the wake request in Tsuki.") : qsTr("The wake request could not start.");
+            return;
+        }
         win.note = backend.wakePc(endpoint) ? qsTr("Wake packet sent. Waiting for the PC to come online.") : qsTr("Could not send a wake packet for this address.");
+    }
+    function removePc(ep) {
+        if (endpoint === ep) selectHost("");
+        for (let i = 0; i < pcs.count; ++i) {
+            if (pcs.get(i).endpoint !== ep) continue;
+            pcs.remove(i);
+            break;
+        }
+        focusPage();
+    }
+    function updateDiscovery(enabled) {
+        autoDiscover = enabled;
+        if (enabled) scan();
+        else discovery.stop();
+    }
+    Connections {
+        target: win.launcherActions
+        function onFinished(action, ok, value) {
+            if (action === "wake")
+                win.note = ok ? qsTr("Wake packet sent. Waiting for the PC to come online.") : qsTr("The wake packet was not sent.");
+            else if (action === "setAutoDiscovery") {
+                if (ok) win.updateDiscovery(value.enabled);
+                else win.autoDiscover = backend.autoDiscovery();
+            } else if (action === "forgetPc" && ok) win.removePc(value.ep);
+            else if (action === "renamePc" && ok) win.candidate(value.ep, value.label);
+            else if (["setDirect", "setHidden", "setLaunchPreference"].includes(action) &&
+                     value.ep === win.endpoint && value.identity === backend.libraryIdentity()) {
+                win.launchSnapshot = backend.launchOptions();
+                win.directId = backend.directApp();
+                if (action === "setHidden") win.rebuild(win.detailId);
+            }
+            if (!ok && ["renamePc", "forgetPc", "setDirect", "setHidden",
+                        "setLaunchPreference", "setAutoDiscovery"].includes(action))
+                win.note = qsTr("No change was saved.");
+        }
+    }
+    Connections {
+        target: backend
+        ignoreUnknownSignals: true
+        function onStreamProfileChanged(ep, saved) {
+            if (!saved && ep === win.endpoint) win.restoreStreamSettings();
+        }
     }
     property string pendingActivation: ""
     property string pendingRestore: ""
@@ -182,7 +230,7 @@ ApplicationWindow {
         }
         pendingActivation = "";
         if (pcStatus === "unavailable") {
-            if (pcInfo.mac)
+            if (pcInfo.canWake || pcInfo.mac)
                 wake();
             else
                 pcActions.open();
@@ -678,11 +726,7 @@ ApplicationWindow {
     }
     function rebuild(selected, recentSelected) {
         loading = true;
-        const hidden = backend.hiddenApps();
-        const visibleGames = catalog.filter(game => {
-            game.hidden = hidden.includes(game.appid);
-            return allApps || !game.hidden || game.running;
-        });
+        const visibleGames = apps.project(catalog, backend.hiddenApps(), directId, allApps);
         apps.sync(visibleGames);
         browser.filterGames();
         shelf.restoreSelection(selected);
@@ -918,7 +962,7 @@ ApplicationWindow {
             if (!refresh) artwork.reset(win.endpoint, backend.libraryIdentity());
             artwork.setRevisions(games);
             win.pcInfo = backend.lastInfo(win.endpoint);
-            win.launchSnapshot = backend.launchOptions();
+            win.launchSnapshot = backend.launchOptions ? backend.launchOptions() : {};
             if (!refresh && win.launchModel.message) win.note = win.launchModel.message;
             win.catalog = games.map(game => {
                 const old = previous.get(game.appid);
@@ -1186,7 +1230,7 @@ ApplicationWindow {
             readonly property bool optionsAvailable: !!host && !addingPc
             readonly property bool isDemo: optionsAvailable && host.endpoint === win.demoKey
             readonly property string stateName: optionsAvailable ? host.status : ""
-            readonly property bool canWake: stateName === "unavailable" && !!backend.lastInfo(host.endpoint).mac
+            readonly property bool canWake: stateName === "unavailable" && !!(backend.lastInfo(host.endpoint).canWake || backend.lastInfo(host.endpoint).mac)
             readonly property bool pending: optionsAvailable && win.pendingActivation === host.endpoint
             readonly property string primaryVerb: !optionsAvailable ? qsTr("Add PC") :
                 pending ? qsTr("Checking…") : stateName === "checking" ? qsTr("Check PC") :
@@ -1931,7 +1975,7 @@ ApplicationWindow {
                             onToggled: {
                                 if (!backend.setLaunchPreference(checked))
                                     win.note = qsTr("Could not save this PC’s session preference.");
-                                win.launchSnapshot = backend.launchOptions();
+                                win.launchSnapshot = backend.launchOptions ? backend.launchOptions() : {};
                                 checked = Qt.binding(() => win.launchModel.preference.checked === true);
                             }
                         }
@@ -2195,7 +2239,7 @@ ApplicationWindow {
                             objectName: "sandboxCorePluginsToggle"
                             settingsNavigation: settingsPage
                             Layout.fillWidth: true
-                            visible: win.category === 5 && workersAvailable
+                            visible: win.category === 5 && workersAvailable && !win.restrictedScene
                             text: qsTr("Sandbox core plugins")
                             readonly property bool workersAvailable: Qt.platform.os === "linux" || Qt.platform.os === "windows"
                             readonly property bool pending: checked !== win.launcherPreferences.activeCoreSandbox
@@ -2222,7 +2266,7 @@ ApplicationWindow {
                             description: Qt.platform.os === "linux"
                                 ? qsTr("Reconnect to record presentation timing and PyroWave GPU diagnostics. Recording uses disk space until you disconnect.")
                                 : qsTr("Reconnect to record the selected presentation mode under Desktop/vrr-diagnostics. Recording uses disk and time.")
-                            visible: win.category === 5
+                            visible: win.category === 5 && !win.restrictedScene
                             text: qsTr("Trace presentation frames for debugging")
                             checked: win.tracing
                             onToggled: {
@@ -2234,7 +2278,7 @@ ApplicationWindow {
                             settingsNavigation: settingsPage
                             id: exportButton
                             ToolTip.text: qsTr("Disconnect before exporting. Review hardware and connection details before sharing; nothing is uploaded.")
-                            visible: win.category === 5
+                            visible: win.category === 5 && !win.restrictedScene
                             enabled: !win.exporting && !win.task
                             text: win.exporting ? qsTr("Exporting…") : qsTr("Export latest recording (ZIP)")
                             onClicked: {
@@ -2249,7 +2293,7 @@ ApplicationWindow {
                         SettingsAction {
                             settingsNavigation: settingsPage
                             id: folderButton
-                            visible: win.category === 5
+                            visible: win.category === 5 && !win.restrictedScene
                             text: qsTr("Open diagnostics folder")
                             onClicked: {
                                 let url = backend.diagnosticsFolder();
@@ -2318,6 +2362,8 @@ ApplicationWindow {
                             }
                             ConsoleText {
                                 Layout.fillWidth: true; role: "secondary"; wrapMode: Text.Wrap; textFormat: Text.PlainText
+                                objectName: "activePluginSummary"
+                                visible: !win.restrictedScene
                                 property var ids: backend.activePluginIds || []
                                 // These are session identities. The installed package with
                                 // the same ID may have changed or no longer exist.
@@ -2328,7 +2374,7 @@ ApplicationWindow {
                         }
                         ConsoleSettingRow {
                             settingsNavigation: settingsPage
-                            visible: win.category === 6
+                            visible: win.category === 6 && !win.restrictedScene
                             Layout.fillWidth: true
                             editorFocusStop: true
                             labelItem: ConsoleText { text: qsTr("Tsuki update channel") }
@@ -2348,12 +2394,14 @@ ApplicationWindow {
                             text: qsTr("Automatically find PCs on the local network")
                             checked: win.autoDiscover
                             onToggled: {
-                                win.autoDiscover = checked;
-                                backend.setAutoDiscovery(checked);
-                                if (checked)
-                                    win.scan();
-                                else
-                                    discovery.stop();
+                                if (win.launcherActions) {
+                                    if (!win.launcherActions.setAutoDiscovery(checked))
+                                        win.note = qsTr("Could not start the discovery request.");
+                                } else {
+                                    backend.setAutoDiscovery(checked);
+                                    win.updateDiscovery(checked);
+                                }
+                                checked = Qt.binding(() => win.autoDiscover);
                             }
                         }
                         ConsoleCheckBox {
@@ -2381,12 +2429,22 @@ ApplicationWindow {
                             grayscale: mono.checked
                             faceSwap: inputs.swapPad
                             settingsNavigation: settingsPage
-                            visible: win.category === 8
+                            visible: win.category === 8 && !win.restrictedScene
                             Layout.fillWidth: true
+                        }
+                        SettingsAction {
+                            id: trustedPluginSettings
+                            objectName: "trustedPluginSettings"
+                            settingsNavigation: settingsPage
+                            visible: win.category === 8 && win.restrictedScene
+                            Layout.fillWidth: true
+                            text: qsTr("Open Tsuki’s plugin settings")
+                            onClicked: backend.plugins.showSettings()
                         }
                         AboutSettings {
                             settingsNavigation: settingsPage
                             id: aboutRows
+                            restrictedScene: win.restrictedScene
                             visible: win.category === 7
                             Layout.fillWidth: true
                             updates: win.launcherUpdates
@@ -2518,7 +2576,8 @@ ApplicationWindow {
         return [[...video, ...presentRows.rows, ...videoSettings.rows, ...(repairSettings.available ? [repairSettings] : []), mono, pq],
                 [channels, muteHost, muteInactive], inputs.rows, [optimize], interfaceRows.rows,
                 [demoToggle, coreSandboxToggle, traceToggle, exportButton, folderButton, providerDisclosure],
-                [stats, unlockBitrate, decodeChoice, prereleaseUpdates, discoveryToggle, graph], aboutRows.rows, pluginRows.rows];
+                [stats, unlockBitrate, decodeChoice, prereleaseUpdates, discoveryToggle, graph], aboutRows.rows,
+                win.restrictedScene ? [trustedPluginSettings] : pluginRows.rows];
     }
     function rowList() {
         return settingGroups()[category].filter(r => r.visible && r.enabled);
@@ -2708,7 +2767,7 @@ ApplicationWindow {
                 Option {
                     iconName: "brightness_5"
                     text: qsTr("Wake PC")
-                    visible: win.pcStatus === "unavailable" && !!win.pcInfo.mac
+                    visible: win.pcStatus === "unavailable" && !!(win.pcInfo.canWake || win.pcInfo.mac)
                     onClicked: {
                         pcActions.close();
                         win.wake();
@@ -2769,7 +2828,7 @@ ApplicationWindow {
                 Accessible.name: qsTr("PC name")
                 selectByMouse: true
                 onAccepted: if (saveName.enabled) saveName.clicked()
-                maximumLength: 128
+                maximumLength: win.launcherActions ? 64 : 128
                 Keys.onReturnPressed: function (e) {
                     if (LauncherNavigation.inputMethod === "controller")
                         win.editField(newName, false);
@@ -2783,8 +2842,13 @@ ApplicationWindow {
                 text: qsTr("Save name")
                 enabled: !!newName.text.trim()
                 onClicked: {
-                    backend.rememberPc(win.endpoint, newName.text.trim());
-                    win.candidate(win.endpoint, newName.text.trim());
+                    if (win.launcherActions && backend.savedPcs()[win.endpoint] !== undefined) {
+                        if (!win.launcherActions.renamePc(win.endpoint, newName.text.trim()))
+                            win.note = qsTr("Could not start the rename request.");
+                    } else {
+                        backend.rememberPc(win.endpoint, newName.text.trim());
+                        win.candidate(win.endpoint, newName.text.trim());
+                    }
                     renamePc.close();
                 }
             }
@@ -2797,14 +2861,13 @@ ApplicationWindow {
         confirmText: qsTr("Remove PC")
         onAccepted: {
             const ep = win.endpoint;
-            backend.forgetPc(ep);
-            win.selectHost("");
-            for (let i = 0; i < pcs.count; i++)
-                if (pcs.get(i).endpoint === ep) {
-                    pcs.remove(i);
-                    break;
-                }
-            win.focusPage();
+            if (win.launcherActions && backend.savedPcs()[ep] !== undefined) {
+                if (!win.launcherActions.forgetPc(ep))
+                    win.note = qsTr("Could not start the removal request.");
+            } else {
+                if (!win.launcherActions) backend.forgetPc(ep);
+                win.removePc(ep);
+            }
         }
     }
     AddPcDialog {

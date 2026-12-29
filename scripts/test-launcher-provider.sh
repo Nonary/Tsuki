@@ -49,6 +49,13 @@ run
 rm "$work/core-plugins/core.launcher-ui.rcc"
 run
 reject native
+# An independent action-enabled launcher has no native helper, persistent
+# store or additional resource grants. Test the same bytes in both modes.
+"$(qmake6 -query QT_INSTALL_LIBEXECS)/rcc" --binary "$examples/controller-launcher/scene.qrc" -o "$work/core-plugins/core.launcher-ui.controller-demo.rcc"
+cp "$examples/controller-launcher/launcher-ui.json" "$work/core-plugins/"
+run
+native
+rm "$work/core-plugins/core.launcher-ui.controller-demo.rcc"
 # The gallery imports Streaming.Ui from the host with the stock scene absent.
 "$(qmake6 -query QT_INSTALL_LIBEXECS)/rcc" --binary "$examples/gallery/scene.qrc" -o "$work/core-plugins/core.launcher-ui.gallery.rcc"
 cp "$examples/gallery/launcher-ui.json" "$work/core-plugins/"
@@ -102,6 +109,7 @@ write_launcher_binding ../core-plugins/core.launcher-ui.test launcher-ui/1; reje
     "$(qmake6 -query QT_INSTALL_LIBEXECS)/rcc" --binary "$examples/launcher/scene.qrc" -o core-plugins/core.launcher-ui.settings.rcc
     cp "$examples/launcher/launcher-ui.json" core-plugins/
     python3 "$examples/settings.py" ./tsuki core.launcher-ui.settings --set compact=true | grep -F 'compact=true'
+    run
     native
     rm core-plugins/core.launcher-ui.settings.rcc
     # This scene imports only host controls and knows no managed plugin ID
