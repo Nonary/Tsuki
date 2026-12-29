@@ -342,7 +342,7 @@ int main(void) {
             result = run("video-fixture", CLIP, "--managed-plugins", STREAMING_CORE_SANDBOX=mode,
                          STREAMING_PLUGIN_GPU=args.gpu or "0000:00:02.0", STREAMING_TEST_SENTINEL="1")
             assert result.stderr.count(f"{package}: independent SDK User worker") == 1, result
-            assert result.stderr.count("core.tsuki: shared SDK User worker") == int(mode == "on"), result
+            assert result.stderr.count("core.client: shared SDK User worker") == int(mode == "on"), result
             assert "video.filter.worker" not in result.stderr and "submitted 60" in result.stdout, result
             hashes = re.findall(r"SHA-256: ([0-9a-f]{64})", result.stdout)
             assert hashes[0] == baseline[0] and hashes[1] != baseline[1], result
@@ -426,10 +426,10 @@ STREAMING_MEDIA_EXPORT const StreamingMediaV1 *streaming_get_media_v1(void) {
             if planted:
                 shutil.copy2(probe, worker)
             result = run("plugins", command, *extra)
-            assert result.stderr.count("core.tsuki: shared SDK User worker") == 1, result
+            assert result.stderr.count("core.client: shared SDK User worker") == 1, result
             assert f"{owner}: core channel" in result.stderr and not marker.exists(), result
         result = native("plugins", command)
-        assert "core.tsuki:" not in result.stderr, result
+        assert "core.client:" not in result.stderr, result
         if args.core_plugins:
             shutil.copy2(args.core_plugins / f"{owner}.so", core)
             run("plugins", command, *extra)
