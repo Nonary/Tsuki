@@ -56,6 +56,75 @@ A linked scene, a synthetic peer or the bundled recovery view cannot pass
 the marker check. A worker exit of `0xc0000142` during USER32 initialization
 leaves this check unverified. Keep isolation enabled when recording failures.
 
+### Compare the same Qt resources in AppContainer and linked mode
+
+The [interactive Windows test](../ui/windows/tests/test_windows_launcher.py)
+uses the packaged Qt worker, the real sandbox supervisor and an offscreen
+trusted test host. Use only a clean test package and the published test
+resources. The comparison explicitly loads those trusted fixtures in the
+host for the linked run. A failed AppContainer run cannot count as a pass.
+
+Run from the Tsuki source root on the signed-in desktop with a matching
+x64 Qt and MSVC developer environment, a full CPython installation with
+development headers, and the same qmdnsengine paths as the UI build.
+Set `MDNS` and `MDNS_LIB` to absolute paths. Keep the package in `stage`
+as for the smoke check. Use a fresh build directory.
+
+```powershell
+$source = (Resolve-Path ui/windows/tests).Path
+$python = python -c "import sys;print(sys.base_prefix)"
+$rcc = (Get-Command rcc.exe).Source
+New-Item -Type Directory qt-actions | Out-Null
+Push-Location qt-actions
+try {
+    qmake "$source/launcher_actions.pro" CONFIG+=release CONFIG+=synthetic_display "MDNS=$env:MDNS" "MDNS_LIB=$env:MDNS_LIB"
+    if ($LASTEXITCODE) { throw "qmake failed" }
+    nmake /NOLOGO release
+    if ($LASTEXITCODE) { throw "Qt test build failed" }
+    cl /EHsc /std:c++17 /MD "/I$python/include" /Femock-companion.exe "$source/launcher_companion.cpp" /link "/LIBPATH:$python/libs"
+    if ($LASTEXITCODE) { throw "Companion build failed" }
+} finally { Pop-Location }
+python -B "$source/test_windows_launcher.py" --package stage --host qt-actions/release/test-launcher-actions.exe --companion qt-actions/mock-companion.exe --rcc $rcc
+if ($LASTEXITCODE) { throw "Qt launcher comparison failed" }
+```
+
+The optional `synthetic_display` flag needs Qt private development headers
+and delivers a display event only to the offscreen platform. Tests use a
+temporary package, private INI and synthetic PC, controller, calibration
+and streaming responses. Wake-on-LAN checks the exact packet before
+transmission. The test intercepts that write and sends no broadcast.
+The editor uses the test package's actual settings manager. The interrupted
+scene and editor test are isolated-only cases.
+
+### Verify an isolated QML helper and signed stock update
+
+The [scene package test](../ui/windows/tests/test_windows_scene_packages.py)
+requires the same test package, Qt kit, and OpenSSL on PATH. The helper DLL
+is built from the SDK test source. The linked comparison runs this trusted
+fixture in process. Do not substitute an unreviewed DLL.
+
+```powershell
+$helperProject = (Resolve-Path sdk/client/qt/tests/scene_helper.pro).Path
+New-Item -Type Directory qt-helper | Out-Null
+Push-Location qt-helper
+try {
+    qmake $helperProject CONFIG+=release
+    if ($LASTEXITCODE) { throw "qmake failed" }
+    nmake /NOLOGO release
+    if ($LASTEXITCODE) { throw "Qt helper build failed" }
+} finally { Pop-Location }
+python -B ui/windows/tests/test_windows_scene_packages.py --package stage --helper qt-helper/release/fixture-policy.dll --rcc (Get-Command rcc.exe).Source
+if ($LASTEXITCODE) { throw "Scene package comparison failed" }
+```
+
+The test checks the same DLL and resource in both modes, removes the
+helper from the selected path and requires the worker to fail. It then
+creates a local test publisher and signs the stock Qt scene in a temporary
+profile. The isolated launcher must render it, the built-in recovery view
+must remain available, and rollback must discard the update. A deliberate
+invalid sidecar in the test copy confirms the native launcher uses the
+signed scene while selected and refuses the damaged copy after rollback.
+
 ### Check launcher authorization with a synthetic peer
 
 The [wire fixture](../ui/windows/tests/test_wire_host.py) uses the real

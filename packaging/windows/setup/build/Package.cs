@@ -77,6 +77,12 @@ internal sealed class Package {
     }
 
     void CheckStage() {
+        // SDL2-compat loads SDL3 dynamically. The launcher's UI copy is
+        // outside the backend's search path, even when PE imports look complete.
+        string sdl;
+        if (!Host && files.TryGetValue("SDL2.dll", out sdl) && !files.ContainsKey("SDL3.dll")
+            && Encoding.ASCII.GetString(File.ReadAllBytes(sdl)).IndexOf("SDL3.dll", StringComparison.OrdinalIgnoreCase) >= 0)
+            throw new IOException("Missing backend dependency: SDL3.dll (SDL2-compat)");
         string[] required = Host ?
             new[] { "Amaterasu.cmd", "vibeshine-core.exe", "amaterasu-display.exe", "amaterasu-remote-hdr.exe",
                 "Getting started.txt", "drivers/Display/SunshineVirtualDisplayDriver.cat", "drivers/Display/SunshineVirtualDisplayDriver.inf",

@@ -146,7 +146,7 @@ elif cmd == "ui-library-v3":
 elif cmd == "ui-calibration-v1":
     assert routes and sys.argv[3:6] == ["192.0.2.4", "61", "60"]
     proof = "0123456789abcdef"*4
-    with (root / "calibrated").open("a") as output:
+    with (root / "calibrated").open("a", newline="\n") as output:
         print(sys.argv[2], file=output)
     if sys.argv[2] == "bandwidth":
         assert sys.argv[6:] == ["1"]
@@ -170,7 +170,7 @@ elif cmd == "ui-cover-v2":
     time.sleep(0.4)
     sys.stdout.buffer.write((root / "cover.png").read_bytes())
 elif cmd == "stream":
-    (root / "launched").write_text("\n".join(sys.argv[1:]))
+    (root / "launched").write_bytes("\n".join(sys.argv[1:]).encode())
     if routes:
         print("ui-fields", json.dumps({"fields":{"Hint":["one"]}}).encode().hex())
         print("ui-stage Starting")
@@ -200,7 +200,7 @@ else:
         return [{"id": key.lower() * 32, "family": "xbox", "visible": value == "+",
                  "telemetry": False, "telemetryAvailable": False} for key, value in layout.split(",")]
     if hotplug:
-        with (root / "requests").open("a") as audit:
+        with (root / "requests").open("a", newline="\n") as audit:
             print(cmd, layout or "empty", file=audit)
     if cmd == "ui-controllers-set-v1":
         edits = json.load(sys.stdin)["controllers"]

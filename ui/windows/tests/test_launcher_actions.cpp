@@ -1,4 +1,4 @@
-// Run only via test_launcher_actions.py, which stages a private helper beside
+// Run only via test_launcher_actions.py or test_windows_launcher.py, which stages a private helper beside
 // this executable, a disposable profile and the same RCC in both modes.
 #include "clientbridge.h"
 #include "isolated/scene.h"
@@ -221,7 +221,11 @@ class LauncherActionTest {
   }
   void lifecycle(Client &client, StreamingQt::Discovery &discovery, const QString &ep,
                  QList<bool> &done, const QString &status, const QString &phase) {
+#ifdef Q_OS_WIN
+    const QDir home(qEnvironmentVariable("HOME"));
+#else
     const QDir home(QDir::homePath());
+#endif
     int scans = 0, candidates = 0, snapshots = 0;
     QObject lifetime;
     QObject::connect(&discovery, &StreamingQt::Discovery::finished, &lifetime, [&] { ++scans; });
@@ -391,12 +395,23 @@ class LauncherActionTest {
     REQUIRE(!QSettings().contains(client.settingsKey(ep, "video-v1")));
     invoke("rename", true);
     WAIT_FOR_EQ(client.savedPcs()[ep].toString(), "Study");
+#ifdef Q_OS_WIN
+    // The test target intercepts only the last datagram write. Never send
+    // a real wake packet on an interactive Windows machine.
+    REQUIRE_EQ(WireFixture::Datagram::count, 0);
+    invoke("wake", true);
+    WAIT_FOR_EQ(WireFixture::Datagram::count, 1);
+    REQUIRE_EQ(WireFixture::Datagram::port, 9);
+    REQUIRE_EQ(WireFixture::Datagram::address, QHostAddress::Broadcast);
+    const auto packet = WireFixture::Datagram::packet;
+#else
     QUdpSocket socket;
     REQUIRE(socket.bind(QHostAddress::AnyIPv4, 9));
     invoke("wake", true);
     WAIT_FOR(socket.hasPendingDatagrams());
     QByteArray packet(socket.pendingDatagramSize(), Qt::Uninitialized);
     REQUIRE_EQ(socket.readDatagram(packet.data(), packet.size()), packet.size());
+#endif
     REQUIRE_EQ(packet, QByteArray(6, char(0xff)) + QByteArray::fromHex("02123456789a").repeated(16));
     invoke("discover", true);
     WAIT_FOR(client.autoDiscovery());
@@ -413,6 +428,15 @@ class LauncherActionTest {
     // A real broadcast is opt-in. Check the network namespace again before
     // allowing it, even if invoked directly without the Python runner.
     WAIT_FOR(confirmation());
+#ifdef Q_OS_WIN
+    REQUIRE_EQ(WireFixture::Datagram::count, 0);
+    approve();
+    WAIT_FOR_EQ(WireFixture::Datagram::count, 1);
+    REQUIRE_EQ(WireFixture::Datagram::port, 9);
+    REQUIRE_EQ(WireFixture::Datagram::address, QHostAddress::Broadcast);
+    REQUIRE_EQ(WireFixture::Datagram::packet, QByteArray(6, char(0xff)) + QByteArray::fromHex("02123456789a").repeated(16));
+    std::puts("Verified the exact 102-byte magic packet at the simulated UDP boundary");
+#else
     if (qEnvironmentVariable("PRIVATE_WAKE_TEST") == "1") {
       const auto interfaces = QNetworkInterface::allInterfaces();
       REQUIRE_EQ(interfaces.size(), 1);
@@ -429,6 +453,7 @@ class LauncherActionTest {
       keyClick(confirmation(), Qt::Key_Escape);
       window->requestActivate();
     }
+#endif
   }
   void buttons(std::initializer_list<const char *> sequence) {
     WAIT_FOR(window->isActive());
@@ -727,6 +752,9 @@ public:
       // Refuse to initialize the scene or write preferences without a
       // disposable profile and private loopback-only test network.
       const auto home = dir.filePath(qEnvironmentVariable("TEST_SCENE") + "-" + phase);
+#ifdef Q_OS_WIN
+      REQUIRE_EQ(home, qEnvironmentVariable("HOME"));
+#else
       REQUIRE_EQ(home, QDir::homePath());
       REQUIRE_EQ(qEnvironmentVariable("XDG_CONFIG_HOME"), home + "/config");
       REQUIRE_EQ(qEnvironmentVariable("XDG_DATA_HOME"), home + "/data");
@@ -736,8 +764,27 @@ public:
       const auto interfaces = QNetworkInterface::allInterfaces();
       REQUIRE_EQ(interfaces.size(), 1);
       REQUIRE(interfaces.first().flags().testFlag(QNetworkInterface::IsLoopBack));
+#endif
     }
-    Client client;
+#ifdef Q_OS_WIN
+    REQUIRE_EQ(QGuiApplication::platformName(), "offscreen");
+    const bool editor = phase == "editor" || phase == "editor-reopen";
+    REQUIRE(!editor || (isolated && id == "core.launcher-ui.edit-test" && dir.exists("../portable.dat")));
+    REQUIRE(!real && !migrated && (editor || lifecycleTest || phase == "routes" || phase == "hotplug" ||
+                                    phase == "save" || phase == "reopen" || phase == "interrupt"));
+    const auto profile = qEnvironmentVariable("TSUKI_BRIDGE_FIXTURE");
+    REQUIRE(!profile.isEmpty() && QDir(profile).exists() && QDir(profile).absolutePath() == profile);
+    REQUIRE_EQ(QFileInfo(profile).absolutePath(), dir.absolutePath());
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, profile);
+    QSettings::setPath(QSettings::IniFormat, QSettings::SystemScope, profile);
+    REQUIRE(QSettings().fileName().startsWith(profile + '/'));
+    WireFixture::companion = editor ? launcherBackendPath() : dir.filePath("mock-companion.exe");
+    const auto helper = WireFixture::companion;
+#else
+    const auto helper = launcherBackendPath();
+#endif
+    Client client(helper);
     if (phase == "view") {
       const auto home = dir.filePath(qEnvironmentVariable("TEST_SCENE"));
       REQUIRE(real && dir.exists("portable.dat") && dir.exists("view.worker"));
@@ -765,10 +812,10 @@ public:
     }
     QString status;
     QString connectivity;
-    StreamingQt::Artwork artwork(launcherBackendPath());
+    StreamingQt::Artwork artwork(helper);
     QNetworkAccessManager net;
     LauncherUpdates updates(net, {}, QStringLiteral(TSUKI_VERSION), {}, [](const QUrl &) { return false; });
-    StreamingQt::Discovery discovery(launcherBackendPath());
+    StreamingQt::Discovery discovery(helper);
     QQmlApplicationEngine engine;
     QObject::connect(&client, &Client::availability, &engine,
                      [&](QString, QString state, QString) { status = state; });

@@ -82,6 +82,15 @@ foreach ($f in $backend,$gui,"$RuntimePackage\UI\platforms\qoffscreen.dll",$pyro
     if (!(Test-Path -LiteralPath $f -PathType Leaf)) { throw "Missing build or matching runtime: $f" }
 }
 if ($ValidateOnly) { Write-Output "Publish destination: $live"; return }
+# SDL2-compat loads SDL3 by name before the companion starts. The Qt kit
+# under UI is a separate runtime. Never substitute that DLL for the backend.
+$sdl2 = (Get-Item -LiteralPath (Join-Path $RuntimePackage 'SDL2.dll')).FullName
+if ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($sdl2)).IndexOf('SDL3.dll', [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+    $sdl3 = Join-Path $RuntimePackage 'SDL3.dll'
+    if (!(Test-Path -LiteralPath $sdl3 -PathType Leaf) -or (Get-Item -LiteralPath $sdl3).Length -eq 0) {
+        throw 'Missing backend dependency: SDL3.dll (SDL2-compat). Supply the matching x64 library beside SDL2.dll.'
+    }
+}
 $parent = if ($StageOnly) { $workspace } else { $share }
 $stage = Join-Path $parent ('.Tsuki-stage-' + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $stage | Out-Null

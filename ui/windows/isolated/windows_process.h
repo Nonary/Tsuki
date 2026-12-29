@@ -41,7 +41,10 @@ inline bool confined() {
       GetTokenInformation(token, TokenIntegrityLevel, &integrity, sizeof integrity, &size) &&
       IsWellKnownSid(integrity.label.Label.Sid, WinLowLabelSid);
   CloseHandle(token);
+  // The offscreen platform cannot rely on a desktop font directory inside
+  // AppContainer. Use only the trusted Inter face compiled into the worker.
   return isolated && qputenv("STREAMING_CORE_SANDBOX", "on") &&
+         qputenv("QT_QPA_FONTDIR", ":/streaming-settings") &&
          qputenv("QT_QPA_PLATFORM", "offscreen") && qputenv("QT_QUICK_BACKEND", "software") &&
          qputenv("QT_QUICK_CONTROLS_STYLE", "Basic") &&
          qputenv("QSG_RENDER_LOOP", "basic") && qputenv("QML_DISABLE_DISK_CACHE", "1") &&

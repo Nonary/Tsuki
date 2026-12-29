@@ -19,6 +19,8 @@ Build in a separate clean staging copy. The package named tsuki in client/Cargo.
     qmake ..\ui.pro VERSION=1.0.0
     nmake /nologo
 
+For SDL2-compat, include the matching x64 SDL3.dll beside SDL2.dll at the package root. The backend loads this dependency dynamically. The Qt launcher keeps its own copy under UI.
+
 The setup build rejects a stale Tsuki executable with different Windows product metadata. Ensure the companion and backend EXEs come from the same offline Cargo build.
 
 Use the project's existing Windows workspace layout with matching Qt, SDL, FFmpeg, media plugins and application builds. The tracked release helper now accepts a fresh output directory name with -StageOnly. From the workspace after building the backend, launcher, VRR, video repair and Pyro modules, run

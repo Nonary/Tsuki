@@ -3,6 +3,10 @@
 #include "../launcherpreferences.h"
 #include "../launcherupdates.h"
 #include <QGuiApplication>
+#ifdef Q_OS_WIN
+#include <QFontDatabase>
+#include <QFile>
+#endif
 #include <QJsonDocument>
 #include <QMetaProperty>
 #include <QKeyEvent>
@@ -77,6 +81,14 @@ int runWorker(int argc, char **argv) {
   if (!confined()) return 1;
   const bool smoke = argc == 3 && QByteArray(argv[2]) == "--smoke";
   QGuiApplication app(argc, argv);
+#ifdef Q_OS_WIN
+  // Resolve the bundled face before the scene can register any resources.
+  QFile face(QStringLiteral(":/streaming-settings/assets/Inter.ttf"));
+  if (!face.open(QIODevice::ReadOnly)) return 1;
+  const int font = QFontDatabase::addApplicationFontFromData(face.readAll());
+  if (font < 0 || !QFontDatabase::applicationFontFamilies(font).contains(QStringLiteral("Inter"))) return 1;
+  QGuiApplication::setFont(QFont(QStringLiteral("Inter")));
+#endif
   const auto path = sceneFile();
   if (path.isEmpty() || !QResource::registerResource(path) || !QFile::exists(":/Main.qml")) return 1;
   WorkerBridge bridge([](const auto &m) { send({{"kind", "rpc"}, {"body", m}}); });

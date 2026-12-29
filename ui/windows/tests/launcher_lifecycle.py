@@ -7,11 +7,14 @@ import socket
 import sys
 import time
 
-home = Path.home()
+home = Path(os.environ["HOME"]) if sys.platform == "win32" else Path.home()
 phase = os.environ["TEST_PHASE"]
 assert phase in ("cancel", "mismatch", "lifecycle")
 assert home.parent == Path(__file__).resolve().parent
-assert [name for _, name in socket.if_nameindex()] == ["lo"]
+if sys.platform == "win32":
+    assert home == Path(os.environ["TSUKI_BRIDGE_FIXTURE"])
+else:
+    assert [name for _, name in socket.if_nameindex()] == ["lo"]
 cmd, *args = sys.argv[1:]
 ep = "192.0.2.4"
 generation = "0123456789abcdef0123456789abcdef"
@@ -43,7 +46,7 @@ elif cmd == "ui-calibration-v1" and args == ["bandwidth", ep, "61", "60", "1"]:
     sys.stdin.buffer.read()
     record("stopped")
 elif cmd == "ui-library-v3" and args == [ep]:
-    with (home / "libraries").open("a") as log:
+    with (home / "libraries").open("a", newline="\n") as log:
         print(ep, file=log)
     print("host", "62" if phase == "mismatch" else "61", "5043 0")
     print("meta 42 48084 1 1    " + b"02:12:34:56:78:9a".hex() + " 1")

@@ -1,9 +1,14 @@
-# Linux qualification fixture. The worker uses the real launch policy, RCC,
-# Qt bindings and private pipes. Only the device/PC companion is simulated.
-!linux:error(This test requires Linux and Bubblewrap)
+# Exercise real isolated Qt scenes while simulating only PC/device services.
+!linux:!win32:error(This test requires Bubblewrap or AppContainer)
+win32 {
+    !msvc:error(Use Qt with MSVC)
+    DEFINES += TSUKI_ISOLATED_WINDOWS_LAUNCHER
+    LIBS += -ladvapi32
+    QMAKE_CXXFLAGS += /FI$$shell_quote($$PWD/wire_fixture_paths.h)
+}
 QT += quick qml network svg
 CONFIG += c++17 console testcase
-# Optional Linux test seam for an in-process offscreen display event.
+# Optional test seam for an in-process offscreen display event.
 # The application and the normal test build require only public headers.
 contains(CONFIG, synthetic_display) {
     QT += gui-private
