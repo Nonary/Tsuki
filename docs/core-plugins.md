@@ -32,6 +32,17 @@ modes check GitHub every four hours or custom feeds every six hours
 while the launcher is open. See the [shared updater guide](../sdk/modules/README.md#core-module-self-updater)
 for feed provisioning, schedule and batch CLI commands.
 
+When a signed protocol update adds an outbound request, Tsuki keeps the
+current version selected. Select the module and choose **Approve and update**
+to allow the change. The approval covers that offer. Future versions that
+keep or remove the same routes can update normally. If there is no previous
+signed selection, the first outbound declaration needs review.
+
+Tsuki remembers playback access for the same sandbox plugin image, paired
+PC, game and request. Use **Reset remembered playback approvals** here to
+clear those choices. A different image or request can prompt again.
+Actions such as disconnecting or ending a game still ask each time.
+
 Use `tsuki modules list` in the installed package. For components outside the built-in feeds, such as the HUD, configure a dedicated
 publisher for each ID using the [Streaming SDK guide](../sdk/modules/README.md).
 The [playback input policy](../sdk/modules/client/input/README.md),

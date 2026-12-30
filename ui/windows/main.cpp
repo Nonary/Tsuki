@@ -147,7 +147,7 @@ int main(int argc, char **argv) {
       [&c](const QString &endpoint, const QString &app, const QJsonObject &patch) {
         const auto settings = StreamingQt::StreamSettings::merged(c.gamePatch(endpoint, app), patch);
         return c.saveStreamPatch(endpoint, settings, app);
-      }});
+      }, true});
 #endif
   if (smoke)
     c.setAutoDiscovery(false);

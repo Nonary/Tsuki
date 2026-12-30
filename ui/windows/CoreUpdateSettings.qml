@@ -24,10 +24,12 @@ ColumnLayout {
         ...(showPolicy ? [policy] : []),
         ...(configured.length ? [target, check, install] : []),
         ...(selected && selected.can_rollback ? [rollback] : []),
-        reload
+        reload, forgetAccess
     ]
     readonly property string notice: {
         if (!updater) return "";
+        if (configured.some(m => m.approval))
+            return qsTr("A module needs your approval in Settings → About.")
         if (updater.error || errors.length)
             return qsTr("Some core modules need attention. Open Settings → About.");
         if (offered.length)
@@ -165,15 +167,32 @@ ColumnLayout {
         text: root.selected ? qsTr("Check this module") : qsTr("Check all modules")
         onClicked: root.updater.run("check", root.selectedId)
     }
+    ConsoleText {
+        Layout.fillWidth: true
+        role: "secondary"
+        wrapMode: Text.Wrap
+        visible: !!text
+        text: root.selected?.approval ? qsTr("This version adds or changes how the plugin sends data to your paired PC. Your current version will keep running until you approve.") :
+            !root.selected && root.offered.some(m => m.approval) ? qsTr("Choose an individual module to review new access. Update all skips changes awaiting approval.") : ""
+    }
     SettingsAction {
         id: install
         objectName: "coreUpdateInstall"
         settingsNavigation: root.settingsNavigation
         visible: !!root.configured.length
         enabled: !root.busy && (root.selected ? !!root.selected.available : !!root.offered.length)
-        text: root.selected ? qsTr("Update this module") : qsTr("Update all modules")
+        text: root.selected?.approval ? qsTr("Approve and update") : root.selected ? qsTr("Update this module") : qsTr("Update all modules")
         ToolTip.text: qsTr("Check again and install the latest compatible signed releases.")
-        onClicked: root.updater.run("update", root.selectedId)
+        onClicked: root.selected?.approval ? root.updater.run("approve", root.selected.approval) : root.updater.run("update", root.selectedId)
+    }
+    SettingsAction {
+        id: forgetAccess
+        objectName: "forgetViewerPermissions"
+        settingsNavigation: root.settingsNavigation
+        visible: !!root.updater && typeof root.updater.forgetViewerPermissions === "function"
+        enabled: !root.busy
+        text: qsTr("Reset remembered playback approvals")
+        onClicked: root.updater.forgetViewerPermissions()
     }
     SettingsAction {
         id: rollback

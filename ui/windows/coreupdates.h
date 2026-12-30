@@ -5,6 +5,7 @@
 #include <QJsonObject>
 #include <QProcess>
 #include <QSet>
+#include <QSettings>
 #include <QTimer>
 
 // The companion owns trust, version selection and the durable schedule.
@@ -86,6 +87,10 @@ public:
   QString error() const { return failure; }
   QStringList selections() const { return modified; }
 
+  Q_INVOKABLE void forgetViewerPermissions() {
+    QSettings().remove("viewerPermissions/v1");
+  }
+
   Q_INVOKABLE bool run(const QString &action, const QString &argument = {}) {
     if (!pending.isEmpty())
       return false;
@@ -95,6 +100,15 @@ public:
     } else if (action == "channel") {
       if (!channel(snapshot.value("channel").toString()) || !channel(argument))
         return false;
+    } else if (action == "approve") {
+      bool found = false;
+      for (const auto &row : snapshot.value("modules").toList()) {
+        const auto item = row.toMap();
+        if (!argument.isEmpty() && item.value("configured").toBool() &&
+            item.value("approval").toString() == argument)
+          found = true;
+      }
+      if (!found) return false;
     } else if (action == "check" || action == "update" || action == "rollback") {
       bool found = false;
       for (const auto &row : snapshot.value("modules").toList()) {

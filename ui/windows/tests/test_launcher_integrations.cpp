@@ -186,6 +186,27 @@ private slots:
     QVERIFY(!restored.controllerFullscreen());
   }
 
+  void permissionHold() {
+    CoreUpdates updates(QCoreApplication::applicationFilePath());
+    QQmlEngine engine;
+    QQmlComponent pane(&engine, QUrl("qrc:/CoreUpdateSettings.qml"));
+    auto ui = std::unique_ptr<QObject>(pane.createWithInitialProperties(
+        {{"updater", QVariant::fromValue(&updates)}}));
+    QVERIFY2(ui, qPrintable(pane.errorString()));
+    qputenv("TEST_HOLD_UPDATE", "1");
+    updates.start();
+    QTRY_VERIFY(updates.operation().isEmpty());
+    qunsetenv("TEST_HOLD_UPDATE");
+    QVERIFY(!updates.run("approve", "wrong"));
+    QVERIFY(ui->setProperty("selectedId", "client.video.hud"));
+    auto *install = ui->findChild<QObject *>("coreUpdateInstall");
+    QVERIFY(install);
+    QCOMPARE(install->property("text").toString(), "Approve and update");
+    QVERIFY(QMetaObject::invokeMethod(install, "clicked"));
+    QTRY_VERIFY(updates.operation().isEmpty());
+    QCOMPARE(updates.selections(), QStringList{"client.video.hud"});
+  }
+
   void coreModuleUpdates() {
     CoreUpdates updates(QCoreApplication::applicationFilePath());
     QQmlEngine engine;
@@ -430,7 +451,9 @@ static int moduleFixture(const QStringList &args) {
     std::puts("{}");
     return 0;
   }
-  const bool installed = args == QStringList{"update", "client.video.hud"};
+  const bool hold = qEnvironmentVariableIsSet("TEST_HOLD_UPDATE");
+  const bool installed = args == QStringList{"update", "client.video.hud"} ||
+                         args == QStringList{"approve", "client.video.hud:review"};
   const bool offer = args == QStringList{"check"};
   const bool rollback = args == QStringList{"rollback", "client.video.hud"};
   const bool policy = args == QStringList{"policy", "check"};
@@ -443,7 +466,8 @@ static int moduleFixture(const QStringList &args) {
       {"id", "client.video.hud"}, {"configured", true}, {"bundled", "1.0.0"},
       {"selected", installed ? "2.0.0" : "1.0.0"}, {"can_rollback", installed},
       {"changed", installed || rollback}, {"error", QJsonValue::Null},
-      {"available", offer ? QJsonValue("2.0.0") : QJsonValue(QJsonValue::Null)}};
+      {"approval", hold ? QJsonValue("client.video.hud:review") : QJsonValue(QJsonValue::Null)},
+      {"available", hold || offer ? QJsonValue("2.0.0") : QJsonValue(QJsonValue::Null)}};
   const auto channel = args.last() == "off" ? QStringLiteral("stable") : args.last();
   const QJsonObject report{
       {"channel", channels ? QJsonValue(channel) : QJsonValue(QJsonValue::Null)},
