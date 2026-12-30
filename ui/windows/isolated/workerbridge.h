@@ -1,6 +1,7 @@
 #pragma once
 
 #include <qt/launcheractions.h>
+#include <qt/sceneprotocol.h>
 #include <qt/endpoint.h>
 #include <QHash>
 #include <QHostAddress>
@@ -454,6 +455,10 @@ public:
       emit startFields(reply["fields"].toObject().toVariantMap());
     } else if (op == "operationReply") {
       emit operationReply(reply["reply"].toObject().toVariantMap());
+    } else if (op == "connectivityResult/1") {
+      const auto result = reply["result"].toObject();
+      if (reply.size() == 2 && StreamingQt::SceneProtocol::validConnectivity(result))
+        emit connectivityResult(result.toVariantMap());
     } else if (op == "plugins" || op == "sceneSettings.reply/1") {
       manager.update(reply);
     } else if (op == "artwork") {
@@ -582,6 +587,7 @@ signals:
   void libraryViewChanged();
   void startFields(QVariantMap fields);
   void operationReply(QVariantMap reply);
+  void connectivityResult(QVariantMap result);
   void finished();
   void availability(QString ep, QString state, QString identity);
   void snapshot(QString name, QVariantList games, QString selected);

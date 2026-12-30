@@ -6,6 +6,7 @@
 #include <QCoreApplication>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <cstdio>
@@ -103,8 +104,16 @@ inline int run() {
     return output("Test infrastructure unreachable; the result is inconclusive.\n");
   }
   if (cmd == "ui-operation-v1" && args.mid(2) == QStringList{"61"}) {
-    if (!input.open(stdin, QFile::ReadOnly) || input.read(512) != R"({"operation":"sample"})" ||
-        !receipt(".read", "operation\n")) return 1;
+    if (!input.open(stdin, QFile::ReadOnly)) return 1;
+    const auto call = input.read(512);
+    bool accepted = call == R"({"operation":"sample"})";
+    const auto conditional = QJsonDocument::fromJson(call).object();
+    if (conditional.size() == 3 && conditional["operation"] == "sample" &&
+        conditional["if_none_match"] == QStringLiteral("\"v1\"") && conditional["range"].isArray()) {
+      const auto range = conditional["range"].toArray();
+      accepted = range == QJsonArray{0, 15};
+    }
+    if (!accepted || !receipt(".read", call)) return 1;
     return output(R"({"status":409,"body":"616263","private":"hidden"})");
   }
   if (cmd == "ui-quit-session-v1" && args.mid(2) ==

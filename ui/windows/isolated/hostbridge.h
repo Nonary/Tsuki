@@ -477,16 +477,13 @@ public:
     });
     connect(&c, &Client::connectivityResult, this, [this](const QString &text) {
       if (task != "test-network") return;
-      // Reject unexpected output from a replacement provider. Do not relay
-      // the companion's raw diagnostic or status channels as scene data.
-      static const QRegularExpression blocked(
-          R"(\AApparently blocked: [A-Z0-9, /-]{1,256}\. Check your network policy and try another network\.\z)");
-      if (text == "Test infrastructure unreachable; the result is inconclusive." ||
-          text == "Streaming ports do not appear blocked. This test does not verify the host firewall." ||
-          blocked.match(text).hasMatch())
-        send({{"op", "message"}, {"text", text}});
-      else
+      const auto result = StreamingQt::SceneProtocol::publicConnectivity(text);
+      if (!result.isEmpty()) {
+        send({{"op", "connectivityResult/1"}, {"result", result}});
+        send({{"op", "message"}, {"text", StreamingQt::SceneProtocol::connectivitySummary(result)}});
+      } else {
         send({{"op", "message"}, {"text", tr("The connectivity test returned no recognized result.")}});
+      }
     });
     connect(&c, &Client::streamConnected, this, [this] { send({{"op", "streamConnected"}}); });
     connect(&c, &Client::stageChanged, this,

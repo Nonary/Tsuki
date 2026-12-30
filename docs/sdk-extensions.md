@@ -140,6 +140,18 @@ and a 30-second execution timeout stop the companion. A provider must
 declare only public, side-effect-free reads for this use. The app cannot
 determine confidentiality or side effects from the returned bytes.
 
+Conditional reads may also supply a printable ASCII `if_none_match` value up
+to 256 bytes. A byte `range` may supply two inclusive integer offsets; the
+launcher limits each requested range to at most 1 MiB and the trusted paired
+route rechecks it against the provider grant. The isolated call does not pass
+arbitrary request headers, request bodies, write grants, or content ranges.
+
+An approved isolated `test-network` request emits `connectivityResult` with a
+map containing `status` (`clear`, `blocked` or `inconclusive`) and `blocked`.
+The blocked list contains only TCP 47984, 47989 and 48010, and UDP 47998,
+47999, 48000 and 48010, matching the fixed connectivity check;
+the scene receives no endpoint, address or raw diagnostic text.
+
 Opaque free text, arbitrary request bodies and headers, writes and paired
 prepare/release hooks stay in the trusted application or a separately
 authorized provider. Those capabilities can disclose private data or

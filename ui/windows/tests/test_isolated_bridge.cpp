@@ -493,7 +493,15 @@ private slots:
     const auto key = "pcInfo/" + ep;
     QSettings().setValue(key, QVariantMap{{"mac", "02:12:34:56:78:9a"}});
     StreamingQt::Discovery d(path);
-    Isolated::HostBridge host(c, d, &window, [this](const auto &m) { replies << m; }, false, path);
+    Isolated::WorkerBridge *sceneWorker = nullptr;
+    Isolated::HostBridge host(c, d, &window, [this, &sceneWorker](const auto &m) {
+      replies << m;
+      if (sceneWorker) sceneWorker->receive(m);
+    }, false, path);
+    Isolated::WorkerBridge scene([&](const auto &m) { host.handle(m); });
+    sceneWorker = &scene;
+    QSignalSpy legacy(&scene, &Isolated::WorkerBridge::message);
+    QSignalSpy structured(&scene, &Isolated::WorkerBridge::connectivityResult);
     const auto init = host.initial();
     QCOMPARE(init["info"].toObject()[ep].toObject()["canWake"], true);
     QVERIFY(!QJsonDocument(init).toJson().contains("02:12:34:56:78:9a"));
@@ -528,13 +536,21 @@ private slots:
     QCOMPARE(last("launcher.reply/1")["ok"], false);
     window.requestActivate();
     QTRY_VERIFY(window.isActive());
+    legacy.clear();
+    structured.clear();
     replies.clear();
     host.handle(run("test-network"));
     QTRY_VERIFY(confirmation());
     QVERIFY(!QFileInfo::exists(path + ".test"));
     allow();
     QTRY_COMPARE(last("done")["ok"], true);
-    QCOMPARE(last("message")["text"], "Test infrastructure unreachable; the result is inconclusive.");
+    const auto connectivity = last("connectivityResult/1")["result"].toObject();
+    QCOMPARE(connectivity["status"].toString(), "inconclusive");
+    QVERIFY(connectivity["blocked"].toArray().isEmpty());
+    QTRY_COMPARE(structured.size(), 1);
+    QCOMPARE(structured.first().first().toMap()["status"].toString(), "inconclusive");
+    QTRY_COMPARE(legacy.size(), 1);
+    QCOMPARE(legacy.first().first().toString(), "Test infrastructure unreachable; the result is inconclusive.");
     for (const auto &reply : replies) QVERIFY(!QJsonDocument(reply).toJson().contains("private diagnostic"));
     QFile executed(path + ".test");
     QVERIFY(executed.open(QIODevice::ReadOnly));
@@ -851,6 +867,29 @@ private slots:
   }
 
   void publicFieldsAndScopeBoundReads() {
+    const auto nullable = StreamingQt::SceneProtocol::publicReply(
+        {{"status", 200}, {"etag", QVariant{}}, {"content_type", QVariant{QStringLiteral("application/json")}},
+         {"body", QStringLiteral("7b7d")}});
+    QCOMPARE(nullable["status"].toInt(), 200);
+    QVERIFY(!nullable.contains("etag"));
+    QCOMPARE(nullable["content_type"].toString(), "application/json");
+    const auto blocked = StreamingQt::SceneProtocol::publicConnectivity(
+        "Apparently blocked: TCP 47984, UDP 48000. Check your network policy and try another network.");
+    QCOMPARE(blocked["status"].toString(), "blocked");
+    QCOMPARE(blocked["blocked"].toArray().size(), 2);
+    QVERIFY(StreamingQt::SceneProtocol::validConnectivity(blocked));
+    const auto allPorts = StreamingQt::SceneProtocol::publicConnectivity(
+        "Apparently blocked: TCP 47984, TCP 47989, TCP 48010, UDP 47998, UDP 47999, UDP 48000, UDP 48010. Check your network policy and try another network.");
+    QCOMPARE(allPorts["blocked"].toArray().size(), 7);
+    QVERIFY(StreamingQt::SceneProtocol::publicConnectivity(
+        "Apparently blocked: TCP 47984, , UDP 48000. Check your network policy and try another network.").isEmpty());
+    QVERIFY(StreamingQt::SceneProtocol::publicConnectivity(
+        "Apparently blocked: TCP 47984, TCP 47984. Check your network policy and try another network.").isEmpty());
+    auto leaky = blocked;
+    leaky["address"] = "192.0.2.1";
+    QVERIFY(!StreamingQt::SceneProtocol::validConnectivity(leaky));
+    QVERIFY(StreamingQt::SceneProtocol::publicConnectivity(
+        "Apparently blocked: 192.0.2.1. Check your network policy and try another network.").isEmpty());
     QWindow window;
     Client c(path);
     c.rememberPc(ep, "PC");
@@ -888,7 +927,12 @@ private slots:
         QVariantMap{{"operation", "sample"}, {"write", true}},
         QVariantMap{{"operation", "sample"}, {"body", "deadbeef"}},
         QVariantMap{{"operation", "sample"}, {"url", "http://example.invalid"}},
-        QVariantMap{{"operation", "sample"}, {"path", QVariantMap{{"key", "../"}}}}}) {
+        QVariantMap{{"operation", "sample"}, {"path", QVariantMap{{"key", "../"}}}},
+        QVariantMap{{"operation", "sample\r\nwrite"}},
+        QVariantMap{{"operation", "sample"}, {"query", QVariantMap{{"limit", 2147483648LL}}}},
+        QVariantMap{{"operation", "sample"}, {"range", QVariantList{4, 3}}},
+        QVariantMap{{"operation", "sample"}, {"range", QVariantList{0, 1048576}}},
+        QVariantMap{{"operation", "sample"}, {"if_none_match", "bad\r\nheader"}}}) {
       QVERIFY(scene.peerOperation(ep, bad));
       QCOMPARE(last("done")["ok"], false);
       QVERIFY(!confirmation());
@@ -909,6 +953,15 @@ private slots:
     QCOMPARE(response["status"].toInt(), 409);
     QCOMPARE(response["body"].toString(), "616263");
     QVERIFY(!response.contains("private"));
+    QTRY_COMPARE(last("done")["ok"], true);
+    QTest::qWait(1020);
+    focus();
+    const QVariantMap conditional{{"operation", "sample"}, {"if_none_match", QStringLiteral("\"v1\"")},
+                                  {"range", QVariantList{0, 15}}};
+    QVERIFY(scene.peerOperation(ep, conditional));
+    allow();
+    QTRY_COMPARE(reply.size(), 1);
+    QCOMPARE(reply.takeFirst()[0].toMap()["status"].toInt(), 409);
     QTRY_COMPARE(last("done")["ok"], true);
     focus();
     QVERIFY(scene.setLaunchPreference(true));
