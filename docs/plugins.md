@@ -35,11 +35,13 @@ To troubleshoot a trusted package or use a legacy native provider, clear **Setti
 
 ## Local filters
 
-On Linux and Windows, open **Plugins → Available → Local filter**. Copy a matching pair such as `highlight.worker` and `highlight.json` to the folder shown. Select **Rescan**, choose the file and select **Install filter**. Review the filter in **Installed** before enabling it. It receives decoded pictures and frame timing. Use playback with CPU filters enabled.
+On Linux and Windows, open **Plugins → Available → Local filter**. Copy a matching pair such as `highlight.worker` and `highlight.json` to the folder shown. Select **Rescan**, choose the file and select **Install filter**. Review the filter in **Installed** before enabling it. Full-frame filters receive decoded pictures and frame timing. You can enable up to four local filters. Each runs in its own worker. The player applies them in installed-ID order.
 
 Each [executable filter](decisions/0008-plugin-sandbox.md#local-filters) runs in its own SDK User sandbox even if you turn off core plugin isolation. Windows accepts a matching 64-bit console executable, packaged with the `.worker` extension. Use a self-contained binary with system dependencies only. Linux also supports legacy shared libraries with Landlock ABI 3 or later.
 
 For an unsigned Linux `video-filter/1` shared library, use a pair such as `levels.json` and `levels.so`. Windows local import rejects DLLs.
+
+On Linux, direct PyroWave playback can use [sampled overlays](../sdk/runtime/sandbox-providers.md#sampled-overlays-on-linux-pyrowave) when all enabled local filters support them. Color-aware filters receive the original YUV samples and the picture’s HDR and range flags. Luma-only filters receive brightness only. No GPU grant is needed. Mixing in an ordinary filter keeps full-frame processing.
 
 The **Local filter** page also contains two optional permissions for legacy libraries. **Guest administrator for local filters** gives the worker UID 0 in a private Linux user namespace after restart. It grants no host administrator rights. **GPU for local filters** defaults to **No GPU**. Select a PCI address to let local filters open that GPU’s render node on the next stream. If the selected GPU is unavailable, the filter cannot start. These choices leave the core plugins and viewer’s display GPU unchanged.
 
