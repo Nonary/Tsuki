@@ -270,6 +270,18 @@ TestCase {
         verify(item("pluginToggle_" + a.id).visible);
         compare(manager.calls.map(c => c.action), ["state", "install", "install"]);
     }
+    function test_local_playback_explanation() {
+        const a = row({installable: true, contract: "session-hooks/1"});
+        openPlugins(snapshot([], [a]), 960, 540);
+        click("pluginBrowseAvailable");
+        click("pluginRow_" + a.id);
+        tryCompare(item("pluginEditors"), "opened", true);
+        const note = item("pluginLocalPlayback");
+        verify(note.visible);
+        verify(note.text.includes("sandbox") && note.text.includes("automatically"));
+        verify(note.text.includes("video") && note.text.includes("audio"));
+        verify(!note.text.includes("permission denied"));
+    }
     function test_available_details_install_retry_and_focus() {
         const a = row({installable: true});
         const pane = openPlugins(snapshot([], [a]), 960, 540);

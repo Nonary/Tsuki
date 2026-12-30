@@ -210,11 +210,19 @@ The [session worker](../sdk/runtime/src/session/wire.rs) owns open, callbacks an
 
 For independent, message-only cooperation use a [dedicated control hook](../sdk/runtime/sandbox-providers.md#a-dedicated-control-hook). The trusted operator reviews `plugins peers-v1 stream` separately. A `controlPeer` hook has a private process, a bounded asynchronous request and reply to one approved method, and no access to the connected transport or viewer actions.
 
+### Automatic playback access
+
+On Linux and Windows, private sandbox plugins that only work with local audio,
+video or timing can start without a prompt. For example, a color filter can
+read and change the current picture. This gives it no file or network access.
+Tsuki still checks each requested feature. Adding menu controls or settings
+requires review, and unsupported combinations remain unavailable.
+See the [viewer rules](../sdk/runtime/viewer.md) for the exact limits.
+
 ### Request frame access during playback
 
 A private session hook can request `video.frame.read`, `video.frame.write`,
-`video.frame.transform` or `video.frame.generate`. Tsuki displays the requested
-capabilities for the active plugin. Read and transform expose potentially private
+`video.frame.transform` or `video.frame.generate`. Each capability applies to the active playback. Read and transform expose potentially private
 picture data. Write can replace a picture without seeing the original. Generate
 supplies an additional picture for an available presentation slot. It cannot
 replace the original. Request read separately if the generator needs input pixels.

@@ -30,6 +30,12 @@ ColumnLayout {
         objectName: "pluginDetailsIssue"
         text: pane.row.reason || (pane.editor.availableDetails && !pane.editor.canInstall ? qsTr("This plugin cannot be installed on this device.") : "")
     }
+    PluginCopy {
+        objectName: "pluginLocalPlayback"
+        role: "secondary"
+        visible: pane.row.contract === "session-hooks/1"
+        text: qsTr("Eligible sandbox audio, video or timing effects run automatically during local playback. Additional access may need confirmation.")
+    }
     PluginDependencies { row: pane.row; editor: pane.editor }
     RowLayout {
         Layout.fillWidth: true
