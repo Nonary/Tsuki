@@ -210,6 +210,20 @@ The [session worker](../sdk/runtime/src/session/wire.rs) owns open, callbacks an
 
 For independent, message-only cooperation use a [dedicated control hook](../sdk/runtime/sandbox-providers.md#a-dedicated-control-hook). The trusted operator reviews `plugins peers-v1 stream` separately. A `controlPeer` hook has a private process, a bounded asynchronous request and reply to one approved method, and no access to the connected transport or viewer actions.
 
+### Request frame access during playback
+
+A private session hook can request `video.frame.read`, `video.frame.write`,
+`video.frame.transform` or `video.frame.generate`. Tsuki displays the requested
+capabilities for the active plugin. Read and transform expose potentially private
+picture data. Write can replace a picture without seeing the original. Generate
+supplies an additional picture for an available presentation slot. It cannot
+replace the original. Request read separately if the generator needs input pixels.
+
+See the [frame protocol](../sdk/runtime/viewer.md#read-replace-transform-or-generate-frames)
+and [C example](../sdk/client/examples/viewer/paint/paint.c). An approved CPU frame
+hook may disable direct presentation. For GPU effects, use the reviewed draw
+plan so Tsuki retains ownership of the rendering context.
+
 ## Existing media slots
 
 Use [provider_extensions.h](https://github.com/Nonary/Streaming-SDK/blob/main/client/include/provider_extensions.h) with the original contract ID and the full table size. Base `StreamingMediaV1` and `StreamingControllerMediaV1` packages keep their ABI. Set `STREAMING_EXTENDED_ROLE` for `StreamingMapperV1`, `STREAMING_EXTENDED_FACTS` for `StreamingSessionHooksExV1`, or `STREAMING_ROLE_V2` for the following video, controller and audio tables. Pointers are borrowed. Keep callbacks bounded on the owning thread.

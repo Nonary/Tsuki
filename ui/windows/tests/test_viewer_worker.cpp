@@ -47,8 +47,8 @@ private slots:
     const QList<Review> decisions{
       {"beacon", {"share a text row", "receive confirmed selections"}, true},
       {"palette", {"read menu labels", "request confirmation for menu selections"}, true},
-      {"palette", {"Send one menu selection", "Toggle dot"}, false},
-      {"palette", {"Send one menu selection", "Toggle dot"}, true},
+      {"palette", {"Send one selection from the menu", "Toggle dot"}, false},
+      {"palette", {"Send one selection from the menu", "Toggle dot"}, true},
       {"controls", {"read graph visibility", "change graph visibility", "video-filter/1 / brightness"}, true},
       {"meter", {"read graph visibility", "audio buffer measurements", "frame pacing measurements"}, true},
       {"controls", {"Game 3 on 192.0.2.4", "stats = on", "Save these game settings?"}, false},
@@ -70,8 +70,8 @@ private slots:
       QVERIFY2(text.startsWith("Request from " + source(decision.provider) + "\n"), qPrintable(text));
       for (const auto &fragment : decision.required)
         QVERIFY2(text.contains(fragment), qPrintable(text));
-      if (text.contains("Send one menu selection"))
-        QVERIFY(text.contains("Send one menu selection to " + source("beacon") + "?"));
+      if (text.contains("Send one selection from the menu"))
+        QVERIFY(text.contains("Send one selection from the menu to " + source("beacon") + "?"));
       if (text.contains("Save these game settings?"))
         QVERIFY(client.gamePatch(endpoint, game).isEmpty());
       QVERIFY(!dialog.busy());
