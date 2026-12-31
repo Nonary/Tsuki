@@ -286,6 +286,7 @@ int settingsProjection(const QDir &core, const QString &mock, Client &client) {
   Isolated::SceneWindow window(client, discovery, false);
   window.resize(640, 360);
   QStringList states, editors;
+  QList<bool> builtIn;
   bool rejectedStaleWrite = false;
   QObject lifetime;
   QObject::connect(manager, &StreamingQt::LauncherPlugins::changed, &lifetime, [&] {
@@ -296,6 +297,8 @@ int settingsProjection(const QDir &core, const QString &mock, Client &client) {
   });
   QObject::connect(manager, &StreamingQt::LauncherPlugins::settingsRequested, &lifetime,
                    [&](const QString &id) { editors << id; });
+  QObject::connect(&window, &Isolated::SceneWindow::builtInRequested, &lifetime,
+                   [&](bool plugins) { builtIn.append(plugins); });
   auto projected = [&](QChar digit) {
     return waitFor(window, [&] {
       return !manager->busy() && manager->loaded() && manager->ok() &&
@@ -347,8 +350,15 @@ int settingsProjection(const QDir &core, const QString &mock, Client &client) {
   CHECK(editors.isEmpty() && advance(window));
   CHECK(waitFor(window, [&] { return !editors.isEmpty(); }));
   CHECK(editors == QStringList{sceneId}); // only observe the signal, no real editor
-  window.routePadButton("standard", "right");
+  // Both settings routes share the same two-second host cooldown.
+  QElapsedTimer cooldown;
+  cooldown.start();
+  CHECK(waitFor(window, [&] { return cooldown.hasExpired(2000); }));
+  CHECK(builtIn.isEmpty() && advance(window));
+  CHECK(waitFor(window, [&] { return !builtIn.isEmpty(); }));
+  CHECK(advance(window));
   CHECK(waitFor(window, [&] { return !window.isVisible() && !confirmation(); }));
+  CHECK(builtIn == QList<bool>{true} && editors == QStringList{sceneId});
   const QStringList expected{"state/busy", "state/fixture_unavailable", "state/busy", "state/ok",
                              "state/busy", "state/ok", "save-settings/busy", "save-settings/fixture_stale",
                              "state/busy", "state/ok", "save-settings/busy", "save-settings/ok"};
@@ -356,6 +366,8 @@ int settingsProjection(const QDir &core, const QString &mock, Client &client) {
   qInfo("PASS input frames in order for gamepad connect, mouse, keyboard, disconnect and Xbox button");
   qInfo("PASS plugins projection withheld private messages, codes and sibling revision. "
         "Trusted manager changed 12 times across unavailable, reload, conflict and save");
+  qInfo("PASS builtInSettings/1 sent one trusted plugins handoff. Extra fields, invalid type "
+        "and an immediate repeat produced no request");
   qInfo("PASS sceneSettings/1 refused wrong owner, invalid and stale changes. "
         "Fresh revision saved only compact=true for the active mock page. "
         "showSettings/1 delivered one trusted signal without opening an editor");
@@ -505,6 +517,8 @@ int additional(const QDir &core, const QString &mock, const QString &test) {
     CHECK(receipt(path) == "test-network 192.0.2.4\n");
     qInfo("PASS wake known PC only, spoofed MAC, decline and stale address refused, one exact "
           "102-byte broadcast:9 captured in memory. No socket opened for wake");
+    qInfo("PASS connectivityResult/1 delivered one structured inconclusive result with no blocked "
+          "ports before the public summary");
     qInfo("PASS test-network mock companion, unknown PC, extra argument and repeat refused, "
           "only public inconclusive result forwarded");
   } else if (test == "games") {
