@@ -317,8 +317,15 @@ keys, launch URLs, media payloads or raw command lines in new incident fields.
 
 ### Launcher module updates
 
-With isolation on, a verified stock replacement runs in the offscreen worker.
-The compiled launcher remains available for CLI, service and recovery use.
+With isolation on, stock Tsuki uses the compiled controls and a checked layout
+from the launcher provider. Ordinary actions in these controls do not need
+external scene approval. Use `--isolated-launcher` on Linux or Windows to run
+a verified stock replacement in the offscreen worker instead. External scenes
+still use the separate request window described below.
+
+If a protocol update requests new outbound access, automatic installation pauses
+for that module. Open **Settings → About**, select the module and review the
+change before choosing **Approve and update**. Other updates can continue.
 A package can select a separate launcher by installing a `launcher-ui/1` binding in
 `core-plugins/launcher-ui.json` and the matching `<id>.rcc` beside it. For
 example, XanderFrangos Gamepad UI uses `core.launcher-ui.xanderfrangos.gamepad`.

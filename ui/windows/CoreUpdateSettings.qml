@@ -28,8 +28,11 @@ ColumnLayout {
     ]
     readonly property string notice: {
         if (!updater) return "";
-        if (configured.some(m => m.approval))
-            return qsTr("A module needs your approval in Settings → About.")
+        const held = configured.find(m => m.approval);
+        if (held)
+            return report.mode === "install"
+                ? qsTr("Auto-update paused for %1 because its permissions changed. Review in Settings → About.").arg(held.id)
+                : qsTr("%1 requests new permissions. Review in Settings → About.").arg(held.id);
         if (updater.error || errors.length)
             return qsTr("Some core modules need attention. Open Settings → About.");
         if (offered.length)
@@ -175,7 +178,7 @@ ColumnLayout {
         role: "secondary"
         wrapMode: Text.Wrap
         visible: !!text
-        text: root.selected?.approval ? qsTr("This version adds or changes how the plugin sends data to your paired PC. Your current version will keep running until you approve.") :
+        text: root.selected?.approval ? qsTr("This plugin requests permission to send new or different data to your paired PC. Your current version stays installed until you approve.") :
             !root.selected && root.offered.some(m => m.approval) ? qsTr("Choose an individual module to review new access. Update all skips changes awaiting approval.") : ""
     }
     SettingsAction {

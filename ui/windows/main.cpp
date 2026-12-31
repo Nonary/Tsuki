@@ -226,7 +226,8 @@ int main(int argc, char **argv) {
   }
 #endif
   bool builtIn = recoverySmoke || args == QStringList{"--bundled-launcher"};
-  if (builtIn) args.clear();
+  const bool isolatedLauncher = args == QStringList{"--isolated-launcher"};
+  if (builtIn || isolatedLauncher) args.clear();
   const auto cli = CliRequest::parse(args);
   if (!cli.valid) {
     qCritical("Usage: %s [--plugin-settings [ID] | pair [IP[:PORT]|--search] | "
@@ -258,10 +259,12 @@ int main(int argc, char **argv) {
   if (coreSandboxActive() && args.isEmpty() && !builtIn) {
     const auto id = StreamingQt::launcherBindingId(uiDirectory);
     const bool stock = id == "core.launcher-ui";
+    // Normal Tsuki actions originate in compiled QML, not a downloaded scene.
+    // Keep the signed scene available by opt-in, with all broker prompts intact.
     QDir sceneDirectory = uiDirectory;
     QTemporaryDir snapshot;
     bool selected = false;
-    if (stock && snapshot.isValid()) {
+    if (stock && (isolatedLauncher || smoke) && snapshot.isValid()) {
       // A signed scene goes only to the offscreen sandbox. Linux snapshots
       // these bytes into a private mount. Windows reselects in the companion.
       QProcess verifier;

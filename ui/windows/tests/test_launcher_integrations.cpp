@@ -197,6 +197,10 @@ private slots:
     updates.start();
     QTRY_VERIFY(updates.operation().isEmpty());
     qunsetenv("TEST_HOLD_UPDATE");
+    const auto notice = ui->property("notice").toString();
+    QVERIFY(notice.contains("Auto-update paused for client.video.hud"));
+    QVERIFY(notice.contains("permissions changed"));
+    QVERIFY(updates.selections().isEmpty());
     QVERIFY(!updates.run("approve", "wrong"));
     QVERIFY(ui->setProperty("selectedId", "client.video.hud"));
     auto *install = ui->findChild<QObject *>("coreUpdateInstall");
@@ -498,7 +502,7 @@ static int moduleFixture(const QStringList &args) {
   const auto channel = args.last() == "off" ? QStringLiteral("stable") : args.last();
   const QJsonObject report{
       {"channel", channels ? QJsonValue(channel) : QJsonValue(QJsonValue::Null)},
-      {"mode", channels ? "off" : "check"}, {"last_check", policy ? 0 : 42},
+      {"mode", channels ? "off" : hold ? "install" : "check"}, {"last_check", policy ? 0 : 42},
       {"next_check", 12345}, {"modules", QJsonArray{row}}};
   std::puts(QJsonDocument(report).toJson(QJsonDocument::Compact).constData());
   return 0;
