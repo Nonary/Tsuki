@@ -111,6 +111,7 @@ public:
     if (key == "left" || key == "right") return int(Qt::Key_Tab);
     return 0;
   }
+  bool launcherActive() const { return transientParent() && transientParent()->isActive(); }
   bool busy() const { return bool(answer); }
   void dismiss() {
     approval.stop();

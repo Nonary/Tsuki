@@ -62,11 +62,11 @@ def test(root, args):
     print(output, flush=True)
     for marker in ("isolated external " + owner, "PASS synthetic peer", "PASS unknown PC",
                    "PASS input frames", "PASS plugins projection", "PASS sceneSettings/1",
-                   "PASS declined scan", "PASS scan yielded", "PASS stopScan", "PASS calibration stop",
+                   "PASS malformed scan", "PASS scan yielded", "PASS stopScan", "PASS calibration stop",
                    "PASS selection/1", "PASS cancelPeerOperation", "PASS launcher.controllersChanged/1",
-                   "PASS approved 21000", "PASS worker exit", "PASS controllers", "PASS wake",
+                   "PASS prompt-free 21000", "PASS worker exit", "PASS controllers", "PASS wake",
                    "PASS test-network", "PASS ui-library-v3", "PASS setDirect", "PASS restore-library",
-                   "PASS forgetPc", "PASS pair declined", "PASS availability", "PASS setAutoDiscovery"):
+                   "PASS forgetPc", "PASS pair cancelled", "PASS availability", "PASS setAutoDiscovery"):
         if result.returncode or marker not in output:
             raise RuntimeError((host.name, result.returncode, marker))
     # The previous host has exited. A new host must recover its INI without

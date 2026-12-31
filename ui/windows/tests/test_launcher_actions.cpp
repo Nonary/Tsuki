@@ -110,17 +110,9 @@ class LauncherActionTest {
     if (!reopen) {
       REQUIRE(!compact().toBool());
       button("north"); // rejected edits followed by an independent editor request
-      approve();
+      WAIT_FOR(!requests.isEmpty());
       REQUIRE_EQ(requests, QList<QString>{QString{}});
       button("south");
-      WAIT_FOR(confirmation());
-      keyClick(confirmation(), Qt::Key_Escape);
-      window->requestActivate();
-      WAIT_FOR(window->isActive());
-      spin(650);
-      REQUIRE(!compact().toBool());
-      button("south");
-      approve();
       WAIT_FOR(manager->ok() && !manager->busy() && compact().toBool());
       REQUIRE_EQ(manager->action(), "save-settings");
       REQUIRE_EQ(manager->target(), id);
@@ -133,7 +125,7 @@ class LauncherActionTest {
                             "displayMode", "controllerFullscreen"})
       REQUIRE(!QSettings().contains(QStringLiteral("launcher/v1/") + key));
     button("west"); // this page after save and again in a fresh process
-    approve();
+    WAIT_FOR(!requests.isEmpty() && requests.last() == id);
     REQUIRE(!requests.isEmpty());
     REQUIRE_EQ(requests.last(), id);
     REQUIRE(!worker->failed());
@@ -155,7 +147,7 @@ class LauncherActionTest {
       if (review) approve();
     };
     auto command = [&](const char *step) {
-      invoke(step, worker);
+      invoke(step, worker && QString(step) != "library");
       WAIT_FOR_EQ(done.size(), 1);
       REQUIRE(done.takeFirst());
     };
@@ -180,41 +172,41 @@ class LauncherActionTest {
     WAIT_FOR(QFileInfo::exists(dir.filePath("artwork")));
     invoke("select");
     WAIT_FOR_EQ(QSettings().value("library/v1/61/selected").toString(), "42");
-    invoke("direct", true);
-    REQUIRE_EQ(client.directApp(), "42");
+    invoke("direct");
+    WAIT_FOR_EQ(client.directApp(), "42");
     invoke("rejectHide");
-    invoke("clearDirect", true);
-    REQUIRE(client.directApp().isEmpty());
-    invoke("hide", true);
-    REQUIRE(client.hiddenApps().contains("42"));
-    invoke("unhide", true);
-    REQUIRE(client.hiddenApps().isEmpty());
-    invoke("prefer", true);
-    REQUIRE(client.launchOptions()["always"].toBool());
-    invoke("resetPreference", true);
-    REQUIRE(!client.launchOptions()["always"].toBool());
+    invoke("clearDirect");
+    WAIT_FOR(client.directApp().isEmpty());
+    invoke("hide");
+    WAIT_FOR(client.hiddenApps().contains("42"));
+    invoke("unhide");
+    WAIT_FOR(client.hiddenApps().isEmpty());
+    invoke("prefer");
+    WAIT_FOR(client.launchOptions()["always"].toBool());
+    invoke("resetPreference");
+    WAIT_FOR(!client.launchOptions()["always"].toBool());
     std::puts("Verified selected app, thumbnail, direct/hidden conflict and isolated session preference");
-    invoke("legacy", worker);
+    invoke("legacy");
     WAIT_FOR_EQ(client.videoProfile(ep)["kbps"].toInt(), 22000);
-    REQUIRE_EQ(client.vrr(ep), "1,8ms,9950,120,500,1");
-    REQUIRE(client.preference(ep, "overlay"));
-    invoke("override", true);
-    REQUIRE_EQ(client.gamePatch(ep, "42")["video"].toObject()["kbps"].toInt(), 33000);
-    invoke("clearGame", true);
-    REQUIRE(client.gamePatch(ep, "42").isEmpty());
+    WAIT_FOR_EQ(client.vrr(ep), "1,8ms,9950,120,500,1");
+    WAIT_FOR(client.preference(ep, "overlay"));
+    invoke("override");
+    WAIT_FOR_EQ(client.gamePatch(ep, "42")["video"].toObject()["kbps"].toInt(), 33000);
+    invoke("clearGame");
+    WAIT_FOR(client.gamePatch(ep, "42").isEmpty());
     std::puts("Verified saved video, VRR and overlay, saved then cleared a game override");
     command("read");
     command("stream");
     const auto launched = read(dir.filePath("launched"));
     REQUIRE(launched.contains("--invocation=" + QByteArray(R"({"values":{"Mode":"m1"}})").toHex()));
-    invoke("rename", true);
-    REQUIRE_EQ(client.savedPcs()[ep].toString(), "Room");
-    invoke("discover", true);
-    REQUIRE(client.autoDiscovery());
+    invoke("rename");
+    WAIT_FOR_EQ(client.savedPcs()[ep].toString(), "Room");
+    invoke("discover");
+    WAIT_FOR(client.autoDiscovery());
     invoke("forget", true);
     REQUIRE(!client.savedPcs().contains(ep));
-    invoke("finish", true);
-    REQUIRE(!client.autoDiscovery());
+    invoke("finish");
+    WAIT_FOR(!client.autoDiscovery());
     REQUIRE(!Client().savedPcs().contains(ep));
     REQUIRE(!worker || !worker->failed());
     std::puts("Verified paired read, public launch and start fields, stream status, rename, forget and discovery");
@@ -256,7 +248,7 @@ class LauncherActionTest {
     }
     button("capture"); // QML gates the first request on all five ordered events.
     if (phase == "mismatch") {
-      invoke("mismatch", true);
+      invoke("mismatch");
       completed(false);
       REQUIRE_EQ(read(home.filePath("libraries")), "192.0.2.4\n");
       REQUIRE_EQ(snapshots, 0);
@@ -264,7 +256,7 @@ class LauncherActionTest {
       REQUIRE_EQ(QSettings().value("lastLibraryId").toString(), "61");
       invoke("unchanged");
       if (worker) WAIT_FOR_EQ(window->visibility(), QWindow::Maximized);
-      invoke("settings", true);
+      invoke("settings");
       WAIT_FOR(client.autoDiscovery());
       REQUIRE_EQ(client.reducedMotion(), bool(worker));
       for (const auto *key : {"language", "testMode", "displayMode", "controllerFullscreen"})
@@ -279,14 +271,14 @@ class LauncherActionTest {
       REQUIRE(!launcherDisplayRates().contains(73));
       QWindowSystemInterface::handleScreenRefreshRateChange(QGuiApplication::primaryScreen(), 73.);
       WAIT_FOR_EQ(launcherDisplayRates(), QVariantList{73});
-      invoke("rates", true);
+      invoke("rates");
       WAIT_FOR(!client.autoDiscovery());
       std::puts("Verified refreshRatesChanged after a 73 Hz offscreen display event");
 #endif
       REQUIRE(!worker || !worker->failed());
       return;
     }
-    invoke("scan", true);
+    invoke("scan");
     WAIT_FOR(home.exists("scanning"));
     if (phase == "cancel") {
       QElapsedTimer stopped;
@@ -300,15 +292,7 @@ class LauncherActionTest {
       QObject scope;
       QObject::connect(&client, &Client::pairingPin, &scope, [&](QString value) { pin = value; });
       QObject::connect(&client, &Client::pairingQr, &scope, [&](QString value, int n) { qr = value; side = n; });
-      if (worker) {
-        invoke("decline");
-        WAIT_FOR(confirmation());
-        keyClick(confirmation(), Qt::Key_Escape);
-        window->requestActivate();
-        WAIT_FOR(window->isActive());
-        REQUIRE(!home.exists("pairing") && done.isEmpty());
-      }
-      invoke("pair", true);
+      invoke("pair");
       WAIT_FOR(pin == "8765" && qr == QString("01").repeated(220) + "0" && side == 21);
       if (worker) WAIT_FOR(confirmation() && confirmation()->height() == 520);
       // The scene may independently cancel, even while the trusted PIN
@@ -333,19 +317,19 @@ class LauncherActionTest {
       REQUIRE(!client.videoProfile(ep).contains("kbps"));
       REQUIRE(!worker || !worker->failed());
       std::puts("Verified discovery stop, cancelled PIN and QR pairing, observed calibration stop and no saved measurement");
-      if (worker) std::puts("Verified user refusal launched no companion and pairing codes stayed in the trusted dialog");
+      if (worker) std::puts("Verified pairing codes stayed in the trusted dialog without a preliminary prompt");
       return;
     }
     WAIT_FOR_EQ(scans, 1);
     REQUIRE_EQ(candidates, 1);
     std::puts("Verified controller connect and disconnect, physical mouse and keyboard methods and Xbox button family reached the scene in order");
     REQUIRE(!client.savedPcs().contains("192.0.2.8"));
-    command("restore");
+    command("restore", false);
     command("refresh", false);
     REQUIRE_EQ(read(home.filePath("libraries")), "192.0.2.4\n192.0.2.4\n");
     REQUIRE_EQ(snapshots, 2);
     REQUIRE_EQ(client.libraryIdentity(), "61");
-    command("probe");
+    command("probe", false);
     QList<bool> ownership;
     if (worker) {
       REQUIRE(!worker->sessionOwnsInput());
@@ -356,7 +340,7 @@ class LauncherActionTest {
         ownership.append(window->property("sessionOwnsInput").toBool());
       });
     }
-    command("demo");
+    command("demo", false);
     REQUIRE(home.exists("demo"));
     command("sleep");
     REQUIRE(home.exists("sleep"));
@@ -366,7 +350,7 @@ class LauncherActionTest {
     invoke("cancelRead");
     completed(false);
     REQUIRE(!home.exists("read"));
-    command("stream");
+    command("stream", false);
     REQUIRE(home.exists("streaming") && home.exists("local") && client.viewerConnected());
     if (worker) {
       REQUIRE_EQ(ownership, (QList<bool>{true, false, true, false}));
@@ -380,20 +364,20 @@ class LauncherActionTest {
     REQUIRE(home.exists("console-quit"));
     std::puts("Verified paired read cancellation, local disconnect without remote quit, separate seat and console quit arguments");
     if (worker) std::puts("Verified a refreshed snapshot invalidated the previous seat alias");
-    invoke("direct", true);
+    invoke("direct");
     WAIT_FOR_EQ(client.directApp(), "43");
-    invoke("clear", true);
+    invoke("clear");
     WAIT_FOR(client.directApp().isEmpty());
-    invoke("hide", true);
+    invoke("hide");
     WAIT_FOR(client.hiddenApps().contains("43"));
-    invoke("show", true);
+    invoke("show");
     WAIT_FOR(client.hiddenApps().isEmpty());
-    invoke("prefer", true);
+    invoke("prefer");
     WAIT_FOR(client.launchOptions()["always"].toBool());
-    invoke("default", true);
+    invoke("default");
     WAIT_FOR_EQ(client.videoProfile(ep)["kbps"].toInt(), 22000);
     REQUIRE(!QSettings().contains(client.settingsKey(ep, "video-v1")));
-    invoke("rename", true);
+    invoke("rename");
     WAIT_FOR_EQ(client.savedPcs()[ep].toString(), "Study");
 #ifdef Q_OS_WIN
     // The test target intercepts only the last datagram write. Never send
@@ -413,11 +397,11 @@ class LauncherActionTest {
     REQUIRE_EQ(socket.readDatagram(packet.data(), packet.size()), packet.size());
 #endif
     REQUIRE_EQ(packet, QByteArray(6, char(0xff)) + QByteArray::fromHex("02123456789a").repeated(16));
-    invoke("discover", true);
+    invoke("discover");
     WAIT_FOR(client.autoDiscovery());
     invoke("forget", true);
     WAIT_FOR(!client.savedPcs().contains(ep));
-    invoke("finish", true);
+    invoke("finish");
     WAIT_FOR(!client.autoDiscovery());
     REQUIRE(client.savedHost().isEmpty() && client.rememberedLibrary().isEmpty() && !client.canWake(ep));
     REQUIRE(!home.exists("unexpected-command") && done.isEmpty());
@@ -489,8 +473,7 @@ class LauncherActionTest {
       client.controllerTopologyChanged();
     };
     REQUIRE(!topology.changed({a, b}));
-    auto reviewRead = [&](int count) {
-      approve();
+    auto expectRead = [&](int count) {
       WAIT_FOR_EQ(read(requests).count('\n'), count);
       spin(250);
       REQUIRE(!confirmation());
@@ -500,39 +483,22 @@ class LauncherActionTest {
       spin(200);
       buttons({"up", "right", "south"});
     } else choose(8);
-    reviewRead(1);
+    expectRead(1);
     REQUIRE(!topology.changed({b, a}));
-    if (migrated) buttons({"south"});
-    else choose(10);
-    WAIT_FOR(confirmation());
-    auto *review = confirmation();
     observe({a, c}, "A+,C+"); // replace a twin without changing the count
-    observe({a}, "A+");
-    observe({a, c}, "A+,C+"); // coalesce the burst
-    spin(550);
-    REQUIRE_EQ(confirmation(), review);
-    REQUIRE_EQ(read(requests).count('\n'), 1);
-    approve(); // the old aliases must be refused even after approval
-    reviewRead(2);
+    expectRead(2);
     REQUIRE_EQ(read(file), "A+,C+");
     observe({}, {});
-    reviewRead(3); // an approved empty list also receives one change
+    expectRead(3); // an empty list also receives one change
     observe({a, c}, "A+,C+");
-    WAIT_FOR(confirmation());
-    keyClick(confirmation(), Qt::Key_Escape);
-    window->requestActivate();
-    WAIT_FOR(window->isActive());
-    spin(550);
-    REQUIRE(!confirmation());
-    REQUIRE_EQ(read(requests).count('\n'), 3);
+    expectRead(4);
     keyClick(window, Qt::Key_F5);
-    reviewRead(4);
+    expectRead(5);
     button("north");
     selected = 8;
-    reviewRead(5);
+    expectRead(6);
     if (migrated) buttons({"south"});
     else choose(10);
-    approve();
     WAIT_FOR_EQ(read(file), QByteArray("A-,C+"));
     spin(250);
     if (migrated) buttons({"east"});
@@ -540,9 +506,9 @@ class LauncherActionTest {
     observe({a}, "A-");
     spin(650);
     REQUIRE(!confirmation());
-    REQUIRE_EQ(read(requests).count('\n'), 6);
+    REQUIRE_EQ(read(requests).count('\n'), 7);
     REQUIRE(!worker || !worker->failed());
-    std::puts("Verified no background polling, stale approval discarded and no refresh after leaving the controller view");
+    std::puts("Verified no background polling, automatic refresh and no refresh after leaving the controller view");
   }
 
   void projection(Client &client, const QDir &dir, QList<bool> &done) {
@@ -560,7 +526,6 @@ class LauncherActionTest {
     };
     WAIT_FOR(window->isActive());
     button("library");
-    if (worker) approve();
     waitDone();
     const auto original = client.librarySnapshot().games;
     REQUIRE_EQ(display.size(), 5);
@@ -577,7 +542,6 @@ class LauncherActionTest {
     }
     WAIT_FOR_EQ(QSettings().value("library/v1/61/selected").toString(), "42");
     button("stream");
-    if (worker) approve();
     waitDone();
     REQUIRE(client.viewerConnected());
     REQUIRE(log.contains("opened core.host-provider.launcher-test"));
@@ -611,7 +575,6 @@ class LauncherActionTest {
       spin(220);
       if (!restart) {
         buttons({"west", "down", "down", "south", "right"});
-        approve();
         WAIT_FOR_EQ(client.videoProfile(ep)["width"].toInt(), 1920);
         spin(180);
         buttons({"east"});
@@ -620,12 +583,10 @@ class LauncherActionTest {
     } else {
       if (!restart) {
         choose(2);
-        approve();
         WAIT_FOR_EQ(client.videoProfile(ep)["kbps"].toInt(), 20000);
       }
       choose(0);
     }
-    if (worker) approve();
     WAIT_FOR_EQ(done.size(), 1);
     REQUIRE(done.takeFirst());
     REQUIRE_EQ(client.libraryIdentity(), "61");
@@ -637,7 +598,6 @@ class LauncherActionTest {
         spin(200);
         buttons({"right"});
       } else choose(3);
-      approve();
       WAIT_FOR(!client.gamePatch(ep, "42").isEmpty());
       spin(220);
       if (migrated) buttons({"east"});
@@ -650,7 +610,6 @@ class LauncherActionTest {
       REQUIRE_EQ(expected["fps"].toInt(), 90);
       choose(5);
     }
-    if (worker) approve();
     check([&] { return !done.isEmpty(); }, __LINE__, 15000);
     if (!done.first()) std::fprintf(stderr, "%s\n", log.right(2000).constData());
     REQUIRE(done.takeFirst());
@@ -680,19 +639,15 @@ class LauncherActionTest {
     } else {
       // Controllers page, order, then visibility on two same-family devices.
       buttons({"up", "right", "south"});
-      approve();
       WAIT_FOR(dir.exists("listed"));
       spin(250);
       buttons({"right", "south"});
-      approve();
       WAIT_FOR_EQ(read(dir.filePath("layout")), QByteArray("B+,A+"));
       spin(250);
       buttons({"up", "south"});
-      approve();
       WAIT_FOR_EQ(read(dir.filePath("layout")), QByteArray("B-,A+"));
       spin(250);
       buttons({"east", "west", "down", "down", "south", "right"}); // PC resolution
-      approve();
       WAIT_FOR_EQ(client.videoProfile(ep)["width"].toInt(), 1920);
       spin(250);
       buttons({"east", "west", "down", "down", "down", "down", "south"}); // network
@@ -705,7 +660,6 @@ class LauncherActionTest {
     }
     REQUIRE_EQ(client.videoProfile(ep)["width"].toInt(), 1920);
     buttons({"south"});
-    if (worker) approve();
     WAIT_FOR_EQ(done.size(), 1);
     REQUIRE(done.takeFirst());
     REQUIRE_EQ(client.libraryIdentity(), "61");
@@ -714,7 +668,6 @@ class LauncherActionTest {
       buttons({"west", "down", "down", "down", "south"});
       spin(220);
       buttons({"right"}); // game resolution
-      approve();
       WAIT_FOR_EQ(client.gamePatch(ep, "42")["video"].toObject()["width"].toInt(), 2560);
       spin(380);
       buttons({"east"});
@@ -722,7 +675,6 @@ class LauncherActionTest {
     REQUIRE_EQ(client.gamePatch(ep, "42")["video"].toObject()["width"].toInt(), 2560);
     REQUIRE_EQ(client.videoProfile(ep)["width"].toInt(), 1920);
     buttons({"south"});
-    if (worker) approve();
     // The migrated scene immediately asks for a library refresh after
     // playback. Both completions can arrive during the same button gesture.
     WAIT_FOR_EQ(done.size(), 2);
@@ -911,19 +863,10 @@ public:
     }
     if (!restart) {
       choose(2);
-      WAIT_FOR(confirmation());
-      keyClick(confirmation(), Qt::Key_Escape);
-      window->requestActivate();
-      WAIT_FOR(window->isActive());
-      spin(80);
-      REQUIRE_EQ(preset(), 0);
-      std::puts("PASS declining the same preset before approving it left the profile unchanged");
-      choose(2);
-      approve();
+      REQUIRE(!confirmation());
       WAIT_FOR_EQ(preset(), 20000);
     }
     choose(0);
-    if (isolated) approve();
     WAIT_FOR_EQ(done.size(), 1);
     REQUIRE(done.takeFirst());
     REQUIRE_EQ(client.libraryIdentity(), "61");
@@ -931,21 +874,17 @@ public:
     spin(150);
     if (!restart) {
       choose(3);
-      approve();
     }
     WAIT_FOR_EQ(client.gamePatch(ep, "42")["video"].toObject()["fps"].toInt(), 90);
     REQUIRE_EQ(client.videoProfile(ep)["fps"].toInt(), 60);
     if (!restart) {
       choose(8); // two independent, identical controllers
-      approve();
       WAIT_FOR(dir.exists("listed"));
       spin(150);
       choose(9);
-      approve();
       WAIT_FOR_EQ(read(dir.filePath("layout")), QByteArray("B+,A+"));
       spin(150);
       choose(10);
-      approve();
       WAIT_FOR_EQ(read(dir.filePath("layout")), QByteArray("B-,A+"));
       spin(150);
       choose(7); // public test-network command, controlled companion
@@ -958,7 +897,6 @@ public:
       wake();
     }
     choose(5);
-    if (isolated) approve();
     WAIT_FOR_EQ(done.size(), 1);
     REQUIRE(done.takeFirst());
     const auto launched = read(dir.filePath("launched")).split('\n');

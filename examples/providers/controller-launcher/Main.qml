@@ -115,7 +115,7 @@ Window {
         }
         if (!queued) status = qsTr("Request unavailable.");
     }
-    // One approved snapshot gives one invalidation, with no device details.
+    // One snapshot gives one invalidation, with no device details.
     // Ask for a new list only while the controller section is in use.
     Timer {
         interval: 350
@@ -128,7 +128,7 @@ Window {
         function onControllersChanged() {
             root.pads = [];
             root.refreshing = root.selection >= 8;
-            root.status = qsTr("Controllers changed. Refresh requires approval.");
+            root.status = qsTr("Controllers changed.");
         }
         function onFinished(action, ok, value) {
             if (value.controllers) root.pads = value.controllers;
@@ -137,7 +137,7 @@ Window {
             if (ok && action === "wake") root.status = qsTr("Wake packet sent.");
             else if (action === "saveControllers" && !ok) {
                 root.pads = [];
-                root.status = qsTr("No change confirmed. Refresh controllers.");
+                root.status = qsTr("No changes saved. Refresh controllers.");
             } else root.status = ok ? qsTr("Ready.") : qsTr("Request declined or no longer available.");
         }
     }

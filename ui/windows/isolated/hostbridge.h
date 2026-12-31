@@ -71,6 +71,7 @@ class HostBridge final : public QObject {
   bool canOpenSettings(const QString &page) {
     if (disabled || writing || !task.isEmpty() || broker.busy() || prompt.busy() ||
         !client.actionsAvailable()) return false;
+    if (!prompt.launcherActive()) return false;
     if (page.isEmpty()) return true;
     auto *manager = client.plugins();
     if (!page.startsWith("core.") || manager->busy() || !manager->ok()) return false;
@@ -109,28 +110,18 @@ class HostBridge final : public QObject {
       return editReply(serial, false);
     const auto proposed = StreamingQt::PluginWire::proposedConfig(page, edits);
     if (proposed.isEmpty() || !due(editTime, 500)) return editReply(serial, false);
-    // Review includes explicit default pins and every key that would reset.
-    // Labels and free text from the package never enter the trusted prompt.
+    // Only this scene's validated page is writable. The manager also checks
+    // the exact owner and revision under its writer lock.
     static const QRegularExpression controls(R"([\p{C}\p{Zl}\p{Zp}])");
-    QStringList changes;
+    bool changed = false;
     for (auto it = proposed.begin(); it != proposed.end(); ++it) {
-      const auto key = it.key();
-      if (!edits.contains(key) && !page["overridden"].toArray().contains(key)) continue;
+      if (!edits.contains(it.key()) && !page["overridden"].toArray().contains(it.key())) continue;
       if (controls.match(it.value().toString()).hasMatch()) return editReply(serial, false);
-      auto value = QJsonDocument(QJsonArray{it.value()}).toJson(QJsonDocument::Compact);
-      const auto text = QString::fromUtf8(value.mid(1, value.size() - 2));
-      changes << (edits.contains(key) ? tr("%1 = %2").arg(key, text)
-                                       : tr("%1 = %2 (reset)").arg(key, text));
+      changed = true;
     }
-    if (changes.isEmpty()) return editReply(serial, false);
-    const auto question = tr("Replace saved settings for %1?\n%2").arg(sceneOwner, changes.join('\n'));
-    prompt.ask(question, [this, serial, page, edits](bool yes) {
-      if (!yes || !canOpenSettings(sceneOwner) || scenePage() != page) return editReply(serial, false);
-      // The existing manager re-checks this exact revision and owner under
-      // the writer lock. The scene cannot select an operation on another ID.
-      writing = serial;
-      client.plugins()->run("save-settings", {sceneOwner, page["revision"].toString(), edits.toVariantMap()});
-    });
+    if (!changed) return editReply(serial, false);
+    writing = serial;
+    client.plugins()->run("save-settings", {sceneOwner, page["revision"].toString(), edits.toVariantMap()});
   }
   void plugins() {
     auto *p = client.plugins();
@@ -346,23 +337,22 @@ class HostBridge final : public QObject {
     const auto identity = client.libraryIdentity();
     if (cmd == "demo-video") {
       if (!ep.isEmpty() || !playbackOptions(args, true)) return denied();
-      question = tr("Play the local Tsuki demo?");
     } else if (!known.contains(ep) || !StreamingQt::providerAddress(ep)) {
       return denied();
     } else if (cmd == "ui-library-v3" && args.isEmpty()) {
-      if (!current) question = tr("Share games, artwork and public protocol fields from %1 with this launcher and remember your selection?").arg(ep);
+      if (current && !due(refreshTime, 1000)) return denied();
     } else if (cmd == "restore-library" && ep == client.rememberedLibrary() && args.isEmpty()) {
-      question = tr("Share saved games, artwork and public protocol fields from %1 with this launcher and remember your selection?").arg(ep);
+      // The companion verifies the saved library identity before restoring it.
     } else if (cmd == "test-network" && args.isEmpty() && client.savedPcs().contains(ep) &&
                due(networkTime, 10000)) {
       question = tr("Run the network test using Moonlight’s public connectivity service? "
                     "This checks your network, not the PC’s firewall.");
-    } else if (cmd == "probe" && args.isEmpty() && client.savedPcs().contains(ep) && due(probeTime, 5000)) {
-      question = tr("Ask %1 for its unverified game and pairing status?").arg(ep);
+    } else if (cmd == "probe" && args.isEmpty() && client.savedPcs().contains(ep)) {
+      if (!due(probeTime, 5000)) return denied();
     } else if (cmd == "refresh-library" && current && args.isEmpty()) {
-      // The previously confirmed library remains bound to its identity.
+      if (!due(refreshTime, 1000)) return denied();
     } else if (cmd == "pair" && args.isEmpty()) {
-      question = tr("Pair Tsuki with %1? Only enter the PIN on the intended PC.").arg(ep);
+      // Pairing still requires host approval. Only the trusted window sees the PIN/QR.
     } else if (cmd == "sleep" && current && args.isEmpty()) {
       question = tr("Put %1 to sleep?").arg(ep);
     } else if (cmd == "ui-quit-session-v1" && current && args.size() == 1 && args.first() != "0" &&
@@ -376,21 +366,14 @@ class HostBridge final : public QObject {
     } else if (cmd == "stream" && current) {
       QString seat;
       if (!launchArguments(args, &seat)) return denied();
-      const auto &games = client.librarySnapshot().games;
-      const auto game = std::find_if(games.cbegin(), games.cend(), [&](const QVariant &value) {
-        return value.toMap().value("appid") == args.first();
-      });
-      if (game == games.cend()) return denied();
-      auto title = game->toMap().value("name").toString().left(60);
-      title.remove(QRegularExpression(R"([\p{Cc}\p{Cf}\p{Zl}\p{Zp}])"));
-      question = tr("Stream game %1 from %2 and send input to this PC?\n%3").arg(args.first(), ep, title);
-      question += seat;
-      if (!parameters.isEmpty()) question += tr("\nSend protocol values: %1").arg(parameters.join(", "));
+      if (!parameters.isEmpty())
+        question = tr("Send protocol values to %1: %2?").arg(ep, parameters.join(", "));
       approvedArgs = args;
       if (!client.prepareStream(ep, approvedArgs) || !launchArguments(approvedArgs)) return denied();
       for (const auto &arg : std::as_const(approvedArgs))
         if (arg.startsWith("--pad=") && arg.section(',', 2, 2) == "1")
-          question += tr("\nGamepad input will also be sent in the background.");
+          question += tr("\nSend gamepad input to %1 in the background?").arg(ep);
+      if (!question.isEmpty()) question = question.trimmed() + seat;
     } else {
       return denied();
     }
@@ -416,7 +399,7 @@ class HostBridge final : public QObject {
       }
     };
     if (question.isEmpty())
-      start(due(refreshTime, 1000));
+      start(cmd == "refresh-library" || (cmd == "ui-library-v3" && current) || prompt.launcherActive());
     else
       prompt.ask(question, start);
   }
@@ -576,19 +559,11 @@ public:
     } else if (op == "builtInSettings/1" && request.size() == 2 && request["plugins"].isBool()) {
       if (!openBuiltIn || !canOpenSettings({}) || !due(settingsTime, 2000)) return;
       const bool plugins = request["plugins"].toBool();
-      prompt.ask(plugins ? tr("Switch to Tsuki’s built-in launcher to manage plugins?")
-                         : tr("Switch to Tsuki’s built-in launcher to manage updates?"),
-                 [this, plugins](bool yes) {
-                   if (yes && openBuiltIn && canOpenSettings({})) openBuiltIn(plugins);
-                 });
+      openBuiltIn(plugins);
     } else if (op == "showSettings/1" && request.size() == 2 && request["page"].isString()) {
       const auto page = request["page"].toString();
       if (!canOpenSettings(page) || !due(settingsTime, 2000)) return;
-      const auto text = page.isEmpty() ? tr("Open Tsuki’s plugin settings editor?")
-                                       : tr("Open Tsuki’s settings editor for %1?").arg(page);
-      prompt.ask(text, [this, page](bool yes) {
-        if (yes && canOpenSettings(page)) client.plugins()->showSettings(page);
-      });
+      client.plugins()->showSettings(page);
     } else if (op == "calibration/1" && !disabled) {
       calibration.handle(request);
     } else if (op == "peerOperation/1") {
@@ -608,19 +583,12 @@ public:
       if (url.isEmpty()) artwork.queue(id);
       else cover(id, url);
     } else if (op == "scan") {
-      if (disabled || !task.isEmpty() || prompt.busy() || broker.busy() || !due(scanTime, 10000)) {
+      if (disabled || request.size() != 1 || !task.isEmpty() || prompt.busy() || broker.busy() ||
+          (!client.autoDiscovery() && !prompt.launcherActive()) || !due(scanTime, 10000)) {
         send({{"op", "finished"}});
-      } else if (client.autoDiscovery()) {
+      } else {
         scanning = true;
         discovery.scan();
-      } else {
-        prompt.ask(tr("Look for streaming PCs on this network?"), [this](bool yes) {
-          if (yes && !disabled) {
-            scanning = true;
-            discovery.scan();
-          } else
-            send({{"op", "finished"}});
-        });
       }
     } else if (op == "stopScan" && !disabled && scanning) {
       discovery.stop();

@@ -15,12 +15,10 @@ rows in the current list and change after saving. Sensor sharing is available
 only on eligible visible devices with an approved provider.
 
 The top face button and **F5** also refresh the controller list. While a
-controller action is selected, connecting or removing a device requests
-approval for a new snapshot. If the change happens during a save prompt,
-that prompt stays unchanged and the stale edit is discarded. Re-select
-the intended device after the refresh. Declining a refresh stops updates
-until another read is approved. Leaving the controller section cancels
-automatic refresh prompts.
+controller action is selected, connecting or removing a device refreshes
+the list automatically. If a device changes during a sensor sharing prompt,
+Tsuki discards the stale edit. Re-select the intended device after the refresh.
+Leaving the controller section stops automatic refreshes.
 
 ## Package
 
@@ -69,7 +67,7 @@ the worker during a pending confirmation. The separate `--routes` fixture
 uses its own scene to check paired reads, protocol fields, saved library
 choices, calibration, decoded covers and legacy preferences against a
 simulated companion. The stream fixture checks a settings-only scene's
-approved edits and editor handoff with the real plugin manager. It compiles one
+validated edits and editor handoff with the real plugin manager. It compiles one
 independent host/session provider, checks the same binary in both modes,
 and requires successful authorization and negotiation with the saved game
 profile after restarting. It uses a headless synthetic session. The wake
@@ -87,8 +85,8 @@ to qmake when building this test with the matching Qt GUI private headers.
 Only the test process receives an offscreen 73 Hz display event.
 
 The `--hotplug` fixture changes simulated same-family controller identities
-while the trusted user prompt is open. It covers removal, an empty list,
-reconnection, declined refresh, manual refresh by keyboard and controller,
+while the controller view is open. It covers removal, an empty list,
+reconnection, manual refresh by keyboard and controller,
 and a successful edit after replacing all aliases. The independent SDK
 `client/qt/tests/controller_policy.cpp` fixture checks actual SDL3 virtual
 device attachment and removal before the visibility filter.

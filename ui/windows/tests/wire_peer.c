@@ -321,8 +321,7 @@ static int save_controllers(unsigned seq, const char *first, const char *second)
 static int controllers(void) {
     char first[33], second[33], changed[33];
     const char *more;
-    if (!RPC("1", "controllers", "{}") || !REPLIED("1", "controllers", "false")) return 60;
-    if (!ADVANCE_REVIEW() || !RPC("2", "controllers", "{}") ||
+    if (!RPC("2", "controllers", "{}") ||
         !REPLIED("2", "controllers", "true") ||
         !contains("\"family\":\"xbox\"") || !contains("\"telemetryAvailable\":true")) return 61;
     more = alias_from(line, first);
@@ -339,7 +338,7 @@ static int controllers(void) {
         !REPLIED("7", "controllers", "true") || contains(first) || contains(second)) return 117;
     more = alias_from(line, first);
     if (!more || !alias_from(more, second) || !strcmp(first, second)) return 118;
-    if (!ADVANCE_REVIEW() || !save_controllers(8, second, first) ||
+    if (!save_controllers(8, second, first) ||
         !REPLIED("8", "saveControllers", "true") || !contains("\"visible\":false") ||
         !contains("\"telemetry\":true") || !alias_from(line, changed) ||
         contains(first) || contains(second)) return 65;
@@ -372,12 +371,12 @@ static int has_preferences(void) {
 static int preferences(void) {
     if (!RPC("1", "setAutoDiscovery", "{\"enabled\":false}") ||
         !REPLIED("1", "setAutoDiscovery", "true") || !contains("\"enabled\":false")) return 74;
-    if (!ADVANCE_REVIEW() || !RPC("2", "saveStream",
+    if (!RPC("2", "saveStream",
         "{\"ep\":\"" HOST "\",\"app\":\"\",\"patch\":{\"overlay\":true,"
         "\"vrr\":\"1,8ms,9950,120,500,1\",\"video\":{\"kbps\":24000,"
         "\"input\":{\"swapPad\":true}}}}") ||
         !REPLIED("2", "saveStream", "true") || !has_preferences()) return 75;
-    if (!ADVANCE_REVIEW() || !RPC("3", "renamePc",
+    if (!RPC("3", "renamePc",
         "{\"ep\":\"" HOST "\",\"label\":\"Fixture renamed\"}") ||
         !REPLIED("3", "renamePc", "true") || !contains("Fixture renamed")) return 76;
     return 0;
@@ -392,9 +391,7 @@ static int games(void) {
     if (!SAVE("1", HOST, "42", OVERRIDE) || !REPLIED("1", "saveStream", "false")) return 77;
     if (!RUN("ui-library-v3", HOST, "[]") || !FINISHED("true") || !snapshot || !public_fields) return 78;
     if (!SAVE("2", HOST, "43", OVERRIDE) || !REPLIED("2", "saveStream", "false")) return 79;
-    if (!ADVANCE_REVIEW() || !SAVE("3", HOST, "42", OVERRIDE) ||
-        !REPLIED("3", "saveStream", "false")) return 80;
-    if (!ADVANCE_REVIEW() || !SAVE("4", HOST, "42", OVERRIDE) ||
+    if (!SAVE("4", HOST, "42", OVERRIDE) ||
         !REPLIED("4", "saveStream", "true")) return 81;
     if (!RPC("5", "loadStream", GAME) || !REPLIED("5", "loadStream", "true") ||
         !contains("\"kbps\":34000") || !contains("\"fps\":90") ||
@@ -419,18 +416,15 @@ static int views(void) {
         !SEND("{\"kind\":\"rpc\",\"body\":{\"op\":\"peerOperation/1\",\"generation\":1,"
               "\"call\":{\"operation\":\"sample\"}}}") ||
         !FINISHED("true") || !operation_reply) return 87;
-    if (!REQUEST("2", "setDirect", "{\"ep\":\"" HOST "\",\"app\":\"77\"}", "false") ||
-        !VIEW("3", "setDirect", GAME, "false") ||
-        !VIEW("4", "setDirect", GAME, "false")) return 88;
-    if (!VIEW("5", "setDirect", GAME, "true") || !contains("\"directApp\":\"42\"") ||
+    if (!ADVANCE_REVIEW() || !REQUEST("2", "setDirect", "{\"ep\":\"" HOST "\",\"app\":\"77\"}", "false")) return 88;
+    if (!REQUEST("5", "setDirect", GAME, "true") || !contains("\"directApp\":\"42\"") ||
         !REQUEST("6", "setHidden", HIDE("true"), "false") ||
-        !VIEW("7", "setDirect", "{\"ep\":\"" HOST "\",\"app\":\"\"}", "true") ||
+        !REQUEST("7", "setDirect", "{\"ep\":\"" HOST "\",\"app\":\"\"}", "true") ||
         !contains("\"directApp\":\"\"")) return 89;
-    if (!VIEW("8", "setHidden", HIDE("true"), "true") || !contains("\"hiddenApps\":[\"42\"]") ||
+    if (!REQUEST("8", "setHidden", HIDE("true"), "true") || !contains("\"hiddenApps\":[\"42\"]") ||
         !REQUEST("9", "setDirect", GAME, "false") ||
-        !VIEW("10", "setHidden", HIDE("false"), "false") ||
-        !VIEW("11", "setHidden", HIDE("false"), "true") || !contains("\"hiddenApps\":[]")) return 90;
-    if (!VIEW("12", "setLaunchPreference", "{\"ep\":\"" HOST "\",\"enabled\":true}", "true") ||
+        !REQUEST("11", "setHidden", HIDE("false"), "true") || !contains("\"hiddenApps\":[]")) return 90;
+    if (!REQUEST("12", "setLaunchPreference", "{\"ep\":\"" HOST "\",\"enabled\":true}", "true") ||
         !contains("\"always\":true")) return 91;
     return 0;
 }
@@ -453,14 +447,11 @@ static int library(void) {
         !COMMAND("sleep", HOST, "[]", "false") ||
         !COMMAND("restore-library", OTHER, "[]", "false") ||
         !COMMAND("restore-library", HOST, "[]", "false") || snapshot) return 92;
-    if (!REVIEW("restore-library", HOST, "[]", "false") || snapshot ||
-        !REVIEW("restore-library", HOST, "[]", "true") || snapshot != 1 || !seat[0]) return 93;
+    if (!ADVANCE_REVIEW() ||
+        !COMMAND("restore-library", HOST, "[]", "true") || snapshot != 1 || !seat[0]) return 93;
     if (!COMMAND("refresh-library", HOST, "[]", "true") || snapshot != 2 ||
         !seat[0] || !previous_seat[0] || !strcmp(seat, previous_seat)) return 94;
-    if (!REQUEST("1", "setLaunchPreference", ISOLATE(OTHER), "false") ||
-        !VIEW("2", "setLaunchPreference", ISOLATE(HOST), "false") ||
-        !VIEW("3", "setLaunchPreference", ISOLATE(HOST), "false") ||
-        !contains("\"always\":false")) return 107;
+    if (!REQUEST("1", "setLaunchPreference", ISOLATE(OTHER), "false")) return 107;
     if (!COMMAND("sleep", OTHER, "[]", "false") || !COMMAND("sleep", HOST, "[\"61\"]", "false") ||
         !REVIEW("sleep", HOST, "[]", "false") || !REVIEW("sleep", HOST, "[]", "true")) return 95;
     if (!COMMAND(QUIT, HOST, "[\"43\"]", "false") || !quit_seat(previous_seat, 0) ||
@@ -477,9 +468,8 @@ static int library(void) {
 }
 
 static int commands(void) {
-    if (!COMMAND("pair", OTHER, "[]", "false") || !COMMAND("pair", HOST, "[\"extra\"]", "false") ||
-        !COMMAND("pair", HOST, "[]", "false")) return 99;
-    if (!ADVANCE_REVIEW() || !RUN("pair", HOST, "[]") || !ADVANCE_REVIEW() ||
+    if (!COMMAND("pair", OTHER, "[]", "false") || !COMMAND("pair", HOST, "[\"extra\"]", "false")) return 99;
+    if (!RUN("pair", HOST, "[]") || !ADVANCE_REVIEW() ||
         !SEND("{\"kind\":\"rpc\",\"body\":{\"op\":\"cancelPair\"}}") ||
         !FINISHED("false")) return 100;
     if (!COMMAND("probe", OTHER, "[]", "false") || !COMMAND("probe", HOST, "[\"extra\"]", "false") ||
@@ -487,8 +477,7 @@ static int commands(void) {
         !COMMAND("probe", HOST, "[]", "false")) return 101;
     if (!COMMAND("demo-video", HOST, "[]", "false") ||
         !COMMAND("demo-video", "", "[\"--bitrate=32000\"]", "false") ||
-        !REVIEW("demo-video", "", "[\"--stats\"]", "false") ||
-        !REVIEW("demo-video", "", "[\"--stats\"]", "true")) return 102;
+        !COMMAND("demo-video", "", "[\"--stats\"]", "true")) return 102;
     return 0;
 }
 
@@ -521,7 +510,9 @@ static int stop_measurement(void) {
     return ADVANCE_REVIEW() && CAL("stop", "") && event(STOPPED_PROBE) ? 0 : 122;
 }
 static int discovery(int decline, int stop) {
-    if (!CONTROL("scan")) return 123;
+    if (decline) {
+        if (!SEND("{\"kind\":\"rpc\",\"body\":{\"op\":\"scan\",\"extra\":true}}")) return 123;
+    } else if (!CONTROL("scan")) return 123;
     if (stop && (!ADVANCE_REVIEW() || !CONTROL("stopScan"))) return 124;
     if (!event(SCAN_DONE) || candidates != (!decline && !stop)) return 125;
     if (!decline && !stop && (!CONTROL("scan") || !event(SCAN_DONE) || candidates != 1)) return 126;
@@ -544,7 +535,7 @@ static int playback(void) {
               "\"call\":{\"operation\":\"sample\"}}}") ||
         !ADVANCE_REVIEW() || !CONTROL("cancelPeerOperation") || !FINISHED("false") ||
         operation_reply) return 129;
-    if (!ADVANCE_REVIEW() || !RUN("stream", HOST, "[\"42\",\"--resume\"]") ||
+    if (!RUN("stream", HOST, "[\"42\",\"--resume\"]") ||
         !event(LIVE) || !ADVANCE_REVIEW() || !CONTROL("disconnectLocal") ||
         !FINISHED("true") || operation_reply || covers != 2 || contains("\"exitingViewer\":true")) return 130;
     return 0;
@@ -559,11 +550,9 @@ static int manager(void) {
         unavailable != 1 || page_version != 1) return 108;
     if (!PAGE_EDIT("1", "1", "true", ",\"id\":\"" OTHER_PAGE "\"", "false") ||
         !PAGE_EDIT("2", "e", "true", "", "false") ||
-        !PAGE_EDIT("3", "1", "1", "", "false") ||
-        !PAGE_EDIT("4", "1", "true", "", "false")) return 109;
-    if (!ADVANCE_REVIEW() || !PAGE_EDIT("5", "1", "true", "", "false") || page_version != 2 ||
-        !PAGE_EDIT("6", "1", "true", "", "false")) return 110;
-    if (!ADVANCE_REVIEW() || !PAGE_EDIT("7", "2", "true", "", "false")) return 111;
+        !PAGE_EDIT("3", "1", "1", "", "false")) return 109;
+    if (!ADVANCE_REVIEW() || page_version != 2 || !PAGE_EDIT("6", "1", "true", "", "false") ||
+        !PAGE_EDIT("7", "2", "true", "", "false")) return 111;
     if (!ADVANCE_REVIEW() || page_version != 3 ||
         !PAGE_EDIT("8", "3", "true", "", "true") || page_version != 4 ||
         !PAGE_EDIT("9", "3", "true", "", "false")) return 112;
@@ -575,7 +564,7 @@ static int manager(void) {
 }
 
 int wire_peer(void) {
-    int painted = 0, step = 0, west = 0, reopened;
+    int painted = 0, reopened;
     if (!next_line() || !contains("\"kind\":\"init\"") || !contains("\"op\":\"init\"") ||
         !contains("\"id\":\"" PEER "\"") || !contains("\"savedPcs\":{\"" HOST "\":") ||
         !contains("\"profiles\":") || !contains("\"canWake\":") ||
@@ -605,59 +594,34 @@ int wire_peer(void) {
                     !REPLIED("1", "loadStream", "true") || !has_preferences()) return 85;
                 return 0;
             }
-            if (!step && contains("\"button\":\"left\"")) return controllers();
-            if (!step && contains("\"button\":\"up\"")) return connectivity();
-            if (!step && contains("\"button\":\"down\"")) return games();
-            if (!step && contains("\"button\":\"l\"")) return preferences();
-            if (!step && contains("\"button\":\"r\"")) return views();
-            if (!step && contains("\"button\":\"back\"")) return library();
-            if (!step && contains("\"button\":\"start\"")) return commands();
-            if (!step && contains("\"button\":\"guide\"")) return measurements();
-            if (!step && contains("\"button\":\"leftstick\"")) return manager();
-            if (!step && contains("\"button\":\"scanDenied\"")) return discovery(1, 0);
-            if (!step && contains("\"button\":\"scan\"")) return discovery(0, 0);
-            if (!step && contains("\"button\":\"stopScan\"")) return discovery(0, 1);
-            if (!step && contains("\"button\":\"stopTest\"")) return stop_measurement();
-            if (!step && contains("\"button\":\"playback\"")) return playback();
-            if (step == 0 && contains("\"button\":\"south\"")) {
-                if (!SAVE("1", "192.0.2.5", "", NEW)) return 44;
-                step = 1;
-            } else if (step == 5 && contains("\"button\":\"east\"")) {
-                if (!SAVE("5", HOST, "", NEW)) return 45;
-                step = 6;
-            } else if (step >= 6 && step <= 8 && !west && contains("\"button\":\"west\"")) {
-                west = 1;
-                if (step == 8) {
-                    if (!SAVE("7", HOST, "", "{\"kbps\":23000}")) return 46;
-                    step = 9;
-                }
-            } else if (step == 9 && contains("\"button\":\"north\"")) {
-                /* Leave the last request awaiting consent. The host must
-                 * revoke it and dismiss the modal window on worker exit. */
-                return 0;
-            } else return 47;
-            continue;
+            if (contains("\"button\":\"left\"")) return controllers();
+            if (contains("\"button\":\"up\"")) return connectivity();
+            if (contains("\"button\":\"down\"")) return games();
+            if (contains("\"button\":\"l\"")) return preferences();
+            if (contains("\"button\":\"r\"")) return views();
+            if (contains("\"button\":\"back\"")) return library();
+            if (contains("\"button\":\"start\"")) return commands();
+            if (contains("\"button\":\"guide\"")) return measurements();
+            if (contains("\"button\":\"leftstick\"")) return manager();
+            if (contains("\"button\":\"scanDenied\"")) return discovery(1, 0);
+            if (contains("\"button\":\"scan\"")) return discovery(0, 0);
+            if (contains("\"button\":\"stopScan\"")) return discovery(0, 1);
+            if (contains("\"button\":\"stopTest\"")) return stop_measurement();
+            if (contains("\"button\":\"playback\"")) return playback();
+            if (!contains("\"button\":\"south\"")) return 43;
+            if (!SAVE("1", "192.0.2.5", "", NEW) || !REPLIED("1", "saveStream", "false") ||
+                !SAVE("2", HOST, "42", NEW) || !REPLIED("2", "saveStream", "false") ||
+                !SAVE("3", HOST, "", "{\"tracing\":false}") || !REPLIED("3", "saveStream", "false")) return 44;
+            if (!SAVE("4", HOST, "", NEW) || !REPLIED("4", "saveStream", "true") ||
+                !contains("\"kbps\":21000") || !REQUEST("5", "loadStream", "{\"ep\":\"" HOST "\",\"app\":\"\"}", "true") ||
+                !contains("\"kbps\":21000") || contains("tracing")) return 45;
+            if (!RPC("6", "forgetPc", EP)) return 46;
+            while (next_line()) {
+                if (contains("\"kind\":\"frame\"")) { if (!frame(0)) return 42; }
+                else if (contains("\"button\":\"north\"")) return 0;
+                else if (contains("launcher.reply/1")) return 47;
+            }
         }
-        if (!contains("\"op\":\"launcher.reply/1\"")) continue;
-        if (!contains("\"kind\":\"rpc\"") || contains("tracing")) return 48;
-        if (step >= 1 && step <= 4) {
-            if (!contains("\"ok\":false") || !contains("\"action\":\"saveStream\"")) return 49;
-            if (step == 1 && (!contains("\"seq\":1") || !SAVE("2", HOST, "42", NEW))) return 50;
-            if (step == 2 && (!contains("\"seq\":2") ||
-                !SAVE("3", HOST, "", "{\"tracing\":false}"))) return 51;
-            if (step == 3 && (!contains("\"seq\":3") || !SAVE("4", HOST, "", NEW))) return 52;
-            if (step == 4 && (!contains("\"seq\":4") || !contains("\"kbps\":18000"))) return 53;
-            ++step;
-        } else if (step == 6) {
-            if (!contains("\"seq\":5") || !contains("\"ok\":true") || !contains("\"kbps\":21000") ||
-                !RPC("6", "loadStream", "{\"ep\":\"" HOST "\",\"app\":\"\"}")) return 54;
-            step = 7;
-        } else if (step == 7) {
-            if (!contains("\"seq\":6") || !contains("\"ok\":true") ||
-                !contains("\"action\":\"loadStream\"") || !contains("\"kbps\":21000")) return 55;
-            if (west && !SAVE("7", HOST, "", "{\"kbps\":23000}")) return 46;
-            step = west ? 9 : 8;
-        } else return 56;
     }
     return 57;
 }

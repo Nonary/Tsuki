@@ -125,11 +125,8 @@ Window {
             if (initialState()) discovery.scan();
             break;
         case "stop": discovery.stop(); break;
-        case "decline":
-            if (scanned && !candidate && isolated) request("pair", ep, []);
-            break;
         case "pair":
-            if (scanned && !candidate && (!isolated || (rejected && refusals === 1)))
+            if (scanned && !candidate)
                 request("pair", ep, []);
             break;
         case "cancel":

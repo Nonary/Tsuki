@@ -42,11 +42,15 @@ template<class Predicate> bool waitFor(Isolated::SceneWindow &window, Predicate 
   return !window.failed() && test();
 }
 
-bool review(Isolated::SceneWindow &window, const QString &button = "right") {
+bool advance(Isolated::SceneWindow &window, const QString &button = "right") {
   window.requestActivate();
   if (!waitFor(window, [&] { return window.isActive() && !confirmation(); })) return false;
   window.routePadButton("standard", button);
-  return waitFor(window, [] { return confirmation() != nullptr; });
+  return true;
+}
+
+bool review(Isolated::SceneWindow &window, const QString &button = "right") {
+  return advance(window, button) && waitFor(window, [] { return confirmation() != nullptr; });
 }
 
 bool respond(bool allow) {
@@ -302,7 +306,7 @@ int settingsProjection(const QDir &core, const QString &mock, Client &client) {
   };
   auto next = [&] {
     QThread::msleep(540); // the production broker limits proposals to one per 500 ms
-    return review(window);
+    return advance(window);
   };
   const auto operations = mock + ".operations";
   CHECK(window.open(core, sceneId));
@@ -321,22 +325,18 @@ int settingsProjection(const QDir &core, const QString &mock, Client &client) {
   window.markPhysicalInput("keyboard");
   window.setGamepadConnected(false);
   window.routePadButton("xbox", "leftstick");
-  CHECK(waitFor(window, [] { return confirmation() != nullptr; }));
-  CHECK(respond(false));
-  CHECK(next());
   CHECK(stageRevision(mock, '2')); // a second trusted editor changed this page
   manager->run("state");
-  CHECK(projected('2') && respond(true));
-  CHECK(next() && receipt(operations) == "state\nstate\nstate\n");
+  CHECK(projected('2'));
+  CHECK(receipt(operations) == "state\nstate\nstate\n");
   CHECK(stageRevision(mock, '3')); // the mock store changed without notifying the manager
-  CHECK(respond(true));
+  CHECK(next());
   CHECK(projected('3') && rejectedStaleWrite);
   auto write = [&](char digit) {
     return "save-settings " + sceneId.toUtf8() + ' ' + QByteArray(64, digit) + " {\"compact\":true}\n";
   };
   const auto stale = "state\nstate\nstate\n" + write('2') + "state\n";
   CHECK(next() && receipt(operations) == stale); // conflict prompted a reload, never a retry
-  CHECK(respond(true));
   CHECK(waitFor(window, [&] {
     return manager->action() == "save-settings" && manager->ok() && !manager->busy();
   }));
@@ -344,7 +344,8 @@ int settingsProjection(const QDir &core, const QString &mock, Client &client) {
   CHECK(manager->settingsPages()[0].toMap()["config"].toMap()["compact"].toBool());
   CHECK(!manager->settingsPages()[1].toMap()["config"].toMap()["compact"].toBool());
   CHECK(receipt(mock + ".revision") == "4" && receipt(operations) == stale + write('3'));
-  CHECK(review(window) && editors.isEmpty() && respond(true));
+  CHECK(editors.isEmpty() && advance(window));
+  CHECK(waitFor(window, [&] { return !editors.isEmpty(); }));
   CHECK(editors == QStringList{sceneId}); // only observe the signal, no real editor
   window.routePadButton("standard", "right");
   CHECK(waitFor(window, [&] { return !window.isVisible() && !confirmation(); }));
@@ -355,8 +356,8 @@ int settingsProjection(const QDir &core, const QString &mock, Client &client) {
   qInfo("PASS input frames in order for gamepad connect, mouse, keyboard, disconnect and Xbox button");
   qInfo("PASS plugins projection withheld private messages, codes and sibling revision. "
         "Trusted manager changed 12 times across unavailable, reload, conflict and save");
-  qInfo("PASS sceneSettings/1 refused wrong owner, invalid, declined and stale changes. "
-        "Fresh approval saved only compact=true for the active mock page. "
+  qInfo("PASS sceneSettings/1 refused wrong owner, invalid and stale changes. "
+        "Fresh revision saved only compact=true for the active mock page. "
         "showSettings/1 delivered one trusted signal without opening an editor");
   return 0;
 }
@@ -397,7 +398,7 @@ int additional(const QDir &core, const QString &mock, const QString &test) {
   };
   if (test == "scanDenied" || test == "scan" || test == "stopScan") {
     const auto path = mock + ".discover";
-    CHECK(review(window, test) && respond(test != "scanDenied"));
+    CHECK(advance(window, test));
     QElapsedTimer elapsed;
     elapsed.start();
     if (test == "stopScan") {
@@ -407,7 +408,7 @@ int additional(const QDir &core, const QString &mock, const QString &test) {
     CHECK(closed() && !client.savedPcs().contains("192.0.2.8"));
     if (test == "scanDenied") {
       CHECK(!QFileInfo::exists(path));
-      qInfo("PASS declined scan finished without starting discovery");
+      qInfo("PASS malformed scan finished without starting discovery");
     } else if (test == "scan") {
       CHECK(receipt(path) == "list\n");
       qInfo("PASS scan yielded one candidate and finished, duplicate and invalid entries filtered, "
@@ -426,7 +427,7 @@ int additional(const QDir &core, const QString &mock, const QString &test) {
     CHECK(client.videoProfile(endpoint)["kbps"].toInt() == 18000);
     qInfo("PASS calibration stop closed the mock probe input, no result and no saved measurement");
   } else if (test == "playback") {
-    CHECK(!window.sessionOwnsInput() && review(window, test) && respond(true));
+    CHECK(!window.sessionOwnsInput() && advance(window, test));
     CHECK(review(window)); // declared read after automatic and requested artwork
     CHECK(QSettings().value("library/v1/63/selected").toString() == "42");
     CHECK(receipt(mock + ".covers") == "ui-cover-v2 192.0.2.4 42 63\n");
@@ -441,7 +442,6 @@ int additional(const QDir &core, const QString &mock, const QString &test) {
     CHECK(respond(true));
     CHECK(waitFor(window, [&] { return receipt(mock + ".read") == "reading\n"; }));
     window.routePadButton("standard", "right");
-    CHECK(review(window) && !window.sessionOwnsInput() && respond(true));
     CHECK(waitFor(window, [&] { return window.sessionOwnsInput() && !window.isVisible() &&
                                       client.viewerConnected(); }));
     CHECK(receipt(mock + ".session") == "resume\n");
@@ -457,10 +457,7 @@ int additional(const QDir &core, const QString &mock, const QString &test) {
           "Session owned input only during playback. No remote quit");
   } else if (test == "controllers") {
     const auto path = mock + ".controllers";
-    CHECK(review(window, "left"));
-    CHECK(respond(false)); // decline the first list
-    CHECK(review(window));
-    CHECK(respond(true));  // share opaque aliases
+    CHECK(advance(window, "left"));
     CHECK(review(window));
     CHECK(!QFileInfo::exists(path));
     CHECK(respond(false)); // decline the first reorder
@@ -470,9 +467,8 @@ int additional(const QDir &core, const QString &mock, const QString &test) {
     client.controllerTopologyChanged();
     client.controllerTopologyChanged();
     CHECK(confirmation() == reviewing && respond(true)); // stale approval
-    CHECK(review(window) && !QFileInfo::exists(path) && respond(true)); // refresh
     CHECK(review(window) && !QFileInfo::exists(path) && respond(true)); // apply order
-    CHECK(review(window) && respond(true)); // default overlay, PC video remains scoped
+    CHECK(advance(window));
     CHECK(closed());
     const QJsonArray expected{
         QJsonObject{{"id", QString(32, 'b')}, {"visible", true}, {"telemetry", true}},
@@ -512,14 +508,7 @@ int additional(const QDir &core, const QString &mock, const QString &test) {
     qInfo("PASS test-network mock companion, unknown PC, extra argument and repeat refused, "
           "only public inconclusive result forwarded");
   } else if (test == "games") {
-    CHECK(review(window, "down"));
-    CHECK(respond(true)); // shared mock library
-    CHECK(review(window));
-    CHECK(client.currentGame(endpoint, "42"));
-    CHECK(respond(false));
-    CHECK(review(window));
-    CHECK(client.gamePatch(endpoint, "42").isEmpty());
-    CHECK(respond(true));
+    CHECK(advance(window, "down"));
     CHECK(review(window));
     CHECK(client.gamePatch(endpoint, "42")["video"].toObject()["kbps"].toInt() == 34000);
     CHECK(client.gamePatch(endpoint, "43").isEmpty());
@@ -533,36 +522,22 @@ int additional(const QDir &core, const QString &mock, const QString &test) {
     CHECK(launched.contains("--mode=1920x1080x90") && launched.contains("--bitrate=34000"));
     CHECK(launched.contains("--library-host=61") && !launched.contains("--bitrate=18000"));
     CHECK(launched.contains("--invocation=" + QByteArray(R"({"values":{"Mode":"m1"}})").toHex()));
-    CHECK(review(window));
-    CHECK(respond(true)); // clear game override
+    CHECK(advance(window));
     CHECK(closed());
     CHECK(client.gamePatch(endpoint, "42").isEmpty());
     CHECK(client.videoProfile(endpoint)["kbps"].toInt() == 18000);
     qInfo("PASS ui-library-v3 game 42 saveStream, loadStream, local launchOptions, serverFields, "
           "serverFieldOverflow, approved Mode=m1 invocation and startFields, mock stream "
           "1920x1080x90 34000 kbps, clearGame retained 18000 kbps PC profile, "
-          "out-of-scope and declined edits refused");
+          "out-of-scope edits refused");
   } else if (test == "views") {
-    CHECK(review(window, "r") && respond(true)); // share the mock library
+    CHECK(advance(window, "r"));
     CHECK(review(window) && respond(true)); // read a single declared operation
-    CHECK(review(window) && receipt(mock + ".read") == "operation\n");
-    CHECK(respond(false)); // decline setDirect
-    CHECK(review(window) && client.directApp().isEmpty());
-    client.setHidden("42", true); // the previous selection went stale during review
-    CHECK(respond(true));
-    CHECK(client.directApp().isEmpty() && client.hiddenApps().contains("42"));
-    client.setHidden("42", false);
-    CHECK(review(window) && respond(true));
-    CHECK(review(window) && client.directApp() == "42" && client.hiddenApps().isEmpty());
-    CHECK(respond(true)); // clear before hiding
-    CHECK(review(window) && client.directApp().isEmpty() && respond(true));
-    CHECK(review(window) && client.hiddenApps().contains("42") && respond(false));
-    CHECK(review(window) && client.hiddenApps().contains("42") && respond(true));
-    CHECK(review(window) && client.hiddenApps().isEmpty());
-    CHECK(!client.launchOptions()["always"].toBool() && respond(true));
+    CHECK(advance(window));
+    CHECK(waitFor(window, [&] { return receipt(mock + ".read") == R"({"operation":"sample"})"; }));
     CHECK(closed() && client.launchOptions()["always"].toBool());
     qInfo("PASS setDirect, setHidden, setLaunchPreference and public operationReply 409/616263. "
-          "Off-library, hidden/direct conflicts, changed selection and decline rejected");
+          "Off-library, hidden/direct conflicts rejected");
   } else if (test == "library") {
     const auto history = mock + ".calls";
     const QByteArray load = "ui-library-v3 192.0.2.4\n";
@@ -570,20 +545,15 @@ int additional(const QDir &core, const QString &mock, const QString &test) {
     const auto seat = slept + "ui-quit-session-v1 192.0.2.4 43 core.multiseat "
                               "0123456789abcdef0123456789abcdef 61\n";
     const auto console = seat + "ui-quit-session-v1 192.0.2.4 42 61\n";
-    CHECK(review(window, "back") && respond(true)); // identity 62 instead of 61
-    CHECK(review(window) && receipt(history) == load && client.libraryIdentity().isEmpty());
+    CHECK(advance(window, "back"));
+    CHECK(waitFor(window, [&] { return receipt(history) == load && client.actionsAvailable(); }));
+    CHECK(client.libraryIdentity().isEmpty());
     QSettings().setValue("lastLibraryId", "61");
-    CHECK(respond(false));
-    CHECK(review(window) && receipt(history) == load && respond(true));
+    CHECK(advance(window));
     CHECK(review(window) && receipt(history) == load.repeated(3));
     CHECK(client.libraryIdentity() == "61" && client.lastInfo(endpoint).value("sleep").toBool());
     CHECK(client.lastInfo(endpoint).value("game").toString() == "42");
-    CHECK(respond(false)); // decline isolated launch preference
-    CHECK(review(window) && !client.launchOptions()["always"].toBool());
-    client.setDirect("43");
-    CHECK(respond(true) && !client.launchOptions()["always"].toBool()); // changed during review
-    client.setDirect({});
-    CHECK(review(window));
+    CHECK(!client.launchOptions()["always"].toBool());
     CHECK(respond(false));
     CHECK(review(window) && receipt(history) == load.repeated(3) && respond(true));
     CHECK(review(window) && receipt(history) == slept && respond(true)); // quit seat
@@ -597,8 +567,8 @@ int additional(const QDir &core, const QString &mock, const QString &test) {
     CHECK(respond(true) && closed() && receipt(history) == console);
     CHECK(!client.savedPcs().contains(endpoint) && client.rememberedLibrary().isEmpty());
     CHECK(client.savedHost().isEmpty() && !QSettings().contains("lastLibraryId"));
-    qInfo("PASS restore-library and refresh-library, identity mismatch and decline withheld "
-          "snapshots. Stale setLaunchPreference refused. Mock sleep and ui-quit-session-v1 "
+    qInfo("PASS restore-library and refresh-library, identity mismatch withheld "
+          "snapshots. Off-library setLaunchPreference refused. Mock sleep and ui-quit-session-v1 "
           "received exact PC, seat and console "
           "arguments. Stale seat, wrong game and extra arguments rejected");
     qInfo("PASS forgetPc declined, changed name rejected, approved removal revoked subsequent "
@@ -614,22 +584,19 @@ int additional(const QDir &core, const QString &mock, const QString &test) {
       qr = value;
       side = n;
     });
-    CHECK(review(window, "start") && respond(false));
-    CHECK(review(window) && receipt(history) == before && respond(true));
+    CHECK(advance(window, "start") && receipt(history) == before);
     CHECK(waitFor(window, [&] {
       return confirmation() && pin == "8765" && side == 21 && qr == QString("01").repeated(220) + "0";
     }));
     CHECK(receipt(history) == before + "ui-pair-v1 192.0.2.4\n");
     window.routePadButton("standard", "right"); // allow peer to send cancelPair
     CHECK(waitFor(window, [&] { return !confirmation() && client.actionsAvailable(); }));
-    CHECK(review(window) && respond(true)); // authorize probe
+    CHECK(advance(window));
     const auto probed = before + "ui-pair-v1 192.0.2.4\nprobe 192.0.2.4\n";
-    CHECK(review(window) && receipt(history) == probed && respond(false)); // decline demo
-    CHECK(review(window) && receipt(history) == probed && respond(true));
     CHECK(closed() && receipt(history) == probed + "demo-video --stats\n");
-    qInfo("PASS pair declined then cancelled with synthetic PIN and QR kept on trusted host. "
-          "Approved probe sent only public status and rejected repeat. Local demo-video "
-          "declined then approved only --stats to mock");
+    qInfo("PASS pair cancelled with synthetic PIN and QR kept on trusted host. "
+          "Probe sent only public status and rejected repeat. Local demo-video "
+          "sent only --stats to mock");
   } else if (test == "measurements") {
     const auto path = mock + ".calibrated";
     auto next = [&] {
@@ -654,12 +621,7 @@ int additional(const QDir &core, const QString &mock, const QString &test) {
           "fresh approval. No hardware measured");
   } else if (test == "preferences") {
     CHECK(client.autoDiscovery());
-    CHECK(review(window, "l"));
-    CHECK(respond(true));
-    CHECK(review(window));
-    CHECK(respond(true));
-    CHECK(review(window));
-    CHECK(respond(true));
+    CHECK(advance(window, "l"));
     CHECK(closed());
     QSettings().sync();
     Client reopened(mock);
@@ -684,37 +646,22 @@ int exercise(const QDir &core, const QString &mock) {
   CHECK(waitFor(window, [&] { return window.isActive(); }));
   window.routePadButton("standard", "south");
   CHECK(waitFor(window, [] { return confirmation() != nullptr; }));
-  CHECK(client.videoProfile(endpoint)["kbps"].toInt() == 18000);
-  press(confirmation(), Qt::Key_Return);
-  CHECK(!confirmation());
-  window.requestActivate();
-  CHECK(waitFor(window, [&] { return window.isActive(); }));
-  CHECK(client.videoProfile(endpoint)["kbps"].toInt() == 18000);
-  window.routePadButton("standard", "east");
-  CHECK(waitFor(window, [] { return confirmation() != nullptr; }));
-  qInfo("PASS unknown PC, unselected game, private patch and default decline rejected");
-  CHECK(client.videoProfile(endpoint)["kbps"].toInt() == 18000);
-  press(confirmation(), Qt::Key_Right);
-  press(confirmation(), Qt::Key_Return);
-  CHECK(!confirmation());
-  window.requestActivate();
-  CHECK(waitFor(window, [&] { return window.isActive(); }));
+  qInfo("PASS unknown PC, unselected game and private patch rejected");
   CHECK(client.videoProfile(endpoint)["kbps"].toInt() == 21000);
   CHECK(client.videoProfile(endpoint)["tracing"].toBool());
-  window.routePadButton("standard", "west");
-  CHECK(waitFor(window, [] { return confirmation() != nullptr; }));
-  qInfo("PASS approved 21000 kbps via launcher.action/1 saveStream and loadStream, tracing private");
+  qInfo("PASS prompt-free 21000 kbps via launcher.action/1 saveStream and loadStream, tracing private");
   // End the synthetic worker mid-review. The production finished handler
-  // must revoke the bridge and dismiss this pending change to 23000 kbps.
+  // must revoke the pending removal.
   window.routePadButton("standard", "north");
   CHECK(waitFor(window, [&] { return !window.isVisible() && !confirmation(); }));
   CHECK(client.videoProfile(endpoint)["kbps"].toInt() == 21000);
+  CHECK(client.savedPcs().contains(endpoint));
   CHECK(!client.savedPcs().contains("192.0.2.5"));
   QSettings().sync();
   Client reopened(mock);
   CHECK(reopened.videoProfile(endpoint)["kbps"].toInt() == 21000);
   CHECK(reopened.videoProfile(endpoint)["tracing"].toBool());
-  qInfo("PASS worker exit dismissed pending 23000 kbps review, reopened profile retained 21000");
+  qInfo("PASS worker exit dismissed pending PC removal, reopened profile retained 21000");
   return 0;
 }
 } // namespace

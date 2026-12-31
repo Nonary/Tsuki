@@ -58,11 +58,11 @@ are saved by the companion backend, not in the launcher’s session. No module f
 key files are needed. See [installing a release](../../docs/plugins.md#install-a-release), [Multiseat](../../docs/plugins.md#multiseat) and [storage and trust](../../docs/plugins.md#storage-and-portability).
 
 In the sandboxed launcher, use **About → Manage Tsuki and module updates** or
-**Plugins → Install or manage plugins** and confirm the switch to the built-in
+**Plugins → Install or manage plugins** to switch to the built-in
 launcher. This keeps installation and permission decisions outside the scene.
 **F10** also opens the built-in launcher without disabling the sandbox.
 
-**Ctrl+Shift+P** opens the host's plugin settings editor. Run `UI\Tsuki.exe --plugin-settings [ID]` to use it independently of the launcher scene. Isolated scenes can request the editor with `backend.plugins.showSettings()` or focus a visible core page by passing its ID. Each request needs confirmation in Tsuki. Trusted native scenes can also read [portable settings pages](../../docs/plugin-protocol.md#portable-plugin-settings) to build their own forms.
+**Ctrl+Shift+P** opens the host's plugin settings editor. Run `UI\Tsuki.exe --plugin-settings [ID]` to use it independently of the launcher scene. Isolated scenes can request the editor with `backend.plugins.showSettings()` or focus a visible core page by passing its ID. Trusted native scenes can also read [portable settings pages](../../docs/plugin-protocol.md#portable-plugin-settings) to build their own forms.
 
 Use `ui\windows\install-rebuild.ps1 -StageOnly` from a Windows release workspace to test the selected bindings, backend, scene and embedded editor in a temporary package. This leaves the installed launcher and shortcut alone.
 
@@ -321,7 +321,7 @@ With isolation on, stock Tsuki uses the compiled controls and a checked layout
 from the launcher provider. Ordinary actions in these controls do not need
 external scene approval. Use `--isolated-launcher` on Linux or Windows to run
 a verified stock replacement in the offscreen worker instead. External scenes
-still use the separate request window described below.
+use the same validated launcher actions without a prompt for every click.
 
 If a protocol update requests new outbound access, automatic installation pauses
 for that module. Open **Settings → About**, select the module and review the
@@ -339,23 +339,26 @@ On Linux and Windows the [display worker](isolated/worker.cpp) runs the selected
 external scene offscreen. The launcher sends focused input and receives
 software-rendered frames up to 1920 × 1080. The [host bridge](isolated/hostbridge.h)
 keeps pairing PINs, streaming credentials, device handles and the display in
-Tsuki. Confirm sharing a PC's library, pairing and starting or stopping a game
-in the separate Tsuki request window. Controller users can move from Cancel
-to Allow with the D-pad and press the bottom face button. Command-line and
-Amaterasu service requests always use the compiled scene while isolated.
+Tsuki. A focused replacement launcher can open a known library, start pairing,
+launch a validated game or play the local demo without an extra Allow dialog.
+Tsuki displays the pairing PIN and QR code itself. The PC still has to approve
+pairing. Forgetting a PC, putting it to sleep, quitting a remote game, sending
+custom protocol values and enabling background gamepad input still require
+confirmation. Command-line and Amaterasu service requests always use the
+compiled scene while isolated.
 
-**Persistent settings.** The app reviews stream defaults, saved-PC profiles,
-per-game overrides, paired PC calibration and controller changes. It also
-reviews changes to PC names, discovery, hidden games, direct launch and
-session preferences. Library access includes remembering the selected game.
+**Persistent settings.** Stream defaults, saved-PC profiles, game overrides,
+controller order and visibility, PC names, discovery, hidden games, direct launch
+and session preferences are validated without a separate permission dialog.
+Calibration tests and applying measurements still require confirmation.
 Game overrides follow the authenticated library identity and the exact app ID.
 After changing a controller list, use the new IDs returned by the app.
-When a connection changes, Tsuki expires all aliases in the approved list
+When a connection changes, Tsuki expires all aliases in the current list
 and sends one notification after any pending action. A stale edit cannot
 be submitted even if the number of connected devices stays the same.
-Opening a new list requires another approval. The launcher relies on
+Refreshing the list needs no approval. The launcher relies on
 existing navigation samples and does not poll the companion for devices.
-Sensor and feedback sharing requires an eligible device and separate approval
+Enabling sensor and feedback sharing requires an eligible device and separate approval
 for the selected provider. See the [controller launcher](../../examples/providers/controller-launcher/).
 
 **Network and resources.** Wake uses a saved PC with a valid remembered
@@ -377,8 +380,8 @@ The worker's `launcherPreferences.restrictedScene` is true. Session plugin
 identifiers, names and revisions stay with the trusted app, along with the
 sandbox, local-filter GPU and guest administrator switches.
 The active packaged launcher can also submit its own [settings page](../../examples/providers/README.md#swap-the-ui)
-for approval. The app validates the supplied revision, reviews the exact
-overrides and resets, and rechecks the page with the companion. Only the
+without a separate prompt. Tsuki validates the overrides and resets, and the
+companion rechecks ownership and revision before saving. Only the
 trusted application can change other providers or manage installations.
 
 Linux uses Bubblewrap with the SDK process filter. It needs Python 3,
