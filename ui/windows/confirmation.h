@@ -25,17 +25,18 @@ struct ApprovalLayout {
 
   static ApprovalLayout fit(const QString &question, QSize available) {
     const int w = qMin(720, available.width() - 32);
-    // Both buttons span 336 pixels, with the same margins as the text.
-    if (w < 336 + 56) return {};
     for (int pixels = 18; pixels >= 14; --pixels) {
       ApprovalLayout layout;
       layout.pixels = pixels;
-      if (pixels == 14) layout.margin = 8;
+      // The button row spans 336 pixels. A narrow display can need
+      // compact margins even when the full-size text fits.
+      if (pixels == 14 || layout.textArea({w, 0}).width() < 336) layout.margin = 8;
       QFont font;
       font.setPixelSize(pixels);
       const QFontMetrics metrics(font);
       const auto margins = layout.insets();
       const int width = w - margins.left() - margins.right();
+      if (width < 336) return {};
       const QRect area(0, 0, width - 8, 1024);
       auto bounds = metrics.boundingRect(area, layout.flags, question);
       if (bounds.width() > width) {

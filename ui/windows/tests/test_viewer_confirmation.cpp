@@ -52,7 +52,8 @@ private slots:
         "actions only while its menu has focus and read plugin settings (video-filter/1 / brightness, "
         "video-pacing/1 / pacing, video-draw/1 / debanding, video-draw/1 / dithering) during playback?\n"
         "Remember this approval for this plugin and game.");
-    for (QSize available : {QSize(1280, 720), QSize(683, 384), QSize(640, 360), QSize(480, 320)}) {
+    for (QSize available : {QSize(1280, 720), QSize(683, 384), QSize(640, 360), QSize(480, 320),
+                            QSize(400, 400)}) {
       const auto fit = Isolated::ApprovalLayout::fit(question, available);
       QVERIFY(fit.size.isValid());
       QVERIFY(fit.pixels >= 14 && fit.pixels <= 18);
@@ -62,9 +63,17 @@ private slots:
       QFont font;
       font.setPixelSize(fit.pixels);
       const QRect area = fit.textArea(fit.size);
+      QVERIFY(area.width() >= 336);
       QVERIFY(area.bottom() < fit.size.height() - fit.margin - 44);
       QVERIFY(area.contains(QFontMetrics(font).boundingRect(area, fit.flags, question)));
     }
+    // At 200% scaling the available width can require compact margins
+    // even for a short question that still fits at full font size.
+    const auto compact = Isolated::ApprovalLayout::fit("Disconnect the viewer?", {400, 400});
+    QVERIFY(compact.size.isValid());
+    QCOMPARE(compact.pixels, 18);
+    QVERIFY(compact.textArea(compact.size).width() >= 336);
+    QVERIFY(!Isolated::ApprovalLayout::fit("Allow?", {391, 400}).size.isValid());
     QVERIFY(!Isolated::ApprovalLayout::fit(question, {320, 240}).size.isValid());
     QVERIFY(!Isolated::ApprovalLayout::fit(QString(4096, 'x'), {640, 360}).size.isValid());
   }
