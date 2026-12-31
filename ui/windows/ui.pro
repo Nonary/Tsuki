@@ -7,7 +7,7 @@ HEADERS += confirmation.h streamcontrols.h viewerhost.h launcherbroker.h launche
 win32:DEFINES += TSUKI_ISOLATED_WINDOWS_LAUNCHER
 linux|win32 {
     win32:LIBS += -ladvapi32
-    HEADERS += isolated/hostbridge.h isolated/calibrationhost.h \
+    HEADERS += isolated/hostbridge.h isolated/calibrationhost.h isolated/launchertools.h \
                isolated/workerbridge.h isolated/scene.h
     SOURCES += isolated/scene.cpp isolated/worker.cpp
 }

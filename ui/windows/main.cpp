@@ -27,12 +27,14 @@ using StreamingQt::CoreUpdates;
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QWindow>
+#include <functional>
 #include <memory>
 #include "launcherbroker.h"
 #include "launchercontrollers.h"
 #include "viewerhost.h"
 #if defined(Q_OS_LINUX) || defined(TSUKI_ISOLATED_WINDOWS_LAUNCHER)
 #include "isolated/scene.h"
+#include "isolated/launchertools.h"
 #endif
 
 using StreamingQt::Artwork;
@@ -43,7 +45,8 @@ using StreamingQt::LauncherPlugins;
 #define TSUKI_UPDATE_REPO "Nonary/Tsuki"
 #endif
 
-static int runLauncher(LauncherApplication &a, Client &c, const QString &backend = {}, bool smoke = false) {
+static int runLauncher(LauncherApplication &a, Client &c, const QString &backend = {}, bool smoke = false,
+                       std::function<void()> openTools = {}) {
   StreamingQt::LauncherInput::PadDevices devices(coreSandboxActive() ? QString{} : backend);
   StreamingQt::LauncherInput::PadRouter router;
   StreamingQt::LauncherInput::ControllerTopology topology;
@@ -95,6 +98,12 @@ static int runLauncher(LauncherApplication &a, Client &c, const QString &backend
       const auto raw = devices.samples();
       if (topology.changed(raw)) c.controllerTopologyChanged();
       samples = order.filter(raw);
+    }
+    if (enabled && openTools && window == a.launcher &&
+        devices.localShortcut(samples) == StreamingQt::LauncherInput::LocalShortcut::Tools) {
+      router.update(nullptr, {}, false);
+      openTools();
+      return;
     }
     if (inspection.update(focus, samples, enabled)) {
       router.update(nullptr, {}, false);
@@ -336,9 +345,18 @@ int main(int argc, char **argv) {
         c.setLauncherBinding(id);
         QQmlEngine editor;
         PluginSettingsHost settings(editor, *c.plugins());
+        Isolated::LauncherTools tools(editor, window, c, updates);
+        const auto openTools = [&] {
+          if (window.failed()) return;
+          if (auto *panel = tools.open()) a.settings = panel;
+        };
+        QShortcut localTools(QKeySequence(Qt::Key_F9), &window);
+        localTools.setAutoRepeat(false);
+        QObject::connect(&localTools, &QShortcut::activated, &window, openTools);
         QObject::connect(c.plugins(), &LauncherPlugins::settingsRequested, &editor,
                          [&](const QString &id) {
-                           if (window.isVisible() && !window.failed() && !window.sessionOwnsInput())
+                           if (window.isVisible() && !window.failed() && !window.sessionOwnsInput() &&
+                               !tools.visible())
                              a.settings = settings.open(&window, id);
                          }, Qt::QueuedConnection);
         QShortcut shortcut(QKeySequence("Ctrl+Shift+P"), &window);
@@ -358,14 +376,14 @@ int main(int argc, char **argv) {
           recover = true;
           a.exit(0);
         });
-        QObject::connect(&updates, &LauncherUpdates::changed, &window, [&] {
-          if (updates.state() == LauncherUpdates::Available)
-            window.setTitle(QObject::tr("Tsuki %1 available · F10 for updates").arg(updates.pendingVersion()));
+        QObject::connect(&updates, &LauncherUpdates::changed, &window, [&, title = window.title()] {
+          window.setTitle(updates.state() == LauncherUpdates::Available ?
+              QObject::tr("Tsuki %1 available · F9 for updates").arg(updates.pendingVersion()) : title);
         });
         window.present();
         updates.start();
         startUpdates();
-        const int result = runLauncher(a, c, launcherBackendPath(), smoke);
+        const int result = runLauncher(a, c, launcherBackendPath(), smoke, openTools);
         c.setLauncherBinding({});
         if (!recover && !window.failed()) return result;
       }

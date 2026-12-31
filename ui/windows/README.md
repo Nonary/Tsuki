@@ -411,9 +411,24 @@ endpoint reports only unverified pairing and game activity. The [public protocol
 also covers declared paired reads and stream fields. The host re-encodes
 cover thumbnails and sends rounded display rates for the FPS presets.
 
-**Application controls.** Use **Ctrl+Shift+P** for the trusted plugin editor
-and **F10** for the compiled launcher, updates, rollback and diagnostics
-exports. Isolated scenes can preview core settings and remember their own
+**Application controls.** In an isolated launcher, use **F9** or
+**Start+Back+Y** (the north face button on Xbox) to open **Launcher tools**
+without leaving the current scene. Use the D-pad or arrow keys to select
+an action, **A** or **Enter** to use it, and **B** or **Esc** to return.
+The shortcut uses the bundled SDL3 input adapter.
+
+* Open the trusted plugin editor, check for Tsuki updates or open a release
+  page, the setup guide or community page in your browser.
+* Turn frame recording on or off for the current authenticated PC. With no
+  active library, this changes the default for PCs without saved video
+  settings. The preference applies on the next stream, including resumes.
+* Export the latest recording as a ZIP or open the diagnostics folder.
+  Review hardware and connection details before sharing the file. The scene
+  receives no recording setting, directory, archive or browser control.
+
+**Ctrl+Shift+P** opens the trusted plugin editor directly. **F10** switches
+to the compiled launcher for recovery and rollback. Isolated scenes can
+preview core settings and remember their own
 language, window mode, controller fullscreen preference, reduced motion and
 integer interface size (80–150 percent). The host owns the visible window.
 Changing its mode after startup needs a recent gesture in the focused

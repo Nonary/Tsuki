@@ -176,7 +176,7 @@ struct SceneWindow::Impl {
 
 SceneWindow::SceneWindow(Client &client, StreamingQt::Discovery &discovery, bool smoke)
     : scene(std::make_unique<Impl>(*this, client, discovery, smoke)) {
-  setTitle(tr("Tsuki · Sandboxed launcher"));
+  setTitle(tr("Tsuki · Sandboxed launcher · F9 for tools · F10 for built-in settings"));
   setMinimumSize({640, 360});
   resize(1280, 720);
 }

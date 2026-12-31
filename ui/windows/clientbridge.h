@@ -186,6 +186,9 @@ private:
       return prefs.value(settingsKey({}, name), fallback);
     return prefs.value(key, fallback);
   }
+  bool recordPresentation(const QString &endpoint) const override {
+    return QJsonValue::fromVariant(videoProfile(endpoint).value("tracing")).toBool();
+  }
   bool saveCalibration(const QString &ep, QVariantMap fields) override {
     const auto key = settingsKey(ep, "video-v1");
     if (ep.isEmpty() || key.isEmpty() || !idle())
@@ -227,6 +230,31 @@ public:
 
   bool currentLibrary(const QString &ep) const {
     return !launchContext().hosted && !ep.isEmpty() && libraryEndpoint() == ep && !libraryIdentity().isEmpty();
+  }
+  // The trusted window chooses the current library or the launcher defaults.
+  // A scene may neither read nor update recording through the profile API.
+  QString recordingScope() const {
+    return currentLibrary(libraryEndpoint()) ? libraryEndpoint() : QString{};
+  }
+  bool updateRecording(const QString &scope, bool expected, bool enabled) {
+    if (!actionsAvailable() || scope != recordingScope() || diagnosticsDir().isEmpty()) return false;
+    const auto key = settingsKey(scope, "video-v1");
+    if (key.isEmpty()) return false;
+    QSettings prefs;
+    prefs.setAtomicSyncRequired(true);
+    prefs.sync();
+    if (prefs.status() != QSettings::NoError) return false;
+    auto profile = readSetting(prefs, scope, "video-v1").toMap();
+    if (QJsonValue::fromVariant(profile.value("tracing")).toBool() != expected) return false;
+    const auto previous = prefs.value(key);
+    profile["tracing"] = enabled;
+    prefs.setValue(key, profile);
+    prefs.sync();
+    if (prefs.status() == QSettings::NoError) return true;
+    if (previous.isValid()) prefs.setValue(key, previous);
+    else prefs.remove(key);
+    prefs.sync();
+    return false;
   }
   bool currentGame(const QString &ep, const QString &app) const {
     static const QRegularExpression controls(R"([\p{C}\p{Zl}\p{Zp}])");

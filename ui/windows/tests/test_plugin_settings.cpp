@@ -95,6 +95,13 @@ private slots:
     QVERIFY2(manager.ok(), qPrintable(manager.message()));
     auto *w = qobject_cast<QQuickWindow *>(host.open(nullptr, id));
     QVERIFY(w);
+    // Escape must still dismiss the editor while the initial state is
+    // loading. Reopening before it finishes should start a fresh read.
+    QVERIFY(manager.busy());
+    QVERIFY(QMetaObject::invokeMethod(w, "cancel", Q_ARG(QVariant, QVariant(false))));
+    QVERIFY(!w->isVisible());
+    QVERIFY(!w->property("pending").toBool());
+    QCOMPARE(host.open(nullptr, id), w);
     QTRY_VERIFY(w->isActive() && !manager.busy());
     QVERIFY2(manager.ok(), qPrintable(manager.message()));
     auto focus = [&]() { return w->activeFocusItem() ? w->activeFocusItem()->objectName() : QString{}; };
