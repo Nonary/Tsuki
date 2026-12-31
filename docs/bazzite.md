@@ -6,9 +6,9 @@ This guide covers a native Tsuki client build on Bazzite. The repository does no
 
 The exercised configuration is x86-64 Bazzite 45 stable, KDE Kinoite with Plasma Wayland and the NVIDIA Open driver, on kernel `7.2.15-ogc1.1.fc45.x86_64`. Tsuki has been built and launched on this configuration, paired with Amaterasu, and used to display a 1080p60 H.264 stream. This does not qualify every Bazzite image, GPU, kernel, codec, audio profile or input device.
 
-## Dependencies and build
+## Dependencies, build and install
 
-Use the [Linux build runbook](linux-runbook.md) and the [SDK runtime prerequisites](https://github.com/Nonary/Streaming-SDK/blob/main/runtime/README.md#run-without-an-application-checkout). A native build needs Rust and Cargo, C/C++ compilers, CMake, pkg-config, Python 3, Qt 6 Quick/QML/Controls/SVG, SDL2 2.24 or newer, OpenGL/EGL, FFmpeg (`avcodec`, `avutil`, `swscale`), OpenSSL, Opus and FreeType. Wayland, ALSA and Vulkan development packages support their corresponding integrations. The worker sandbox needs Bubblewrap, libseccomp, working user namespaces and binutils.
+Use the [Linux build runbook](linux-runbook.md) and the [SDK runtime prerequisites](https://github.com/Nonary/Streaming-SDK/blob/main/runtime/README.md#run-without-an-application-checkout). The Rust backend needs Rust/Cargo, C and C++ compilers, CMake, pkg-config, Python 3, SDL2 2.24 or newer, OpenGL/EGL, FFmpeg (`avcodec`, `avutil`, `swscale`), OpenSSL, Opus and FreeType. The Qt launcher also needs Qt 6 Quick/QML/Controls/SVG, SDL3 and qmdnsengine built as a static library. Wayland, ALSA and Vulkan development packages support their corresponding integrations. At runtime, the worker sandbox needs Bubblewrap, libseccomp, working user namespaces and binutils.
 
 ```sh
 git clone --recurse-submodules https://github.com/Nonary/Tsuki.git
@@ -16,10 +16,29 @@ cd Tsuki
 cargo fetch --locked
 cargo fetch --manifest-path sdk/runtime/Cargo.toml --locked
 cargo build --workspace --locked --offline
-target/debug/tsuki-launcher
+
+git clone https://github.com/cgutman/qmdnsengine.git build/qmdnsengine/src
+git -C build/qmdnsengine/src checkout --detach 920c097ffa742e2968290f15d4dde6693aec02e5
+cmake -S build/qmdnsengine/src -B build/qmdnsengine/build \
+  -DBUILD_SHARED_LIBS=OFF -DCMAKE_INSTALL_PREFIX="$PWD/build/qmdnsengine/install"
+cmake --build build/qmdnsengine/build --parallel
+cmake --install build/qmdnsengine/build
+
+repo=$PWD
+mkdir -p build/bazzite/launcher
+(cd build/bazzite/launcher && \
+  qmake6 "$repo/ui/windows/ui.pro" MDNS_PREFIX="$repo/build/qmdnsengine/install" && \
+  make -j2)
+cp target/debug/tsuki build/bazzite/tsuki
+cp build/bazzite/launcher/tsuki-launcher build/bazzite/tsuki-launcher
+cp -a build/bazzite/launcher/core-plugins build/bazzite/core-plugins
+packaging/linux/stage-fedora-qt.sh build/bazzite
+python3 packaging/linux/install-user.py install build/bazzite
 ```
 
-Run from the checkout with `target/debug/tsuki-launcher`. This source-build route does not layer packages into the Bazzite deployment or install a system service. Optional Vulkan/PyroWave features have additional build dependencies; they are not required for the standard H.264 stream.
+Run the build commands in a Fedora 45 environment with those development dependencies. The two executable files and the launcher's `core-plugins/` directory must be together in the install input. `stage-fedora-qt.sh` copies the Qt 6 libraries, Wayland and SVG plugins, QML imports, Controls Basic style and installed Qt license files into the stage, then writes `qt.conf` for that private runtime. The installer copies these files beside the executables and uses them when launching the GUI.
+
+The installer places files in `~/.local/opt/tsuki`, adds `tsuki` and `tsuki-launcher` commands in `~/.local/bin`, and creates a desktop entry. The launcher sets `__NV_DISABLE_EXPLICIT_SYNC=1` by default for the tested NVIDIA setup and respects an existing value. This is a per-process user setting. The installer does not add an RPM, Flatpak, system service, driver, firewall rule or kernel module. Optional Vulkan/PyroWave features have additional build dependencies; they are not required for the standard H.264 stream.
 
 ## Connect and use
 
@@ -33,7 +52,7 @@ To stop, disconnect the stream in Tsuki, then exit the launcher. The app does no
 
 Tsuki is a client and does not claim the GameStream host ports or manage the virtual display driver. It can sit alongside Moonlight as a separate client. Each active stream uses host capacity and the selected client's input and audio settings.
 
-This source-build route installs no system files. To roll back, check out the previous Tsuki revision and rebuild it. To remove a development build, exit the launcher and remove its checkout or build directory. Tsuki's profile and pairing data are separate user data; removing the build does not reset them. The Amaterasu host, driver, pool and broker need their own rollback procedures.
+To remove this user install, exit Tsuki and run `~/.local/opt/tsuki/install-user.py uninstall`. The installer removes only its managed binaries, commands and desktop entry; settings and pairing data stay in the user's existing XDG directories. To update an install, run its uninstaller and install the newly built binaries. The Amaterasu host, driver, pool and broker are separate and are not changed by these client commands.
 
 ## Known limitations
 
