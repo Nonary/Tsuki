@@ -18,9 +18,14 @@ class StreamControls final : public QRasterWindow {
   StreamingQt::ViewerHost::Selection answer;
   int selected = 0, offset = 0, first = 0;
 
+  bool deviceList() const {
+    return !rows.isEmpty() && rows.first().kind == StreamingQt::ViewerControl::Device;
+  }
+  bool stacked() const { return deviceList() && width() < 520; }
   int margin() const { return width() < 520 ? 12 : 20; }
-  int rowHeight() const { return height() < 440 ? 36 : 46; }
-  int top() const { return height() < 360 ? 43 : 67; }
+  int rowHeight() const { return stacked() ? 58 : height() < 440 ? 36 : 46; }
+  // Keep the selected pad's power and sharing status visible at every size.
+  int top() const { return height() < 360 && !deviceList() ? 43 : 67; }
   int count() const { return qMax(1, (height() - top() - 70) / rowHeight()); }
   QRect rowRect(int i) const {
     return {margin(), top() + rowHeight() * (i - first), width() - margin() * 2, rowHeight() - 3};
@@ -74,12 +79,13 @@ class StreamControls final : public QRasterWindow {
     };
     const QColor white("#f5f9ff"), dim("#b2c4da"), accent("#7be2d6");
     const auto &item = rows.at(selected);
-    text({margin(), 6, width() - 2 * margin() - 72, 32}, tr("Stream controls"), white, 21, true);
+    text({margin(), 6, width() - 2 * margin() - 72, 32},
+         deviceList() ? tr("Controllers") : tr("Stream controls"), white, 21, true);
     text({width() - margin() - 72, 6, 72, 32},
          tr("%1 of %2").arg(selected + 1).arg(rows.size()), dim, 14, false, Qt::AlignRight);
     if (top() > 45)
       text({margin(), 36, width() - margin() * 2, 23},
-           item.owner.isEmpty() ? tr("Current game") : item.owner, dim, 14);
+           item.owner.isEmpty() ? tr("Current game") : item.owner, dim, stacked() ? 13 : 14);
     for (int i = first; i < rows.size() && i < first + count(); ++i) {
       const bool current = selected == i;
       const auto &row = rows.at(i);
@@ -88,30 +94,35 @@ class StreamControls final : public QRasterWindow {
       p.setPen(Qt::NoPen);
       p.setBrush(current ? QColor("#304b67") : QColor("#213043"));
       p.drawRoundedRect(rect, 5, 5);
-      const int right = qMin(rect.width() / 2, 220);
       const int pixels = width() < 520 ? 14 : 16;
-      text(rect.adjusted(10, 0, -right, 0), row.label, white, pixels, current);
+      const int right = qMin(rect.width() / 2, 220);
+      const auto label = stacked() ? rect.adjusted(10, 0, -10, -rect.height() / 2)
+                                   : rect.adjusted(10, 0, -right, 0);
+      text(label, row.label, white, pixels, current);
       if (row.kind == StreamingQt::ViewerControl::Guide) {
         text(rect.adjusted(rect.width() - right, 0, -10, 0), tr("Once"), accent,
              pixels, false, Qt::AlignCenter);
         continue;
       }
-      text(rect.adjusted(rect.width() - right + 30, 0, -30, 0), row.value(value),
+      const auto choices = stacked() ? rect.adjusted(0, rect.height() / 2, 0, 0)
+                                     : rect.adjusted(rect.width() - right, 0, 0, 0);
+      text(choices.adjusted(30, 0, -30, 0), row.value(value),
            current ? accent : dim, pixels, current, Qt::AlignCenter);
       if (current) {
         if (value > 0)
-          text(rect.adjusted(rect.width() - right + 6, 0, 0, 0), QStringLiteral("‹"), white, 24);
+          text(choices.adjusted(6, 0, 0, 0), QStringLiteral("‹"), white, 24);
         if (value < row.last)
-          text(rect.adjusted(0, 0, -10, 0), QStringLiteral("›"), white, 24, false, Qt::AlignRight);
+          text(choices.adjusted(0, 0, -10, 0), QStringLiteral("›"), white, 24, false, Qt::AlignRight);
       }
     }
+    const auto action = item.kind == StreamingQt::ViewerControl::Controllers ? tr("Open") : tr("Review change");
     for (bool apply : {false, true}) {
       const auto rect = button(apply);
       const bool ready = apply && item.allows(offset);
       p.setPen(Qt::NoPen);
       p.setBrush(ready ? accent : QColor("#35465a"));
       p.drawRoundedRect(rect, 6, 6);
-      text(rect.adjusted(6, 0, -6, 0), apply ? tr("Review change") : tr("Close"),
+      text(rect.adjusted(6, 0, -6, 0), apply ? action : tr("Close"),
            ready ? QColor("#102129") : apply ? dim : white, 15, true, Qt::AlignCenter);
     }
   }
@@ -140,6 +151,11 @@ class StreamControls final : public QRasterWindow {
       const auto rect = rowRect(i);
       if (!rect.contains(point)) continue;
       if (i != selected) pick(i);
+      if (stacked()) {
+        if (point.y() >= rect.top() + rect.height() / 2)
+          change(point.x() >= rect.center().x() ? 1 : -1);
+        return;
+      }
       const int right = qMin(rect.width() / 2, 220);
       if (point.x() > rect.right() - right)
         change(point.x() >= rect.right() - right / 2 ? 1 : -1);

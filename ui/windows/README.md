@@ -133,6 +133,13 @@ opens **Stream controls** in a separate launcher window.
 * With a supported gamepad you can send a single Guide press or switch
   the controller to mouse mode for this stream. With a saved game timing
   profile you can switch VRR and reconnect to the same game.
+* Open **Connected controllers** to check battery and sharing status for
+  each controller. Select **Identify** to feel a short vibration on a
+  supported pad. If the active controller plugin supports extra readings,
+  choose **Share this stream** to share touch, motion and battery data
+  while the viewer has focus. Check the controller and plugin in the
+  confirmation. **Stop sharing**, unplugging the controller or ending
+  the stream revokes that choice. Saved profile permissions stay separate.
 
 Each action requires a separate confirmation from you. The launcher keeps
 these controls private from replacement scenes and plugin menus. See the

@@ -46,6 +46,50 @@ private slots:
     QCOMPARE(decisions, 1);
   }
 
+  void controllerReview() {
+    using Item = StreamingQt::ViewerControl;
+    QJsonArray devices;
+    for (int slot = 1; slot <= 16; ++slot) {
+      devices.append(QJsonObject{{"slot", slot}, {"name", "Wireless controller"},
+                                {"power", QJsonArray{2, 75}}, {"identify", true},
+                                {"saved", false}, {"shared", slot == 16}});
+    }
+    const auto rows = Item::read({{"devices", devices},
+                                  {"source", QJsonArray{"core.controller-source.test", "1234567890abcdef"}}}, {});
+    QCOMPARE(rows.size(), 16);
+    QVERIFY(rows.last().owner.contains("75%"));
+    Isolated::StreamControls panel;
+    int decisions = 0;
+    QByteArray action;
+    auto reply = [&](int index, int offset) {
+      ++decisions;
+      if (index >= 0 && index < rows.size()) action = rows.at(index).command(offset);
+    };
+    panel.choose(rows, reply);
+    QTRY_VERIFY(panel.isVisible() && panel.isActive());
+    panel.resize(320, 200);
+    QTRY_VERIFY(panel.width() < 520);
+    // Navigate beyond the single visible row. Do not cycle a device's
+    // action merely by selecting its name.
+    for (int i = 0; i < 15; ++i) QTest::keyClick(&panel, Qt::Key_Down);
+    QTest::mouseClick(&panel, Qt::LeftButton, {}, {panel.width() - 27, 80});
+    QTest::keyClick(&panel, Qt::Key_Return);
+    QCOMPARE(decisions, 0);
+    QTest::mouseClick(&panel, Qt::LeftButton, {}, {panel.width() - 27, 109});
+    QTest::keyClick(&panel, Qt::Key_Right);
+    QTest::keyClick(&panel, Qt::Key_Return);
+    QCOMPARE(decisions, 1);
+    QCOMPARE(action, QByteArray("device 16 stop"));
+    panel.choose(rows, reply);
+    QTRY_VERIFY(panel.isVisible() && panel.isActive());
+    QTest::keyClick(&panel, Qt::Key_Return);
+    QCOMPARE(decisions, 1);
+    QTest::keyClick(&panel, Qt::Key_Right);
+    QTest::keyClick(&panel, Qt::Key_Return);
+    QCOMPARE(decisions, 2);
+    QCOMPARE(action, QByteArray("device 1 identify"));
+  }
+
   void cancelOrRevokeControls() {
     Isolated::StreamControls panel;
     StreamingQt::ViewerControl guide;
