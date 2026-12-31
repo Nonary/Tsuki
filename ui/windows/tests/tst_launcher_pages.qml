@@ -1404,31 +1404,154 @@ TestCase {
             {tag: "console-override", action: "gameConsole", always: true, expected: "--seat=console"}
         ];
     }
-    function test_quit_isolated_keeps_same_console_title_separate() {
+    function test_retained_worker_default_actions() {
         const backend = services.backend;
         const generation = "1234567890abcdef1234567890abcdef";
-        backend.seatState = {state: "local", port: 0, isolatedGame: "42", generation: generation};
+        backend.seatState = {state: "local", port: 0, isolatedGame: "42", generation, always: false};
         shell.browse("192.0.2.63");
-        backend.snapshot("Studio", [game("42", "Orbit", true), game("43", "Other", false)], "42");
+        backend.snapshot("Studio", [game("42", "Orbit", false), game("43", "Other", false)], "0");
         backend.done(true);
+        tryCompare(control("footerConfirm"), "text", "Resume");
+        compare(control("selectedGameContext").text, "Running on Studio");
+        verify(control("allGamesShelf").currentApp().running);
+        verify(!shell.catalog[0].running); // Not a console resume.
+        compare(control("footerQuitHost").text, "Quit host game…");
+        verify(control("footerQuitHost").visible);
+        compare(shell.actionsFor("43").primary, "");
+        verify(!shell.launchModel.prepare("", "43").replace);
+        compare(shell.launchModel.prepare("console", "42").append, "--seat=console");
+        keyClick(Qt.Key_Delete);
+        const prompt = control("quitHostSession");
+        tryCompare(prompt, "opened", true);
+        compare(prompt.appId, "42");
+        compare(prompt.action.generation, generation);
+        keyClick(Qt.Key_Escape);
+        tryCompare(prompt, "visible", false);
+        verify(shell.play("42"));
+        verify(backend.lastArgs.includes("--seat=isolated"));
+        verify(!backend.lastArgs.includes("--launch"));
+        backend.done(false);
+    }
+    function test_one_quit_for_running_title_data() {
+        return [{tag: "isolated-only", same: false}, {tag: "both", same: true}];
+    }
+    function test_one_quit_for_running_title(data) {
+        const backend = services.backend;
+        const generation = "1234567890abcdef1234567890abcdef";
+        backend.seatState = {state: "local", port: 0, isolatedGame: "42", generation};
+        backend.recentlyPlayed = ["42"];
+        shell.browse("192.0.2.63");
+        const games = [game("42", "Orbit", data.same), game("43", "Other", false)];
+        backend.snapshot("Studio", games, "42");
+        backend.done(true);
+        verify(control("recentShelf").currentApp().running);
+        const details = control("gameDetails");
         shell.showDetails("43");
-        tryCompare(control("gameDetails"), "opened", true);
-        verify(!control("gameQuitIsolatedButton").visible);
-        control("gameDetails").close();
-        tryCompare(control("gameDetails"), "visible", false);
+        tryCompare(details, "opened", true);
+        verify(!control("gameQuitHostButton").visible);
+        details.close();
+        tryCompare(details, "visible", false);
         shell.showDetails("42");
-        tryCompare(control("gameDetails"), "opened", true);
-        verify(control("gameQuitHostButton").visible);
-        verify(control("gameQuitIsolatedButton").visible);
-        control("gameQuitIsolatedButton").clicked();
-        tryCompare(control("quitHostSession"), "opened", true);
-        compare(control("quitHostSession").title, "Quit isolated game?");
+        tryCompare(details, "opened", true);
+        compare(control("gameConsole").text, data.same ? "Resume console session" : "Launch in console session");
+        verify(!findChild(details.contentItem, "gameQuitIsolatedButton"));
+        const quit = control("gameQuitHostButton");
+        verify(quit.visible);
+        compare(quit.text, "Quit host game…");
+        quit.clicked();
+        const prompt = control("quitHostSession");
+        tryCompare(prompt, "opened", true);
+        compare(prompt.title, "Quit host game?");
+        verify(prompt.message.includes("Orbit"));
         tryVerify(() => shell.activeFocusItem?.text === "Cancel");
         shell.routePadButton("standard", "down");
-        tryVerify(() => shell.activeFocusItem?.text === "Quit isolated game");
+        tryVerify(() => shell.activeFocusItem?.text === "Quit host game");
         shell.routePadButton("standard", "south");
         compare(backend.command, "ui-quit-session-v1");
         compare(backend.lastArgs, ["42", "core.multiseat", generation]);
+        backend.done(true);
+        compare(backend.command, "refresh-library");
+        backend.seatState = {state: "local", port: 0};
+        backend.snapshot("Studio", games, "42");
+        backend.done(true);
+        compare(control("recentShelf").currentApp().running, data.same);
+        compare(control("selectedGameContext").text, data.same ? "Running on Studio" : "Studio");
+        compare(control("footerQuitHost").visible, data.same);
+        if (data.same) {
+            keyClick(Qt.Key_Delete);
+            tryCompare(prompt, "opened", true);
+            prompt.accept();
+            compare(backend.lastArgs, ["42"]);
+        }
+    }
+    function test_distinct_running_titles_and_activity_withdrawal() {
+        const backend = services.backend;
+        const generation = "1234567890abcdef1234567890abcdef";
+        backend.seatState = {state: "local", port: 0, isolatedGame: "42", generation};
+        shell.browse("192.0.2.63");
+        backend.snapshot("Studio", [game("42", "Orbit", false), game("43", "Other", true)], "43");
+        backend.done(true);
+        compare(shell.quitAppId, "43");
+        shell.showDetails("42"); // The focused shelf is still on the other title.
+        tryCompare(control("gameDetails"), "opened", true);
+        verify(control("gameQuitHostButton").visible);
+        control("gameQuitHostButton").clicked();
+        const prompt = control("quitHostSession");
+        tryCompare(prompt, "opened", true);
+        compare(prompt.appId, "42");
+        compare(prompt.action.generation, generation);
+        prompt.reject();
+        tryCompare(prompt, "visible", false);
+        tryCompare(control("allGamesShelf"), "activeFocus", true);
+        keyClick(Qt.Key_Left);
+        tryCompare(shell, "quitAppId", "42");
+        shell.refreshLibrary();
+        backend.done(false);
+        compare(control("selectedGameContext").text, "Studio");
+        compare(control("footerConfirm").text, "Play");
+        compare(shell.quitAppId, "43");
+    }
+    function test_quit_command_uses_provider_activity() {
+        const backend = services.backend;
+        const generation = "1234567890abcdef1234567890abcdef";
+        backend.seatState = {state: "local", port: 0, isolatedGame: "42", generation};
+        shell.cliRequest = {command: "quit", endpoint: "192.0.2.63"};
+        control("cliEntry").begin({});
+        backend.snapshot("Studio", [game("42", "Orbit", false)], "42");
+        backend.done(true);
+        const prompt = control("quitHostSession");
+        tryCompare(prompt, "opened", true);
+        compare(prompt.title, "Quit host game?");
+        prompt.accept();
+        compare(backend.lastArgs, ["42", "core.multiseat", generation]);
+    }
+    function test_disabled_provider_does_not_keep_a_running_badge() {
+        const backend = services.backend;
+        backend.seatState = {state: "local", port: 0, isolatedGame: "42", generation: "0123456789abcdef0123456789abcdef", always: true};
+        shell.browse("192.0.2.63");
+        const games = [game("42", "Orbit", false)];
+        backend.snapshot("Studio", games, "42");
+        backend.done(true);
+        compare(control("footerConfirm").text, "Resume");
+        compare(control("selectedGameContext").text, "Running on Studio");
+        shell.refreshLibrary();
+        backend.seatState = Object.assign({}, backend.seatState, {state: "disabled", always: false});
+        backend.snapshot("Studio", games, "42");
+        backend.done(true);
+        compare(control("selectedGameContext").text, "Studio");
+        compare(control("footerConfirm").text, "Play");
+        verify(!control("footerQuitHost").visible);
+    }
+    function test_explicit_console_ignores_provider_badge() {
+        const backend = services.backend;
+        backend.seatState = {state: "local", port: 0, isolatedGame: "42", generation: "0123456789abcdef0123456789abcdef"};
+        shell.browse("192.0.2.63");
+        backend.snapshot("Studio", [game("42", "Orbit", false)], "42");
+        backend.done(true);
+        verify(shell.play("42", "console"));
+        compare(backend.lastArgs.slice(0, 2), ["42", "--launch"]);
+        verify(backend.lastArgs.includes("--seat=console"));
+        backend.done(false);
     }
     function test_multiseat_launch(data) {
         const backend = services.backend;

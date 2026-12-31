@@ -11,19 +11,20 @@ ListModel {
     // Never rewrite the authenticated catalog. View All Apps recovers the
     // source order and names. A contributor cannot hide a direct target, a
     // running game or the entire otherwise-visible shelf.
-    function project(catalog, hidden, directId, allApps) {
+    function project(catalog, hidden, directId, allApps, activeId = "") {
         const originals = [], display = [];
         let contributed = false;
         for (const source of catalog) {
             const userHidden = hidden.includes(source.appid);
-            if (!allApps && userHidden && !source.running) continue;
-            const row = Object.assign({}, source, {hidden: userHidden, contributedTitle: ""});
+            const running = source.running || source.appid === activeId;
+            if (!allApps && userHidden && !running) continue;
+            const row = Object.assign({}, source, {running, hidden: userHidden, contributedTitle: ""});
             delete row.libraryView;
             originals.push(row);
             const view = !allApps && source.libraryView;
             if (view) {
                 contributed = true;
-                if (!view.visible && !source.running && source.appid !== directId) continue;
+                if (!view.visible && !running && source.appid !== directId) continue;
                 row.contributedTitle = view.alias || "";
             }
             display.push({row, order: view ? view.order : 0, index: originals.length});

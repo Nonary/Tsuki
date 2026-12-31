@@ -230,7 +230,7 @@ namespace StreamSetup {
                 using (process) {
                     try {
                         string name = process.ProcessName.ToLowerInvariant();
-                        if (!(Product.Host ? name == "vibeshine-core" || name == "amaterasu" || name == "amaterasu-remote-hdr" :
+                        if (!(Product.Host ? name == "vibeshine-core" || name == "amaterasu" || name == "streaming-host-remote-hdr" :
                             name == "tsuki" || name == "tsuki-ui-backend")) continue;
                         if (process.MainModule.FileName.StartsWith(root + "\\",StringComparison.OrdinalIgnoreCase))
                             return "Close " + Product.DisplayName + " and finish any active streams before continuing.";
@@ -281,7 +281,7 @@ namespace StreamSetup {
         static void Component(Result result, Plan plan, string networkWarning) {
             if (Product.Host && (plan.Action == Operation.Uninstall || !plan.Drivers)) {
                 try {
-                    var registered = Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\AmaterasuDisplay","ImagePath",null);
+                    var registered = Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\StreamingHostDisplay","ImagePath",null);
                     if (registered != null) {
                         result.Component = ComponentState.Retained;
                         result.Notice = Result.Join(result.Notice,"The existing display service was left unchanged.");

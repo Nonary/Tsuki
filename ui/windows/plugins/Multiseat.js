@@ -37,35 +37,35 @@ function project(seats, hostName, demoSelected, context) {
         label: qsTr("Always launch in an isolated session"),
         description: qsTr("For %1 only. Choose Console session in a game’s options to override this once. Multiseat sends input and audio to the focused window.").arg(hostName)
     };
+    // Advertise activity to the ordinary library controls. Only the transport
+    // for this title differs; never turn a worker into a console reservation.
+    const activity = !managedOnly && canIsolate && seats.state === "local" &&
+        seats.isolatedGame && seats.generation ? {
+            appId: seats.isolatedGame, provider: "core.multiseat", generation: seats.generation
+        } : null;
+    const resumes = id => !!activity && id === activity.appId;
+    const current = resumes(context.appId);
     const isolatedRow = isolatedAction(managedOnly ?
         {available: canIsolate, primary: true, resume: qsTr("Resume isolated session")} :
-        {available: canIsolate});
+        {available: canIsolate, primary: current,
+         label: current ? qsTr("Resume isolated session") : qsTr("Launch in isolated session")});
     const actions = managedOnly ? (canIsolate ? [isolatedRow] : []) : [
         {id: "configureMultiseat", settings: "core.multiseat", icon: "tune", label: qsTr("Multiseat settings"),
          available: ["disabled", "unavailable", "unpaired", "conflict", "offline", "incompatible"].includes(seats.state)},
         isolatedRow,
-        {id: "gameConsole", choice: "console", icon: "play", available: canConsole, label: qsTr("Launch in console session"), resume: qsTr("Resume console session")}
+        {id: "gameConsole", choice: "console", icon: "play", available: canConsole,
+         label: context.runningAppId && context.runningAppId === context.appId ?
+             qsTr("Resume console session") : qsTr("Launch in console session")}
     ];
-    if (canIsolate && seats.state === "local" && seats.isolatedGame && seats.generation) {
-        actions.push({
-            id: "gameQuitIsolatedButton", icon: "error_outline", available: true,
-            appId: seats.isolatedGame, label: qsTr("Quit isolated game…"),
-            cancel: {
-                provider: "core.multiseat", generation: seats.generation,
-                title: qsTr("Quit isolated game?"), confirm: qsTr("Quit isolated game"),
-                message: qsTr("Close %1 in this device’s isolated session? Unsaved progress may be lost. The console stays open.")
-            }
-        });
-    }
     return {
-        actions, preference, message,
-        primary: preference.checked ? qsTr("Play isolated") : "",
+        actions, preference, message, activity,
+        quitAppId: activity && (current || !context.runningAppId) ? activity.appId : "",
+        primary: !current && preference.checked ? qsTr("Play isolated") : "",
         play: preference.checked ? qsTr("Play · Isolated session") : "",
-        quit: canConsole ? qsTr("Quit console game…") : "",
         suppressAutomatic: managedOnly || !!seats.viewingElsewhere,
         withdrawn: managedOnly ? {} : {always: seats.always},
-        prepare: function(choice) {
-            const isolated = choice === "isolated" || (!choice && (managedOnly || preference.checked));
+        prepare: function(choice, appId) {
+            const isolated = choice === "isolated" || (!choice && (managedOnly || preference.checked || resumes(appId)));
             if ((managedOnly && !isolated) || (isolated && !canIsolate) || (choice === "console" && !canConsole))
                 return {error: message || qsTr("This session is unavailable. Reopen the library.")};
             if (isolated) return {replace: seats.state === "local" ? "--seat=isolated" : "--seat=isolated:" + seats.port,

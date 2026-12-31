@@ -96,8 +96,8 @@ ApplicationWindow {
                 }
             }
             if (action === "done" && route === "pcs") { scan(); return 0; }
-            if (action === "done" && route === "library" && runningAppId && !gameSearch.activeFocus) {
-                confirmHostQuit(runningAppId);
+            if (action === "done" && route === "library" && quitAppId && !gameSearch.activeFocus) {
+                confirmHostQuit(quitAppId);
                 return 0;
             }
             if (action === "back") { back(); return 0; }
@@ -288,7 +288,12 @@ ApplicationWindow {
     property var pcInfo: ({})
     property var launchSnapshot: ({})
     readonly property var launchContext: Object.freeze({hosted: win.hosted})
-    readonly property var launchModel: LaunchPlugins.project(launchSnapshot, hostName, demoSelected, launchContext)
+    function actionsFor(appId) {
+        return LaunchPlugins.project(launchSnapshot, hostName, demoSelected,
+            Object.freeze({hosted: launchContext.hosted, appId, runningAppId: win.runningAppId}));
+    }
+    readonly property var launchModel: actionsFor(browser.selectedApp.appid)
+    readonly property string quitAppId: launchModel.quitAppId || runningAppId
     property var catalog: []
     readonly property string runningAppId: !hosted && !demoSelected && hostName ?
         (catalog.find(game => game.running)?.appid || (pcInfo.game !== "0" ? pcInfo.game : "") || "") : ""
@@ -644,12 +649,14 @@ ApplicationWindow {
             hide();
             return true;
         }
-        const plan = launchModel.prepare(choice);
+        const plan = launchModel.prepare(choice, id);
         if (plan.error) {
             note = plan.error;
             return false;
         }
-        const resume = apps.get(row).running;
+        // A provider can contribute a Running badge without changing whether
+        // the standard protocol should launch or resume this title.
+        const resume = catalog.some(game => game.appid === id && game.running);
         let args = [id, plan.replace || (resume ? "--resume" : "--launch"),
             "--mode=" + modeRows.streamWidth + "x" + modeRows.streamHeight + "x" + modeRows.fps,
             "--bitrate=" + rate.value, ...videoArgs];
@@ -699,10 +706,13 @@ ApplicationWindow {
             details.open();
         }
     }
-    function confirmHostQuit(id, action) {
+    function confirmHostQuit(id) {
         if (!id || task) return;
         const game = catalog.find(entry => entry.appid === id);
-        quitHostSession.action = action || null;
+        // Capture the exact target at confirmation time, not the focused row
+        // or a replacement session that may appear while the dialog is open.
+        const activity = launchModel.activity;
+        quitHostSession.action = activity?.appId === id ? activity : null;
         quitHostSession.appId = id;
         quitHostSession.appName = game ? game.name : "";
         quitHostSession.open();
@@ -731,7 +741,7 @@ ApplicationWindow {
     }
     function rebuild(selected, recentSelected) {
         loading = true;
-        const visibleGames = apps.project(catalog, backend.hiddenApps(), directId, allApps);
+        const visibleGames = apps.project(catalog, backend.hiddenApps(), directId, allApps, launchModel.activity?.appId);
         apps.sync(visibleGames);
         browser.filterGames();
         shelf.restoreSelection(selected);
@@ -1014,7 +1024,7 @@ ApplicationWindow {
                 if (!ok && win.hosted && !win.note)
                     win.note = qsTr("Check the host’s launch options and your client’s app permissions, then reopen Tsuki from Amaterasu.");
                 if (cli.active) {
-                    cli.libraryFinished(ok, backend.idleLibrary(), win.catalog, win.note);
+                    cli.libraryFinished(ok, backend.idleLibrary(), win.catalog, win.note, win.launchModel.quitAppId);
                     return;
                 }
                 win.focusPage();
@@ -1026,7 +1036,9 @@ ApplicationWindow {
                     win.note = win.noteBeforeLibraryRefresh;
                     win.libraryState = apps.count ? "" : qsTr("No games available");
                 } else {
+                    const hadActivity = !!win.launchModel.activity;
                     win.launchSnapshot = win.launchModel.withdrawn;
+                    if (hadActivity) win.rebuild(shelf.selectedAppId, recentShelf.selectedAppId);
                     const status = qsTr("Could not refresh the host game status.");
                     if (win.noteBeforeLibraryRefresh)
                         win.note = win.noteBeforeLibraryRefresh + " " + status;
@@ -1104,8 +1116,8 @@ ApplicationWindow {
             if (event.key === Qt.Key_Back) {
                 win.back();
                 event.accepted = true;
-            } else if (event.key === Qt.Key_Delete && !gameSearch.activeFocus && win.route === "library" && win.runningAppId) {
-                win.confirmHostQuit(win.runningAppId);
+            } else if (event.key === Qt.Key_Delete && !gameSearch.activeFocus && win.route === "library" && win.quitAppId) {
+                win.confirmHostQuit(win.quitAppId);
                 event.accepted = true;
             }
         }
@@ -2559,16 +2571,16 @@ ApplicationWindow {
                 }
                 LauncherHint {
                     objectName: "footerQuitHost"
-                    visible: win.route === "library" && !!win.runningAppId && !gameSearch.activeFocus
+                    visible: win.route === "library" && !!win.quitAppId && !gameSearch.activeFocus
                     keyLabel: parent.pad ? win.controllerLabel("done") : qsTr("Del")
                     gamepad: parent.pad
                     text: qsTr("Quit host game…")
-                    onClicked: win.confirmHostQuit(win.runningAppId)
+                    onClicked: win.confirmHostQuit(win.quitAppId)
                 }
                 LauncherHint {
                     objectName: "footerRows"
                     visible: !header.focusWithin && win.route === "library" && libraryPage.hasMultipleShelves &&
-                        (!win.runningAppId || win.width >= 800)
+                        (!win.quitAppId || win.width >= 800)
                     keyLabel: "↑↓"; text: qsTr("Rows"); actionable: false
                     enabled: false
                 }
@@ -3153,10 +3165,10 @@ ApplicationWindow {
         property string appId: ""
         property string appName: ""
         property var action: null
-        title: action ? action.title : qsTr("Quit host game?")
-        message: action ? action.message.arg(appName) : appName ? qsTr("This closes %1 on the host and ends the stream.").arg(appName) :
+        title: qsTr("Quit host game?")
+        message: appName ? qsTr("This closes %1 on the host and ends the stream.").arg(appName) :
                            qsTr("This closes the game on the host and ends the stream.")
-        confirmText: action ? action.confirm : qsTr("Quit host game")
+        confirmText: qsTr("Quit host game")
         onAccepted: {
             if (!win.quitHost(appId, action) && cli.active)
                 cli.showResult(false, win.note || qsTr("Could not quit the host game."));
@@ -3180,14 +3192,11 @@ ApplicationWindow {
         kbps: rate.value; hdr: pq.enabled && pq.checked
         property bool settingsAfterClose: false
         hosted: win.hosted
-        launchModel: win.launchModel
+        launchModel: win.actionsFor(win.detailId)
         onLaunchAction: action => {
             close();
             if (action.settings) backend.plugins.showSettings(action.settings);
-            else if (action.cancel) {
-                if (action.appId === win.detailId)
-                    win.confirmHostQuit(win.detailId, action.cancel);
-            } else win.play(win.detailId, action.choice);
+            else win.play(win.detailId, action.choice);
         }
         onPlayRequested: { close(); win.play(win.detailId); }
         onDirectRequested: {

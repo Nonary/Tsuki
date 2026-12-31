@@ -59,7 +59,7 @@ Item {
             dialog.open();
         hostChosen(request.command, endpoint);
     }
-    function libraryFinished(ok, idle, games, message) {
+    function libraryFinished(ok, idle, games, message, quitAppId = "") {
         if (phase !== "library")
             return;
         if (!ok) {
@@ -68,13 +68,14 @@ Item {
         }
         const running = games.find(game => game.running);
         if (request.command === "quit") {
-            if (!running) {
+            const target = quitAppId ? games.find(game => game.appid === quitAppId) : running;
+            if (!target) {
                 showResult(false, qsTr("The host does not report a running app. No quit request was sent."));
                 return;
             }
             phase = "quit";
             dialog.close();
-            quitChosen(running.appid);
+            quitChosen(target.appid);
             return;
         }
         let selector = request.selector;
