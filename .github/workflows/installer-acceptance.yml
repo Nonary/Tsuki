@@ -17,8 +17,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api -H 'Accept: application/octet-stream' repos/Nonary/Tsuki/releases/assets/975259305 > Candidate.exe
-          if ($LASTEXITCODE -or (Get-FileHash Candidate.exe).Hash -ne 'b1d75c2a8ca4eaa325fdea0245b6fa2ebab6c0ec1c9f44685809627b8221ebac') {throw 'Wrong setup file'}
+          gh api -H 'Accept: application/octet-stream' repos/Nonary/Tsuki/releases/assets/975740849 > Candidate.exe
+          if ($LASTEXITCODE -or (Get-FileHash Candidate.exe).Hash -ne '73e0bf27f918c2e4cf63062db9f48976fdd10efa556b48806384cad763d8b801') {throw 'Wrong setup file'}
       - name: Exercise the real installer on a disposable VM without changing device drivers
         shell: powershell
         run: |
@@ -69,6 +69,16 @@ jobs:
             $p=Start-Process "$app\$launcher" -ArgumentList '--smoke-test' -PassThru -Wait -WorkingDirectory "$app\UI" -RedirectStandardError "$pwd\scene.log"
             Get-Content scene.log
             $sceneOK= (!$p.ExitCode -and (Select-String -Quiet -Path scene.log -SimpleMatch 'isolated external core.launcher-ui (launcher-ui/1)') -and (Select-String -Quiet -Path scene.log -SimpleMatch 'RGB32'))
+          }
+          $count = if ($product -eq 'Tsuki') {18} else {6}
+          foreach ($channel in 'stable','pre-release') {
+            if ($channel -ne 'stable') {
+              & "$app\$core" modules updater channel $channel | Out-Null
+              if ($LASTEXITCODE) {throw 'Channel switch failed'}
+            }
+            $report=(& "$app\$core" modules updater tick |ConvertFrom-Json)
+            if ($LASTEXITCODE -or $report.mode -ne 'install' -or $report.channel -ne $channel -or @($report.modules|Where-Object {$_.configured -and $_.can_rollback -and !$_.error}).Count -ne $count) {throw "Incomplete $channel activation"}
+            Write-Host "Verified $count modules on $channel"
           }
           $before=(Get-FileHash "$app\InstallerUpdates.exe").Hash
           Remove-Item "$app\InstallerUpdates.exe"
