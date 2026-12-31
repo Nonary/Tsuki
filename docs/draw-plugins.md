@@ -64,6 +64,12 @@ For a custom `effect` callback, read `STREAMING_IMAGE_PICTURE` and write the who
 
 On compatible Linux desktop GL, Linux Vulkan and Windows D3D11 devices the SDK shares two dedicated textures for a single current picture. Each accelerated overlay has a separate retained output. Look for `shared GPU textures` and `shared overlay texture` in the log. Linux Vulkan uses GPU blits to convert the row order for 8-bit and 10-bit pictures and for overlay repaints. Workers keep private contexts and never receive the viewer's device, decoder surface, swap chain or another overlay's output. Layers that request the picture still receive that input separately. A paired video filter consumes planar frames. Without compatible devices the SDK uses bounded pixel transfers and clips overlay updates to their visible area.
 
+An approved standalone picture effect and its matching frame copy share a dedicated isolated worker. A package that also handles focused input or session hooks stays in the general worker. Check `STREAMING_OPEN_ISOLATED` and `STREAMING_DRAW_ACCELERATED` independently. The library filename is a staging detail. A device selection can still fall back to software. Look for `worker reports accelerated rendering` and the shared-texture messages in the same session.
+
+### Measure playback with overlays
+
+Run `tsuki video-fixture CLIP --mode=2560x1440x120 --profile=hevc --stats` with a loopable, length-prefixed HEVC clip. First verify the decoded and processed digests and visible image. Then add `--benchmark-seconds=60` to time the playback loop without the two full-frame digest passes or luma hash. The mode describes the input. Check the output resolution separately. On Linux, add `--wayland-feedback` for compositor timestamps and `--vaapi` to request VA-API. Compare the submitted frame count with the measured presentation intervals. See the [SDK playback notes](../sdk/runtime/README.md).
+
 ## Take input
 
 A layer with `STREAMING_LAYER_POINTER` gets the clicks and touches inside its area. One with `STREAMING_LAYER_FOCUS` gets the keys, and the mouse while it is captured for relative motion. The game gets everything else.
