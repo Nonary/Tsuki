@@ -78,6 +78,39 @@ private slots:
     QVERIFY(!Isolated::ApprovalLayout::fit(QString(4096, 'x'), {640, 360}).size.isValid());
   }
 
+  void disclosureUnavailable_data() {
+    QTest::addColumn<int>("state");
+    QTest::newRow("narrow-window") << 0;
+    QTest::newRow("clipped-text") << 1;
+    QTest::newRow("hidden-window") << 2;
+    QTest::newRow("minimized-window") << 3;
+  }
+
+  void disclosureUnavailable() {
+    QFETCH(int, state);
+    Isolated::Confirmation prompt(nullptr);
+    int decisions = 0;
+    bool accepted = true;
+    prompt.askViewer("Allow this plugin to change the graph?",
+                     [&](bool result) { ++decisions; accepted = result; });
+    QVERIFY(prompt.busy());
+    QTest::keyClick(&prompt, Qt::Key_Right);
+    if (state == 3) {
+      prompt.showMinimized();
+    } else if (state == 2) {
+      prompt.hide();
+    } else {
+      // A window manager can override the requested minimum on a new screen.
+      prompt.setMinimumSize({0, 0});
+      if (state == 1) prompt.resize(prompt.width(), 70);
+      else prompt.resize(260, prompt.height());
+    }
+    QTest::keyClick(&prompt, Qt::Key_Return);
+    QCOMPARE(decisions, 1);
+    QVERIFY(!accepted);
+    QVERIFY(!prompt.busy());
+  }
+
   void dismissedOrClippedCannotApprove() {
     Isolated::Confirmation prompt(nullptr);
     int decisions = 0;

@@ -14,6 +14,9 @@ namespace Isolated {
 // Measure the complete disclosure in logical pixels. A scaled handheld
 // display can have less than 400 pixels of available height.
 struct ApprovalLayout {
+  static constexpr int buttonWidth = 156;
+  static constexpr int halfGap = 12;
+  static constexpr int rowWidth = 2 * (buttonWidth + halfGap);
   QSize size;
   int pixels = 18;
   int flags = Qt::AlignCenter | Qt::TextWordWrap;
@@ -28,15 +31,15 @@ struct ApprovalLayout {
     for (int pixels = 18; pixels >= 14; --pixels) {
       ApprovalLayout layout;
       layout.pixels = pixels;
-      // The button row spans 336 pixels. A narrow display can need
-      // compact margins even when the full-size text fits.
-      if (pixels == 14 || layout.textArea({w, 0}).width() < 336) layout.margin = 8;
+      // Keep both buttons inside the same margins as the disclosure.
+      if (pixels == 14 || w < rowWidth + layout.insets().left() + layout.insets().right())
+        layout.margin = 8;
       QFont font;
       font.setPixelSize(pixels);
       const QFontMetrics metrics(font);
       const auto margins = layout.insets();
       const int width = w - margins.left() - margins.right();
-      if (width < 336) return {};
+      if (width < rowWidth) return {};
       const QRect area(0, 0, width - 8, 1024);
       auto bounds = metrics.boundingRect(area, layout.flags, question);
       if (bounds.width() > width) {
@@ -64,9 +67,23 @@ class Confirmation final : public QRasterWindow {
   ApprovalLayout layout;
   std::function<void(bool)> answer;
   QRect button(bool affirmative) const {
-    return {width() / 2 + (affirmative ? 12 : -168), height() - layout.margin - 44, 156, 44};
+    const int offset = affirmative ? ApprovalLayout::halfGap : -ApprovalLayout::rowWidth / 2;
+    return {width() / 2 + offset, height() - layout.margin - 44, ApprovalLayout::buttonWidth, 44};
+  }
+  bool disclosureFits() const {
+    if (pin || !isVisible() || visibility() == QWindow::Minimized || !screen()) return false;
+    const auto available = screen()->availableGeometry().size();
+    if (width() > available.width() || height() > available.height()) return false;
+    const auto area = layout.textArea(size());
+    if (area.width() < ApprovalLayout::rowWidth || !area.isValid()) return false;
+    QFont font;
+    font.setPixelSize(layout.pixels);
+    return area.contains(QFontMetrics(font).boundingRect(area, layout.flags, question));
   }
   void finish(bool accepted) {
+    // Window managers may override size hints when the screen changes.
+    // A hidden or clipped disclosure must never authorize a plugin.
+    if (accepted && !disclosureFits()) accepted = false;
     approval.stop();
     auto done = std::exchange(answer, {});
     hide();
