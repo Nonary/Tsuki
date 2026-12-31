@@ -362,7 +362,9 @@ Enabling sensor and feedback sharing requires an eligible device and separate ap
 for the selected provider. See the [controller launcher](../../examples/providers/controller-launcher/).
 
 **Network and resources.** Wake uses a saved PC with a valid remembered
-MAC. Only a `canWake` flag enters the scene. The connectivity test runs
+MAC. Only a `canWake` flag crosses the bridge for wake. The scene exposes
+the same bit as `lastInfo(ep).mac === true` to support older presence checks.
+It omits the field when wake is unavailable. The connectivity test runs
 Tsuki's existing public network check. It cannot test a host's firewall.
 The app reviews each test or wake action. A PC status probe on a saved
 endpoint reports only unverified pairing and game activity. The [public protocol subset](../../docs/sdk-extensions.md#isolated-launcher-requests)

@@ -502,6 +502,32 @@ private slots:
     QVERIFY(!confirmation());
   }
 
+  void wakeAvailability() {
+    QList<QJsonObject> requests;
+    Isolated::WorkerBridge scene([&](const auto &m) { requests << m; });
+    auto refresh = [&](QJsonValue flag) {
+      const QJsonObject row{{"mac", "02:12:34:56:78:9a"}, {"id", "private"}, {"canWake", flag}};
+      scene.receive({{"op", "init"}, {"savedPcs", QJsonObject{{ep, "PC"}}},
+                     {"info", QJsonObject{{ep, row}, {"192.0.2.199", row}}}});
+    };
+    refresh(true);
+    const auto view = scene.lastInfo(ep);
+    QCOMPARE(view.size(), 2);
+    QCOMPARE(view.value("mac").metaType().id(), int(QMetaType::Bool));
+    QVERIFY(view.value("mac").toBool() && view.value("canWake").toBool());
+    QVERIFY(scene.lastInfo("192.0.2.199").isEmpty());
+    for (auto value : QJsonArray{false, "true", 1, QJsonValue::Null}) {
+      refresh(value);
+      QVERIFY(!scene.lastInfo(ep).contains("mac"));
+      QVERIFY(!scene.wakePc(ep));
+    }
+    refresh(true);
+    scene.receive({{"op", "init"}});
+    QVERIFY(scene.lastInfo(ep).isEmpty());
+    QVERIFY(!scene.wakePc(ep));
+    QVERIFY(requests.isEmpty());
+  }
+
   void knownPcOnly() {
     QWindow window;
     Client c(path);
@@ -520,6 +546,7 @@ private slots:
     QSignalSpy structured(&scene, &Isolated::WorkerBridge::connectivityResult);
     const auto init = host.initial();
     QCOMPARE(init["info"].toObject()[ep].toObject()["canWake"], true);
+    QVERIFY(!init["info"].toObject()[ep].toObject().contains("mac"));
     QVERIFY(!QJsonDocument(init).toJson().contains("02:12:34:56:78:9a"));
     window.show();
     window.requestActivate();

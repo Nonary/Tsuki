@@ -45,7 +45,7 @@ Window {
             backend.savedHost() === ep && backend.rememberedLibrary() === ep &&
             backend.savedPcs()[ep] === "Sample PC" && !backend.autoDiscovery() &&
             backend.reducedMotion() && backend.validEndpoint(ep) &&
-            (isolated ? pc.canWake && !pc.mac : pc.mac === "02:12:34:56:78:9a");
+            (isolated ? pc.canWake === true && pc.mac === true : pc.mac === "02:12:34:56:78:9a");
     }
     function request(cmd, address, args) {
         approved = false;
@@ -101,7 +101,7 @@ Window {
                 games[0].appid === "42" && games[0].running && !games[1].running &&
                 backend.libraryIdentity() === "61" && backend.recentIds().join(",") === "42" &&
                 !backend.idleLibrary() && info.game === "42" && info.sleep &&
-                (!scene.isolated || (info.canWake && !info.mac && !info.id && !info.httpsPort)) &&
+                (!scene.isolated || (info.canWake === true && info.mac === true && !info.id && !info.httpsPort)) &&
                 opts.state === "local" && opts.isolatedGame === "43" &&
                 (!scene.isolated || (opts.generation.length === 32 && opts.generation !== scene.oldSeat &&
                                       opts.generation !== "0123456789abcdef0123456789abcdef"))) {

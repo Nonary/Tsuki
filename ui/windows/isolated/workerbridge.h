@@ -408,7 +408,11 @@ public:
     const auto ep = reply["ep"].toString();
     if (op == "init") {
       pcs = reply["savedPcs"].toObject().toVariantMap();
-      info = reply["info"].toObject().toVariantMap();
+      info.clear();
+      const auto hosts = reply["info"].toObject();
+      for (auto i = hosts.begin(); i != hosts.end(); ++i)
+        if (pcs.contains(i.key()))
+          info.insert(i.key(), StreamingQt::SceneProtocol::scenePcInfo(i.value().toObject()));
       lastHost = reply["savedHost"].toString();
       lastLibrary = reply["rememberedLibrary"].toString();
       discover = reply["autoDiscovery"].toBool();
@@ -448,7 +452,7 @@ public:
       artwork.authorize(identity, generation, games);
       idle = reply["idle"].toBool();
       recent = reply["recent"].toVariant().toStringList();
-      info.insert(ep, reply["info"].toObject().toVariantMap());
+      info.insert(ep, StreamingQt::SceneProtocol::scenePcInfo(reply["info"].toObject()));
       view.insert(identity, LibraryView{reply["selected"].toString(), reply["directApp"].toString(),
                                         reply["hiddenApps"].toVariant().toStringList()});
       if (!pcs.contains(ep)) pcs.insert(ep, reply["name"].toString());

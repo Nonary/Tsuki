@@ -62,9 +62,7 @@ class HostBridge final : public QObject {
     return result;
   }
   QJsonObject pcInfo(const QString &ep) const {
-    auto result = fields(client.lastInfo(ep), {"game", "sleep"});
-    result["canWake"] = client.canWake(ep);
-    return result;
+    return StreamingQt::SceneProtocol::publicPcInfo(client.lastInfo(ep), client.canWake(ep));
   }
   // The optional page is a navigation hint for the trusted editor. This
   // message cannot supply values, install a plugin or change a grant.
@@ -519,7 +517,7 @@ public:
       for (const auto &ep : known) {
         hosts[ep] = names.value(ep, ep).toString().left(128);
         profiles[ep] = client.streamProfile(ep);
-        info[ep] = QJsonObject{{"canWake", client.canWake(ep)}};
+        info[ep] = StreamingQt::SceneProtocol::publicPcInfo({}, client.canWake(ep));
       }
     }
     return {{"op", "init"},
