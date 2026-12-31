@@ -94,6 +94,11 @@ int runWorker(int argc, char **argv) {
   WorkerBridge bridge([](const auto &m) { send({{"kind", "rpc"}, {"body", m}}); });
   QNetworkAccessManager net;
   LauncherUpdates updates(net, {}, QStringLiteral(TSUKI_VERSION), {}, [](const QUrl &) { return false; });
+  // Older launcher RCCs import the original public UI module. Forward
+  // only that URI to the bundled QML types inside this confined process.
+  qmlRegisterModule("Moonlight.Ui", 1, 0);
+  qmlRegisterModuleImport("Moonlight.Ui", QQmlModuleImportModuleAny,
+                          "Streaming.Ui", QQmlModuleImportLatest);
   QQmlApplicationEngine engine;
   bridge.install(engine);
   QObject::connect(&engine, &QQmlEngine::exit, &app, &QCoreApplication::exit);
