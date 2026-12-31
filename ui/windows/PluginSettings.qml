@@ -142,14 +142,19 @@ ColumnLayout {
     function neighbor(group, item, delta) { const stops = liveStops(group); return stops[stops.indexOf(item) + delta] || null; }
     readonly property var groups: {
         const g = [[installedTab, availableTab, coreTab, repoTab], [search, filter, localButton, add],
-                   [scanFiles, nextFile, installFile], [guestToggle], [pluginGpu], [retryState, viewInstalled], [drawGpu]];
+                   [scanFiles, nextFile, installFile], [guestToggle], [pluginGpu], [retryState, viewInstalled]];
         // itemAdded/Removed can follow countChanged. The revision makes this
         // binding observe the ready delegate, including its sibling actions.
-        const revision = entries.revision + coreEntries.revision + choiceEntries.revision;
+        const revision = entries.revision + coreEntries.revision + choiceEntries.revision + gpuEntries.revision;
         if (choicePanel.visible) for (let i = 0; i < choiceEntries.count; ++i) {
             const choice = choiceEntries.itemAt(i);
             if (choice) for (const o of choice.picks) g.push([o.focusStop]);
         }
+        for (let i = 0; i < gpuEntries.count; ++i) {
+            const row = gpuEntries.itemAt(i);
+            if (row) g.push([row.editor]);
+        }
+        g.push([forgetMissingGpu]);
         for (let i = 0; i < coreEntries.count; ++i) {
             const row = coreEntries.itemAt(i);
             if (row && (tab === "core" || row.editable)) g.push([row.focusStop]);
@@ -597,42 +602,71 @@ ColumnLayout {
             }
         }
     }
-    ConsoleSettingRow {
-        settingsNavigation: root.settingsNavigation
-        Layout.fillWidth: true
-        editorFocusStop: true
-        visible: (Qt.platform.os === "linux" || Qt.platform.os === "windows") && root.tab === "core" && root.ready &&
-                 !!root.preferences.activeCoreSandbox && (drawGpu.deviceOptions.length > 0 || !!drawGpu.saved)
-        labelItem: ConsoleText { text: qsTr("GPU for custom shaders") }
-        description: qsTr("Give one draw library and its companion callbacks access to a GPU driver on the next stream. Only choose a library you trust. This choice also applies to updates.")
-        editor: AutoResizingComboBox {
-            id: drawGpu
-            objectName: "drawGpu"
-            readonly property string saved: root.preferences.drawGpu || ""
-            readonly property var deviceOptions: {
-                const rows = [];
-                for (const p of root.coreSource) {
-                    if (!p.drawGpuEligible || !p.id.startsWith("core.video-draw.")) continue;
-                    if (Qt.platform.os === "windows") {
-                        rows.push({ key: p.id + "=hardware", label: p.id + " · " + qsTr("Hardware adapter") });
-                    } else {
-                        for (const pci of root.preferences.pluginGpus || [])
-                            rows.push({ key: p.id + "=" + pci, label: p.id + " · " + root.preferences.pluginGpuLabel(pci) });
+    readonly property var drawLibraries: Array.from(manager && manager.providers || [])
+        .filter(p => p.drawGpuEligible && p.id.startsWith("core.video-draw."))
+    function drawBinding(provider) {
+        return provider.id + (provider.drawGpuLibrary ? "@" + provider.drawGpuLibrary : "")
+    }
+    readonly property var drawGrants: (preferences.drawGpu || "").split(",").filter(e => e.length)
+    readonly property bool showDrawGpu: (Qt.platform.os === "linux" || Qt.platform.os === "windows") &&
+        tab === "core" && ready && !!preferences.activeCoreSandbox
+    Repeater {
+        id: gpuEntries
+        model: root.drawLibraries
+        property int revision: 0
+        onItemAdded: ++revision
+        onItemRemoved: ++revision
+        ConsoleSettingRow {
+            id: grant
+            required property var modelData
+            readonly property string owner: modelData.id
+            settingsNavigation: root.settingsNavigation
+            Layout.fillWidth: true
+            editorFocusStop: true
+            visible: root.showDrawGpu && (device.options.length > 0 || !!device.saved)
+            labelItem: ConsoleText {
+                textFormat: Text.PlainText
+                text: qsTr("GPU for custom shaders") + "\n" + grant.owner
+                      + (grant.modelData.drawGpuLibrary ? "\n" + qsTr("Library %1").arg(grant.modelData.drawGpuLibrary) : "")
+            }
+            description: qsTr("Give this library and its companion callbacks GPU driver access on the next stream. Choose only libraries you trust. The choice applies to updates.")
+            editor: AutoResizingComboBox {
+                id: device
+                objectName: "drawGpu_" + grant.owner
+                readonly property string prefix: root.drawBinding(grant.modelData) + "="
+                readonly property string saved: root.drawGrants.find(e => e.startsWith(prefix)) || ""
+                readonly property var options: Qt.platform.os === "windows"
+                    ? [{ key: prefix + "hardware", label: qsTr("Hardware adapter") }]
+                    : Array.from(root.preferences.pluginGpus || []).map(pci => ({
+                        key: prefix + pci, label: root.preferences.pluginGpuLabel(pci)
+                    }))
+                readonly property int match: options.findIndex(e => e.key === saved)
+                model: [qsTr("Software only")].concat(options.map(e => e.label),
+                    saved && match < 0 ? [qsTr("Unavailable (%1)").arg(saved.slice(prefix.length))] : [])
+                function savedIndex() { return !saved ? 0 : match < 0 ? options.length + 1 : match + 1; }
+                currentIndex: savedIndex()
+                onActivated: index => {
+                    if (index >= 0 && index <= options.length) {
+                        // A changed library is a new consent decision for this binding.
+                        const next = root.drawGrants.filter(e => !e.startsWith(grant.owner + "=")
+                                                               && !e.startsWith(grant.owner + "@"));
+                        if (index) next.push(options[index - 1].key);
+                        root.preferences.drawGpu = next.join(",");
                     }
+                    currentIndex = Qt.binding(savedIndex);
                 }
-                return rows;
+                onModelChanged: Qt.callLater(recalculateWidth)
             }
-            readonly property int match: deviceOptions.findIndex(e => e.key === saved)
-            model: [qsTr("Software only")].concat(deviceOptions.map(e => e.label),
-                saved && match < 0 ? [qsTr("Unavailable (%1)").arg(saved)] : [])
-            function savedIndex() { return !saved ? 0 : match < 0 ? deviceOptions.length + 1 : match + 1; }
-            currentIndex: savedIndex()
-            onActivated: index => {
-                if (index <= deviceOptions.length) root.preferences.drawGpu = index ? deviceOptions[index - 1].key : "";
-                currentIndex = Qt.binding(savedIndex);
-            }
-            onModelChanged: Qt.callLater(recalculateWidth)
         }
+    }
+    PluginAction {
+        id: forgetMissingGpu
+        page: root
+        objectName: "forgetMissingGpu"
+        readonly property var installed: root.drawGrants.filter(e => root.drawLibraries.some(p => e.startsWith(root.drawBinding(p) + "=")))
+        visible: root.showDrawGpu && installed.length < root.drawGrants.length
+        text: qsTr("Remove GPU access for missing libraries")
+        onClicked: root.preferences.drawGpu = installed.join(",")
     }
     // Only settings are editable here. Package providers never get repository
     // install, enable, update, or uninstall actions.

@@ -44,7 +44,19 @@ int main(int argc, char **argv) {
   QProcess viewer;
   // Saving during a session must not change how its children launch.
   QSettings prefs;
-  const QString draw = "core.video-draw.demo=0000:00:02.0";
+  const QString first = "core.video-draw.demo=0000:00:02.0";
+  const QString draw = first + ",core.video-draw.overlay=0000:01:00.0";
+  if (!validDrawGpuAssignments(first) || !validDrawGpuAssignments(draw) ||
+      validDrawGpuAssignments(draw + "," + first) || validDrawGpuAssignments(draw + ",") ||
+      validDrawGpuAssignments(draw + ",core.video-draw.other=hardware") ||
+      validDrawGpuAssignments("core.video-filter.demo=0000:00:02.0")) return 17;
+  const auto alias = QString("core.video-draw.panel@core.controller-source.pads=0000:00:02.0");
+  if (!validDrawGpuAssignments(draw + "," + alias) ||
+      validDrawGpuAssignments(alias + ",core.video-draw.panel=0000:00:02.0") ||
+      validDrawGpuAssignments("core.video-draw.a@core.video-draw.a=0000:00:02.0") ||
+      validDrawGpuAssignments("core.video-draw.a@core.pads@core.x=0000:00:02.0") ||
+      validDrawGpuAssignments("core.video-draw.a@core..pads=0000:00:02.0") ||
+      validDrawGpuAssignments("core.video-draw.a@../core.pads=0000:00:02.0")) return 26;
   prefs.setValue("launcher/v1/drawGpu", draw);
   prefs.setValue(coreSandboxKey, native);
   prefs.sync();
@@ -59,6 +71,10 @@ int main(int argc, char **argv) {
   if (environment.value("STREAMING_PLUGIN_GPU") != QSettings().value("launcher/v1/pluginGpu").toString() ||
       environment.contains("STREAMING_PLUGIN_GUEST_ADMIN") != QSettings().value("launcher/v1/pluginGuestAdmin").toBool())
     return 12;
+  prefs.setValue("launcher/v1/drawGpu", draw + "," + first);
+  prefs.sync();
+  configurePluginWorker(viewer, true);
+  if (viewer.processEnvironment().contains("STREAMING_DRAW_GPU")) return 18;
   viewer.setProcessChannelMode(QProcess::ForwardedChannels);
   viewer.start(program, {"video-fixture", "core-plugins/test.h264au", "--managed-plugins"});
   if (!viewer.waitForFinished(12000) || viewer.exitStatus() != QProcess::NormalExit || viewer.exitCode()) return 8;

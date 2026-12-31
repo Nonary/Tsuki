@@ -171,22 +171,58 @@ TestCase {
         const windows = Qt.platform.os === "windows";
         if (!windows && Qt.platform.os !== "linux") skip("No isolated draw devices");
         const state = snapshot();
-        state.providers = [{id:"core.video-draw.demo", name:"Demo", contract:"video-draw/1", packaged:true, drawGpuEligible:true},
+        const panel = "core.video-draw.panel";
+        const binary = "core.controller-source.pad";
+        state.providers = [{id:panel, name:"Panel", contract:"video-draw/1", packaged:true,
+                            drawGpuEligible:true, drawGpuLibrary:binary},
+                           {id:"core.video-draw.demo", name:"Demo", contract:"video-draw/1", packaged:true, drawGpuEligible:true},
+                           {id:"core.video-draw.overlay", name:"Overlay", contract:"video-draw/1", packaged:true, drawGpuEligible:true},
                            {id:"core.video-draw.plan", name:"Plan", contract:"video-draw/1", packaged:true, drawGpuEligible:false}];
         const pane = openPlugins(state);
-        const gpu = item("drawGpu");
+        const gpu = item("drawGpu_core.video-draw.demo");
+        const overlay = item("drawGpu_core.video-draw.overlay");
+        verify(!lookup("drawGpu_core.video-draw.plan"));
         verify(!gpu.visible);
         pane.changeTab("core");
         tryCompare(gpu, "visible", true);
         compare(gpu.count, windows ? 2 : 3);
         compare(gpu.currentIndex, 0);
         gpu.activated(1);
-        compare(services.prefs.drawGpu, "core.video-draw.demo=" + (windows ? "hardware" : "0000:00:02.0"));
+        const first = "core.video-draw.demo=" + (windows ? "hardware" : "0000:00:02.0");
+        const second = "core.video-draw.overlay=" + (windows ? "hardware" : "0000:01:00.0");
+        compare(services.prefs.drawGpu, first);
+        compare(overlay.currentIndex, 0);
+        verify(pane.rows.includes(gpu) && pane.rows.includes(overlay));
+        overlay.activated(windows ? 1 : 2);
+        compare(services.prefs.drawGpu, first + "," + second);
+        compare(gpu.currentIndex, 1);
         compare(services.prefs.pluginGpu, "");
+        services.prefs.drawGpu += ",core.video-draw.old=" + (windows ? "hardware" : "0000:00:03.0");
+        const clean = item("forgetMissingGpu");
+        tryCompare(clean, "visible", true);
+        clean.clicked();
+        compare(services.prefs.drawGpu, first + "," + second);
+        tryCompare(clean, "visible", false);
         services.prefs.activeCoreSandbox = false;
         tryCompare(gpu, "visible", false);
         services.prefs.activeCoreSandbox = true;
         gpu.activated(0);
+        compare(services.prefs.drawGpu, second);
+        compare(overlay.currentIndex, windows ? 1 : 2);
+        overlay.activated(0);
+        compare(services.prefs.drawGpu, "");
+        const alias = item("drawGpu_" + panel);
+        const device = windows ? "hardware" : "0000:00:02.0";
+        services.prefs.drawGpu = panel + "=" + device;
+        compare(alias.currentIndex, 0);
+        tryCompare(clean, "visible", true);
+        alias.activated(1);
+        compare(services.prefs.drawGpu, panel + "@" + binary + "=" + device);
+        tryCompare(clean, "visible", false);
+        services.prefs.drawGpu = panel + "@core.controller-source.other=" + device;
+        compare(alias.currentIndex, 0);
+        tryCompare(clean, "visible", true);
+        clean.clicked();
         compare(services.prefs.drawGpu, "");
     }
     function test_core_plugins_are_visible_but_not_managed_installations() {

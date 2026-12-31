@@ -134,18 +134,23 @@ public:
     return result;
   }
   QString pluginGpu() const { return isolated ? QString{} : settings.value("launcher/v1/pluginGpu").toString(); }
-  QString drawGpu() const { return isolated ? QString{} : settings.value("launcher/v1/drawGpu").toString(); }
+  QString drawGpu() const {
+    if (isolated) return {};
+    const auto saved = settings.value("launcher/v1/drawGpu").toString();
+    return validDrawGpuAssignments(saved) ? saved : QString{};
+  }
   void setDrawGpu(const QString &choice) {
-    static const QRegularExpression id(R"(\Acore\.video-draw\.[a-z][a-z0-9.-]*\z)");
-    const auto parts = choice.split('=');
+    const auto saved = drawGpu();
+    if (isolated || choice == saved || !validDrawGpuAssignments(choice)) return;
 #ifdef Q_OS_WIN
     const QStringList devices{"hardware"};
 #else
     const auto devices = pluginGpus();
 #endif
-    if (isolated || choice == drawGpu() || (!choice.isEmpty() &&
-        (parts.size() != 2 || parts[0].size() > 64 || !id.match(parts[0]).hasMatch() ||
-         !devices.contains(parts[1])))) return;
+    // Removing one grant must work even if a different device was unplugged.
+    const auto existing = saved.split(',');
+    for (const auto &entry : choice.split(',', Qt::SkipEmptyParts))
+      if (!existing.contains(entry) && !devices.contains(entry.section('=', 1))) return;
     settings.setValue("launcher/v1/drawGpu", choice);
     settings.sync();
     emit drawGpuChanged();
