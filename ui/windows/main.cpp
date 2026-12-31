@@ -220,7 +220,7 @@ int main(int argc, char **argv) {
 #if defined(Q_OS_LINUX) || defined(TSUKI_ISOLATED_WINDOWS_LAUNCHER)
   if (args.value(0) == "--library-view") {
     if (!c.configureLibraryView(args.mid(1))) {
-      qCritical("Usage: --library-view REVIEW RECEIPT ENDPOINT HOST_ID_HEX APP_ID [APP_ID ...]");
+      qCritical("Usage: --library-view REVIEW RECEIPT [and REVIEW RECEIPT]... ENDPOINT HOST_ID_HEX APP_ID [APP_ID ...]");
       return 2;
     }
     args.clear();
