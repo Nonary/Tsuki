@@ -28,7 +28,7 @@ using StreamingQt::CoreUpdates;
 #include "launcherbroker.h"
 #include "launchercontrollers.h"
 #include "viewerhost.h"
-#if defined(Q_OS_LINUX) || defined(TSUKI_ISOLATED_WINDOWS_LAUNCHER)
+#if defined(Q_OS_LINUX) || defined(Q_OS_MACOS) || defined(TSUKI_ISOLATED_WINDOWS_LAUNCHER)
 #include "isolated/scene.h"
 #endif
 
@@ -120,7 +120,7 @@ int main(int argc, char **argv) {
     qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
   QCoreApplication::setOrganizationName("Tsuki");
   QCoreApplication::setApplicationName("Tsuki");
-#if defined(Q_OS_LINUX) || defined(TSUKI_ISOLATED_WINDOWS_LAUNCHER)
+#if defined(Q_OS_LINUX) || defined(Q_OS_MACOS) || defined(TSUKI_ISOLATED_WINDOWS_LAUNCHER)
   if (argc >= 2 && QByteArray(argv[1]) == "--isolated-scene") {
     Q_CLEANUP_RESOURCE(ui);
     return Isolated::runWorker(argc, argv);
@@ -224,7 +224,7 @@ int main(int argc, char **argv) {
   auto args = commandLine;
   if (smoke)
     args.clear();
-#if defined(Q_OS_LINUX) || defined(TSUKI_ISOLATED_WINDOWS_LAUNCHER)
+#if defined(Q_OS_LINUX) || defined(Q_OS_MACOS) || defined(TSUKI_ISOLATED_WINDOWS_LAUNCHER)
   if (args.value(0) == "--library-view") {
     if (!c.configureLibraryView(args.mid(1))) {
       qCritical("Usage: --library-view REVIEW RECEIPT [and REVIEW RECEIPT]... ENDPOINT HOST_ID_HEX APP_ID [APP_ID ...]");
@@ -257,15 +257,6 @@ int main(int argc, char **argv) {
     QProcess::startDetached(updater, {"/watch", QString::number(QCoreApplication::applicationPid())}, installRoot);
 #endif
 #ifdef Q_OS_MACOS
-  // A signed media executable cannot host a downloaded QML scene. Keep the
-  // compiled launcher, including its CLI and service-target properties.
-  if (coreSandboxActive()) {
-    if (isolatedLauncher) {
-      qCritical("This build has no isolated launcher scene worker on macOS");
-      return 2;
-    }
-    builtIn = true;
-  }
   const auto uiDirectory = QDir(QCoreApplication::applicationDirPath() + "/../Resources/core-plugins");
 #else
   const auto uiDirectory = QDir(QCoreApplication::applicationDirPath() + "/core-plugins");
@@ -285,7 +276,7 @@ int main(int argc, char **argv) {
   LauncherUpdates updates(releaseNetwork, QStringLiteral(TSUKI_UPDATE_REPO),
                           QStringLiteral(TSUKI_VERSION), arch);
   QString settingsSection;
-#if defined(Q_OS_LINUX) || defined(TSUKI_ISOLATED_WINDOWS_LAUNCHER)
+#if defined(Q_OS_LINUX) || defined(Q_OS_MACOS) || defined(TSUKI_ISOLATED_WINDOWS_LAUNCHER)
   if (coreSandboxActive() && args.isEmpty() && !builtIn) {
     const auto id = StreamingQt::launcherBindingId(uiDirectory);
     const bool stock = id == "core.launcher-ui";
@@ -303,7 +294,7 @@ int main(int argc, char **argv) {
       verifier.start(launcherBackendPath(), {"plugins", "launcher-scene"});
       selected = verifier.waitForFinished(8000) && verifier.exitStatus() == QProcess::NormalExit &&
                  !verifier.exitCode() && QFileInfo(path).size() > 0;
-#ifdef Q_OS_LINUX
+#if defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
       sceneDirectory = QDir(snapshot.path());
 #endif
     }

@@ -5,7 +5,8 @@ else:TARGET = tsuki-launcher
 SOURCES += main.cpp
 HEADERS += confirmation.h streamcontrols.h viewerhost.h launcherbroker.h launchercontrollers.h displayrates.h
 win32:DEFINES += TSUKI_ISOLATED_WINDOWS_LAUNCHER
-linux|win32 {
+macx:LIBS += -framework Security -framework CoreFoundation
+linux|win32|macx {
     win32:LIBS += -ladvapi32
     HEADERS += isolated/hostbridge.h isolated/calibrationhost.h \
                isolated/workerbridge.h isolated/scene.h

@@ -472,3 +472,25 @@ profile storage, discovery permission, command validation and recovery.
 The [launcher input provider](../../sdk/client/qt/README.md#signed-launcher-input)
 updates separately from both the launcher scene and playback input.
 The standalone `--plugin-settings` editor retains bundled controls.
+
+### Isolated macOS launcher
+
+Build the Qt launcher and place the matching backend in `Contents/MacOS/tsuki`.
+From this directory run `bash isolated/package-apple.sh /path/to/tsuki-launcher.app -`
+before signing the outer app. Use the same Qt installation for qmake and
+macdeployqt. The dash selects local ad hoc signing. Production signing and
+publisher verification are separate release steps.
+
+The helper under `Contents/Helpers/Scene.app` has only App Sandbox enabled.
+The launcher verifies its signature, identity and exact entitlements. It reads
+a regular RCC file of at most 64 MiB from `Contents/Resources/core-plugins`
+without following symlinks and sends the bytes to the helper over a pipe.
+The worker registers the resource inside its own container and uses the
+offscreen Qt platform. The trusted launcher owns the window, user confirmations
+and stream launches. A failed scene falls back to the compiled UI. In
+`--smoke-test` mode failure is reported instead.
+
+For local qualification, run the signed launcher with `--smoke-test` and check
+for the selected external binding. Compile `tests/test_apple_sandbox.cpp` with
+Qt Core, Security and CoreFoundation and pass the paths to the signed scene
+executable and outer launcher. It uses a temporary settings directory.
