@@ -238,6 +238,15 @@ int main(int argc, char **argv) {
     qCritical("Open Tsuki from Amaterasu with a compatible launch provider enabled.");
     return 2;
   }
+#ifdef Q_OS_WIN
+  // Installed packages only. Never launch a helper selected by a scene or
+  // look for one next to an arbitrary portable UI directory.
+  const auto installRoot = QDir(qEnvironmentVariable("ProgramFiles")).filePath("Tsuki");
+  const auto updater = QDir(installRoot).filePath("InstallerUpdates.exe");
+  if (!smoke && args.isEmpty() && !qEnvironmentVariableIsEmpty("ProgramFiles") &&
+      QDir(QCoreApplication::applicationDirPath()) == QDir(installRoot + "/UI") && QFileInfo::exists(updater))
+    QProcess::startDetached(updater, {"/watch", QString::number(QCoreApplication::applicationPid())}, installRoot);
+#endif
   const auto uiDirectory = QDir(QCoreApplication::applicationDirPath() + "/core-plugins");
   // The trusted display shell and a native, package-selected scene both
   // occupy qrc:/. Remove the former before registering a native replacement.

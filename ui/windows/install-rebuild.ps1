@@ -1,5 +1,5 @@
 # Run from the Windows release workspace after building both executables.
-param([string]$RuntimePackage, [switch]$ValidateOnly, [switch]$UseBuiltPyro, [switch]$StageOnly,
+param([string]$RuntimePackage, [string]$QtPrefix, [switch]$ValidateOnly, [switch]$UseBuiltPyro, [switch]$StageOnly,
       [string]$StageOutput)
 $ErrorActionPreference = 'Stop'
 $workspace = (Get-Location).Path
@@ -97,6 +97,20 @@ New-Item -ItemType Directory -Path $stage | Out-Null
 try {
     Get-ChildItem -LiteralPath $RuntimePackage -File | Where-Object { $_.Extension -eq '.dll' -or $_.Name -like 'LICENSE*' } | Copy-Item -Destination $stage
     Copy-Item -LiteralPath "$RuntimePackage\UI" -Destination "$stage\UI" -Recurse
+    # The signed ZIP picker uses QtQuick.Dialogs. Older verified runtime
+    # packages may have only empty directories for this QML module.
+    if ($QtPrefix) {
+        foreach ($dll in 'Qt6QuickDialogs2','Qt6QuickDialogs2QuickImpl','Qt6QuickDialogs2Utils') {
+            Copy-Item -LiteralPath "$QtPrefix\bin\$dll.dll" -Destination "$stage\UI" -Force
+        }
+        $src = "$QtPrefix\qml\QtQuick\Dialogs"
+        $dest = "$stage\UI\qml\QtQuick\Dialogs"
+        & robocopy.exe $src $dest /E /XD .git /XF *plugind.dll *.pdb /NJH /NJS /NFL /NDL /R:0 /W:0 | Out-Null
+        if ($LASTEXITCODE -ge 8) {throw 'Failed to stage Qt Quick Dialogs'}
+    }
+    if (!(Test-Path -LiteralPath "$stage\UI\qml\QtQuick\Dialogs\qmldir" -PathType Leaf)) {
+        throw 'Missing QtQuick.Dialogs. Supply -QtPrefix with the same Qt kit used by the launcher.'
+    }
     if ($UseBuiltPyro) { Copy-Item -LiteralPath $pyro "$stage\streaming-client-pyro.dll" -Force }
     # Never inherit stale executable QML or pacing code from the runtime package.
     $stageUiPlugins = "$stage\UI\core-plugins"
@@ -173,7 +187,15 @@ try {
     Remove-Item -LiteralPath $marker
     if ($StageOnly) {
         if ($StageOutput) {
-            [IO.Directory]::Move($stage, $destination)
+            # A sandboxed Qt child can still be releasing a DLL after its
+            # parent exits. Retry transient contention, never replace a stage.
+            for ($attempt = 0; ; $attempt++) {
+                try { [IO.Directory]::Move($stage, $destination); break }
+                catch [System.UnauthorizedAccessException], [System.IO.IOException] {
+                    if ($attempt -ge 20 -or (Test-Path -LiteralPath $destination)) {throw}
+                    Start-Sleep -Milliseconds 250
+                }
+            }
             Write-Output "Verified package: $destination"
         }
         Write-Output 'Staged package checks passed. No deployment performed.'

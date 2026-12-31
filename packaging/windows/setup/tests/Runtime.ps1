@@ -45,7 +45,7 @@ try {
     foreach ($check in 'plugins check-pacing --require-timing-proposals','plugins check-media') {
         $isolated = Test-Companion $check
         $native = Test-Companion $check -Native
-        $pattern = 'core\.tsuki: shared SDK User worker'
+        $pattern = 'core\.client: shared SDK User worker, no additional grants'
         if ($native -match $pattern -or ($check -match 'check-pacing' -and
             [regex]::Matches($isolated, $pattern).Count -ne 1)) {
             throw "Unexpected core sandbox selection ($check)"
