@@ -2,8 +2,8 @@
     "Name": "Tsuki",
     "DisplayName": "Tsuki",
     "Folder": "Tsuki",
-    "Version": "1.0.0",
-    "PackageVersion": "1.0.0",
+    "Version": "1.0.1",
+    "PackageVersion": "1.0.1",
     "UpgradeCode": "A34883C8-BF6A-42E6-9396-4138E949873D",
     "Launcher": "UI/Tsuki.exe",
     "NetworkProgram": "UI/Tsuki.exe"
