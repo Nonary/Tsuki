@@ -119,6 +119,26 @@ decoding and stores bounded session thumbnails. Missing art keeps the tile.
 For the current codec selector, GPU qualification, HDR output policy and
 session-owned gamepad plugin see [Windows media](../../docs/windows-media.md).
 
+### While streaming
+
+Press **Ctrl+Alt+Shift+I** in the viewer, or hold **Start+Back+X** on
+player one's controller when no menu has focus. Release the buttons. Tsuki
+opens **Stream controls** in a separate launcher window.
+
+* Move up or down to a setting. Use left or right to change the value, or
+  use the shoulder buttons for steps of ten. Press **A** or **Enter** to
+  review the change. **B** or **Esc** cancels it.
+* You can edit settings the running plugins publish for live changes.
+  Tsuki shows the plugin, key and old and new values before saving.
+* With a supported gamepad you can send a single Guide press or switch
+  the controller to mouse mode for this stream. With a saved game timing
+  profile you can switch VRR and reconnect to the same game.
+
+Each action requires a separate confirmation from you. The launcher keeps
+these controls private from replacement scenes and plugin menus. See the
+[viewer controls](../../sdk/runtime/viewer.md#trusted-launcher-controls)
+for mouse buttons, scrolling and timing details.
+
 ### Launcher handoff implementation (partial parity)
 
 Home, PCs and Settings share one launcher. Page Up/Down or the shoulders switch

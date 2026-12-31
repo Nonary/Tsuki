@@ -3,7 +3,7 @@ CONFIG += c++17 release
 win32:TARGET = Tsuki
 else:TARGET = tsuki-launcher
 SOURCES += main.cpp
-HEADERS += confirmation.h launcherbroker.h displayrates.h
+HEADERS += confirmation.h streamcontrols.h viewerhost.h launcherbroker.h displayrates.h
 win32:DEFINES += TSUKI_ISOLATED_WINDOWS_LAUNCHER
 linux|win32 {
     win32:LIBS += -ladvapi32

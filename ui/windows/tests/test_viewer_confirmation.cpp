@@ -1,4 +1,5 @@
 #include "../confirmation.h"
+#include "../streamcontrols.h"
 #include <QtTest>
 
 // The launcher is hidden while playback owns its own window. Test the real
@@ -7,6 +8,70 @@ class ViewerConfirmationTest : public QObject {
   Q_OBJECT
 
 private slots:
+  void liveSelection() {
+    using Item = StreamingQt::ViewerControl;
+    Isolated::StreamControls panel;
+    QList<Item> rows;
+    for (int i = 0; i < 16; ++i) {
+      Item row;
+      row.label = QStringLiteral("Sharpness %1").arg(i + 1);
+      row.owner = QStringLiteral("core.video-draw.test");
+      row.selected = 20;
+      row.last = 100;
+      rows.append(row);
+    }
+    int decisions = 0, row = -1, value = -1;
+    panel.choose(rows, [&](int index, int offset) { ++decisions; row = index; value = offset; });
+    QTRY_VERIFY(panel.isVisible() && panel.isActive());
+    bool busy = false;
+    panel.choose(rows, [&](int index, int) { busy = index < 0; });
+    QVERIFY(busy);
+    panel.resize(400, 300);
+    auto press = [&](const QString &button) {
+      const int key = panel.routePadButton(0, button).toInt();
+      QVERIFY(key > 0);
+      QTest::keyClick(&panel, Qt::Key(key));
+    };
+    press("south"); // The unchanged value cannot be submitted.
+    QCOMPARE(decisions, 0);
+    for (int i = 0; i < rows.size() + 1; ++i) press("down");
+    press("r");
+    press("right");
+    press("south");
+    QCOMPARE(row, 15);
+    QCOMPARE(value, 31);
+    QCOMPARE(decisions, 1);
+    QVERIFY(!panel.isVisible());
+    panel.dismiss();
+    QCOMPARE(decisions, 1);
+  }
+
+  void cancelOrRevokeControls() {
+    Isolated::StreamControls panel;
+    StreamingQt::ViewerControl guide;
+    guide.kind = StreamingQt::ViewerControl::Guide;
+    guide.label = QStringLiteral("Press Guide");
+    int decisions = 0;
+    auto reject = [&](int index, int) { ++decisions; QCOMPARE(index, -1); };
+    panel.choose({}, reject);
+    QCOMPARE(decisions, 1);
+    panel.choose({guide}, reject);
+    QTRY_VERIFY(panel.isVisible() && panel.isActive());
+    QTest::keyClick(&panel, Qt::Key_Escape);
+    QCOMPARE(decisions, 2);
+    panel.choose({guide}, reject);
+    QTRY_VERIFY(panel.isVisible() && panel.isActive());
+    panel.dismiss();
+    QTest::keyClick(&panel, Qt::Key_Return);
+    QCOMPARE(decisions, 2);
+    QVERIFY(!panel.isVisible());
+    panel.choose({guide}, reject);
+    QTRY_VERIFY(panel.isVisible() && panel.isActive());
+    QTest::mouseClick(&panel, Qt::LeftButton, {}, {panel.width() / 4, panel.height() - 35});
+    QCOMPARE(decisions, 3);
+    QVERIFY(!panel.isVisible());
+  }
+
   void decision_data() {
     QTest::addColumn<bool>("approve");
     QTest::newRow("defaults-to-cancel") << false;

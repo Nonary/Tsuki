@@ -26,6 +26,7 @@ using StreamingQt::CoreUpdates;
 #include <QWindow>
 #include <memory>
 #include "launcherbroker.h"
+#include "viewerhost.h"
 #if defined(Q_OS_LINUX) || defined(TSUKI_ISOLATED_WINDOWS_LAUNCHER)
 #include "isolated/scene.h"
 #endif
@@ -66,12 +67,15 @@ static int runLauncher(LauncherApplication &a, Client &c, const QString &backend
     if (focus && focus->transientParent() == a.launcher &&
         focus->objectName() == "isolatedLauncherConfirmation")
       window = focus;
-    if (focus && qobject_cast<Isolated::Confirmation *>(focus) &&
-        focus->objectName() == "viewerConfirmation") window = focus;
-    const bool enabled = window && a.focusWindow() == window && window->isActive() &&
+    // Only a native viewer window can acquire the controller during
+    // playback. A scene-provided object name never authorizes input.
+    const bool viewerWindow = focus &&
+        ((qobject_cast<Isolated::Confirmation *>(focus) && focus->objectName() == "viewerConfirmation") ||
+         qobject_cast<Isolated::StreamControls *>(focus));
+    if (viewerWindow) window = focus;
+    const bool enabled = window && focus == window && window->isActive() &&
                          window->isVisible() && a.launcher &&
-                         (window->objectName() == "viewerConfirmation" ||
-                          !a.launcher->property("sessionOwnsInput").toBool());
+                         (viewerWindow || !a.launcher->property("sessionOwnsInput").toBool());
     if (!enabled)
       devices.suspend();
     if (a.property("controllerPolicyChanged").toBool()) {
@@ -140,16 +144,9 @@ int main(int argc, char **argv) {
   // The built-in launcher also owns viewer consent. This trusted prompt
   // does not depend on a separate process for third-party QML scenes.
   Isolated::Confirmation streamPrompt(nullptr);
+  Isolated::StreamControls streamControls;
   Client c;
-  c.installViewerHost({
-      [&streamPrompt](const QString &text, StreamingQt::ViewerHost::Decision reply) {
-        streamPrompt.askViewer(text, std::move(reply));
-      },
-      [&streamPrompt] { streamPrompt.dismiss(); },
-      [&c](const QString &endpoint, const QString &app, const QJsonObject &patch) {
-        const auto settings = StreamingQt::StreamSettings::merged(c.gamePatch(endpoint, app), patch);
-        return c.saveStreamPatch(endpoint, settings, app);
-      }, true});
+  Isolated::installViewer(c, streamPrompt, streamControls);
   if (smoke)
     c.setAutoDiscovery(false);
   if (commandLine.size() == 2 && commandLine.first() == "--test-artwork") {

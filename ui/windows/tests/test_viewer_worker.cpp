@@ -2,7 +2,8 @@
 // to the emitted libtest executable. The Qt host owns every answer. The library
 // is synthetic, and neither the playback process nor this test opens a socket.
 #include "../clientbridge.h"
-#include "../confirmation.h"
+#include "../viewerhost.h"
+#include <QScopeGuard>
 #include <QtTest>
 #include <cstdio>
 
@@ -140,6 +141,89 @@ private slots:
     qInfo("Fresh Tsuki client restored --stats from the temporary per-game profile");
   }
 
+  void timing_data() {
+    QTest::addColumn<QByteArray>("scenario");
+    for (const auto *name : {"timing-on", "timing-off", "timing-deny",
+                             "timing-cancel", "timing-stale", "timing-replaced"})
+      QTest::newRow(name) << QByteArray(name);
+  }
+
+  void timing() {
+    QFETCH(QByteArray, scenario);
+    const bool active = scenario == "timing-off";
+    const bool cancelled = scenario == "timing-cancel", stale = scenario == "timing-stale";
+    const bool replaced = scenario == "timing-replaced", denied = scenario == "timing-deny";
+    const bool saved = !cancelled && !denied && !stale, resumed = saved && !replaced;
+    QTemporaryDir profile;
+    QVERIFY(profile.isValid());
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, profile.path());
+    QSettings::setPath(QSettings::IniFormat, QSettings::SystemScope, profile.path());
+    QVERIFY(QDir::fromNativeSeparators(QSettings().fileName()).startsWith(profile.path() + '/'));
+
+    // Use the same three objects and wiring as the launcher. Stream opens
+    // the SDK fixture on its original private pipe, then records any resume.
+    Isolated::Confirmation prompt(nullptr);
+    Isolated::StreamControls controls;
+    Client client(qApp->applicationFilePath());
+    Isolated::installViewer(client, prompt, controls);
+    library(client);
+    const QString on = "1,7ms,9975,120,750,1", off = "0,7ms,9975,120,750,1";
+    const QString changed = "0,12ms,9975,120,750,1";
+    QJsonObject expected{{"vrr", active ? on : off}, {"video", QJsonObject{{"stats", true}}}};
+    QVERIFY(client.saveStreamPatch(endpoint, expected, game));
+    QSignalSpy completed(&client, &ClientBridge::done);
+    QSignalSpy streams(&client, &ClientBridge::streamConnected);
+    QByteArray effects;
+    connect(&client, &ClientBridge::videoOutput, &client,
+            [&](const QByteArray &, const QByteArray &bytes) {
+      QVERIFY(!bytes.contains("ui-viewer-"));
+      if (bytes.startsWith("test-effects ")) effects += bytes;
+    });
+    QFile trace(profile.filePath("calls"));
+    qputenv("STREAMING_VIEWER_TEST_TRACE", trace.fileName().toUtf8());
+    qputenv("STREAMING_VIEWER_TEST_CASE", scenario);
+    auto restore = qScopeGuard([] {
+      qunsetenv("STREAMING_VIEWER_TEST_TRACE");
+      qunsetenv("STREAMING_VIEWER_TEST_CASE");
+    });
+    QVERIFY(client.run("stream", endpoint,
+                       {game, "--resume", "--bitrate=20000", "--vrr=0", "--repair-tolerance-us=500",
+                        "--presentation=borderless,1,1"}));
+    QTRY_VERIFY_WITH_TIMEOUT(controls.isVisible() && controls.isActive(), 10000);
+    if (!cancelled) QTest::keyClick(&controls, active ? Qt::Key_Left : Qt::Key_Right);
+    QTest::keyClick(&controls, cancelled ? Qt::Key_Escape : Qt::Key_Return);
+    QVERIFY(!controls.isVisible());
+    if (!cancelled) {
+      QTRY_VERIFY(prompt.busy() && prompt.isActive());
+      if (stale) {
+        expected["vrr"] = changed;
+        QVERIFY(client.saveStreamPatch(endpoint, expected, game));
+      }
+      if (!denied) QTest::keyClick(&prompt, Qt::Key_Right);
+      QTest::keyClick(&prompt, Qt::Key_Return);
+    }
+    QVERIFY(!prompt.busy());
+    QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 1, 20000);
+    QCOMPARE(completed.first().first().toBool(), !replaced);
+    QCOMPARE(streams.count(), 1 + int(resumed));
+    QVERIFY(effects.contains(saved ? "controls closed=true" : "controls closed=false"));
+    if (saved) expected["vrr"] = active ? off : on;
+    QCOMPARE(client.gamePatch(endpoint, game), expected);
+    QVERIFY(trace.open(QFile::ReadOnly));
+    const auto calls = trace.readAll();
+    QCOMPARE(calls.count("ui-library-v3 "), int(saved));
+    QCOMPARE(calls.count("ui-quit-session-v1 "), 0);
+    QCOMPARE(calls.count("stream "), 1 + int(resumed));
+    QCOMPARE(calls.count("--stats"), 1 + int(resumed));
+    if (resumed) {
+      QCOMPARE(calls.count("--vrr=0 "), 1);
+      QCOMPARE(calls.count("--vrr=" + on.toUtf8() + " "), 1);
+      QCOMPARE(calls.count("--repair-tolerance-us=750 "), 1);
+      QCOMPARE(calls.count("--repair-tolerance-us=500 "), 1);
+    }
+  }
+
   void sessionCommands_data() {
     QTest::addColumn<QByteArray>("scenario");
     for (const auto *name : {"access-deny", "disconnect-deny", "disconnect-allow",
@@ -268,7 +352,7 @@ static int sessionEndpoint(const QStringList &args) {
   trace.write(args.join(' ').toUtf8() + '\n');
   trace.close();
   if (args.first() == "ui-library-v3") {
-    const QByteArray stamp(64, refresh && scenario == "end-replaced" ? 'b' : 'a');
+    const QByteArray stamp(64, refresh && (scenario == "end-replaced" || scenario == "timing-replaced") ? 'b' : 'a');
     std::puts(("host 61 5043 0\nmeta 3 47984 1 0    \nrun " + stamp + "\n3 1 41").constData());
     return 0;
   }
@@ -276,16 +360,20 @@ static int sessionEndpoint(const QStringList &args) {
     return refresh && args.mid(1) == QStringList{"192.0.2.4", "3", "61"} ? 0 : 21;
   if (args.first() != "stream" || args.value(2) != "3" || args.value(3) != "--resume" ||
       !args.contains("--launcher-pipe") || !args.contains("--library-host=61")) return 22;
+  const bool timing = scenario.startsWith("timing-");
   if (refresh) {
     std::puts("live media connection started");
+    if (timing) return args.contains("--bitrate=20000") && args.contains("--stats") ? 0 : 26;
     return args.contains("--bitrate=23500") && !args.contains("--bitrate=20000") ? 0 : 23;
   }
   if (!args.contains("--bitrate=20000")) return 24;
   QProcess playback;
   playback.setProcessChannelMode(QProcess::ForwardedChannels);
   playback.setInputChannelMode(QProcess::ForwardedInputChannel);
+  const auto test = timing ? "viewer::controls::tests::qt_launcher_timing"
+                           : "plugins::native::external::viewertest::bridge::lifecycle::qt_worker_session_commands";
   playback.start(qEnvironmentVariable("STREAMING_VIEWER_TEST_RUNTIME"),
-    {"--ignored", "--exact", "plugins::native::external::viewertest::bridge::lifecycle::qt_worker_session_commands",
+    {"--ignored", "--exact", test,
      "--test-threads=1", "--nocapture"});
   if (!playback.waitForStarted(5000) || !playback.waitForFinished(23000) ||
       playback.exitStatus() != QProcess::NormalExit) return 25;
@@ -309,6 +397,7 @@ int main(int argc, char **argv) {
   app.setQuitOnLastWindowClosed(false);
   app.setOrganizationName("viewer-worker-test");
   app.setApplicationName("viewer-worker-test");
+  QStandardPaths::setTestModeEnabled(true);
   ViewerWorkerTest test;
   return QTest::qExec(&test, argc, argv);
 }
