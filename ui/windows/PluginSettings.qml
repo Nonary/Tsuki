@@ -145,7 +145,7 @@ ColumnLayout {
                    [scanFiles, nextFile, installFile], [guestToggle], [pluginGpu], [retryState, viewInstalled]];
         // itemAdded/Removed can follow countChanged. The revision makes this
         // binding observe the ready delegate, including its sibling actions.
-        const revision = entries.revision + coreEntries.revision + choiceEntries.revision + gpuEntries.revision;
+        const revision = entries.revision + coreEntries.revision + choiceEntries.revision + gpuEntries.revision + shaderEntries.revision;
         if (choicePanel.visible) for (let i = 0; i < choiceEntries.count; ++i) {
             const choice = choiceEntries.itemAt(i);
             if (choice) for (const o of choice.picks) g.push([o.focusStop]);
@@ -154,7 +154,11 @@ ColumnLayout {
             const row = gpuEntries.itemAt(i);
             if (row) g.push([row.editor]);
         }
-        g.push([forgetMissingGpu]);
+        for (let i = 0; i < shaderEntries.count; ++i) {
+            const row = shaderEntries.itemAt(i);
+            if (row) g.push([row.editor]);
+        }
+        g.push([forgetShaders.editor], [forgetMissingGpu]);
         for (let i = 0; i < coreEntries.count; ++i) {
             const row = coreEntries.itemAt(i);
             if (row && (tab === "core" || row.editable)) g.push([row.focusStop]);
@@ -663,6 +667,54 @@ ColumnLayout {
                 }
                 onModelChanged: Qt.callLater(recalculateWidth)
             }
+        }
+    }
+    ShaderResources { id: shaders; preferences: root.preferences }
+    Repeater {
+        id: shaderEntries
+        model: root.drawLibraries.filter(p => p.drawShaderResources && !p.drawGpuLibrary)
+        property int revision: 0
+        onItemAdded: ++revision
+        onItemRemoved: ++revision
+        ConsoleSettingRow {
+            id: effect
+            required property var modelData
+            settingsNavigation: root.settingsNavigation
+            Layout.fillWidth: true
+            editorFocusStop: true
+            visible: root.showDrawGpu && !root.preferences.restrictedScene &&
+                     root.drawGrants.some(e => e.startsWith(modelData.id + "="))
+            labelItem: ConsoleText {
+                textFormat: Text.PlainText
+                text: qsTr("Optional shader files") + "\n" + effect.modelData.id
+            }
+            description: qsTr("Share a local shader library only with this version of the effect.")
+            editor: PluginAction {
+                page: root
+                objectName: "chooseShaders_" + effect.modelData.id
+                text: qsTr("Choose files")
+                function openSettingsEditor() { clicked(); }
+                onClicked: shaders.choose(effect.modelData.id)
+            }
+        }
+    }
+    ConsoleSettingRow {
+        id: forgetShaders
+        settingsNavigation: root.settingsNavigation
+        Layout.fillWidth: true
+        editorFocusStop: true
+        visible: root.showDrawGpu && !root.preferences.restrictedScene && !!root.preferences.drawResourceOwner
+        labelItem: ConsoleText {
+            textFormat: Text.PlainText
+            text: qsTr("Saved shader selection") + "\n" + (root.preferences.drawResourceOwner || "")
+        }
+        description: qsTr("Stop sharing the files on the next stream. The original files stay on your device.")
+        editor: PluginAction {
+            page: root
+            objectName: "forgetShaders"
+            text: qsTr("Forget files")
+            function openSettingsEditor() { clicked(); }
+            onClicked: shaders.forget()
         }
     }
     PluginAction {

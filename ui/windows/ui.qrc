@@ -66,6 +66,7 @@
     <file>JudderRepairSettings.qml</file>
     <file>InterfaceSettings.qml</file>
     <file>PluginSettings.qml</file>
+    <file>ShaderResources.qml</file>
     <file>MaterialIcon.qml</file>
     <file>PluginAction.qml</file>
     <file>PluginEntry.qml</file>

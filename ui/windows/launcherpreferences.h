@@ -1,5 +1,6 @@
 #pragma once
 
+#include "backendpath.h"
 #include "launcherdefaults.h"
 #include "displayrates.h"
 
@@ -16,6 +17,7 @@
 #include <QQmlEngine>
 #include <QSettings>
 #include <QTranslator>
+#include <QUuid>
 #include <QVariant>
 #include <memory>
 #include <optional>
@@ -50,6 +52,7 @@ class LauncherPreferences final : public QObject {
   Q_PROPERTY(QStringList pluginGpus READ pluginGpus CONSTANT)
   Q_PROPERTY(QString pluginGpu READ pluginGpu WRITE setPluginGpu NOTIFY pluginGpuChanged)
   Q_PROPERTY(QString drawGpu READ drawGpu WRITE setDrawGpu NOTIFY drawGpuChanged)
+  Q_PROPERTY(QString drawResourceOwner READ drawResourceOwner NOTIFY drawResourcesChanged)
   Q_PROPERTY(QVariantList refreshRates READ refreshRates NOTIFY refreshRatesChanged)
   Q_PROPERTY(QVariantList languages READ languages CONSTANT)
   Q_PROPERTY(QString displayMode READ displayMode WRITE setDisplayMode NOTIFY
@@ -151,9 +154,57 @@ public:
     const auto existing = saved.split(',');
     for (const auto &entry : choice.split(',', Qt::SkipEmptyParts))
       if (!existing.contains(entry) && !devices.contains(entry.section('=', 1))) return;
+    review.reset();
+    const auto owner = drawResourceOwner();
+    const bool revoke = !owner.isEmpty() && !sameDrawDevice(owner, saved, choice);
+    if (revoke) permissions.remove(StreamingQt::DrawResources::key);
     permissions.setValue("launcher/v1/drawGpu", choice);
     permissions.sync();
     emit drawGpuChanged();
+    if (revoke) emit drawResourcesChanged();
+  }
+  QString drawResourceOwner() const {
+    if (isolated) return {};
+    return StreamingQt::DrawResources::owner(permissions.text(StreamingQt::DrawResources::key));
+  }
+  Q_INVOKABLE QString prepareDrawResources(const QString &id, const QUrl &data, const QUrl &translator) {
+    review.reset();
+    if (isolated || !activeCoreSandbox()) return {};
+    permissions.sync();
+    const auto draw = drawGpu();
+    const auto selection = StreamingQt::DrawResources::select(launcherBackendPath(), id, draw, data, translator);
+    if (selection.isEmpty()) return {};
+    review = FileReview{QUuid::createUuid().toString(), id, draw, selection, data, translator};
+    return review->token;
+  }
+  Q_INVOKABLE void cancelDrawResources() { review.reset(); }
+  Q_INVOKABLE bool saveDrawResources(const QString &token) {
+    if (!review || isolated || !activeCoreSandbox()) return false;
+    const auto approved = *review;
+    review.reset();
+    if (token != approved.token) return false;
+    // Re-open after the user confirms. Any file or grant change invalidates
+    // this review. The runtime also checks the snapshots on every launch.
+    permissions.sync();
+    const auto draw = drawGpu();
+    if (!sameDrawDevice(approved.id, approved.draw, draw) ||
+        approved.selection != StreamingQt::DrawResources::select(
+            launcherBackendPath(), approved.id, draw, approved.data, approved.translator))
+      return false;
+    permissions.setValue(StreamingQt::DrawResources::key, approved.selection);
+    permissions.sync();
+    if (permissions.text(StreamingQt::DrawResources::key) != approved.selection) return false;
+    emit drawResourcesChanged();
+    return true;
+  }
+  Q_INVOKABLE bool forgetDrawResources() {
+    if (isolated) return false;
+    review.reset();
+    permissions.remove(StreamingQt::DrawResources::key);
+    permissions.sync();
+    if (permissions.status() != QSettings::NoError) return false;
+    emit drawResourcesChanged();
+    return true;
   }
   Q_INVOKABLE QString pluginGpuLabel(const QString &pci) const {
 #ifdef Q_OS_LINUX
@@ -221,11 +272,23 @@ signals:
   void sandboxCorePluginsChanged();
   void pluginGpuChanged();
   void drawGpuChanged();
+  void drawResourcesChanged();
   void pluginGuestAdminChanged();
   void displayModeChanged();
   void controllerFullscreenChanged();
 
 private:
+  struct FileReview {
+    QString token, id, draw, selection;
+    QUrl data, translator;
+  };
+  std::optional<FileReview> review;
+  static bool sameDrawDevice(const QString &id, const QString &before, const QString &after) {
+    const auto grants = after.split(',');
+    for (const auto &entry : before.split(','))
+      if (entry.startsWith(id + "=")) return grants.contains(entry);
+    return false;
+  }
   // Scene preferences live in memory. The trusted host persists only
   // allowlisted presentation fields for the active launcher, never testMode.
   QVariant value(const QString &name, const QVariant &fallback = {}) const {

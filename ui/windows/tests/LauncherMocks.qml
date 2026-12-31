@@ -202,6 +202,19 @@ Item {
         property bool pluginGuestAdmin: false
         property string pluginGpu: ""
         property string drawGpu: ""
+        property string drawResourceOwner: ""
+        property string reviewOwner: ""
+        function prepareDrawResources(id, data, translator) {
+            reviewOwner = data && drawGpu.startsWith(id + "=") ? id : "";
+            return reviewOwner ? "review" : "";
+        }
+        function cancelDrawResources() { reviewOwner = ""; }
+        function saveDrawResources(token) {
+            if (!reviewOwner || token !== "review") return false;
+            drawResourceOwner = reviewOwner;
+            return true;
+        }
+        function forgetDrawResources() { drawResourceOwner = ""; return true; }
         readonly property var pluginGpus: ["0000:00:02.0", "0000:01:00.0"]
         function pluginGpuLabel(pci) { return (pci === pluginGpus[0] ? "Intel · " : "NVIDIA · ") + pci; }
         property string language: "auto"

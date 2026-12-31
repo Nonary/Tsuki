@@ -167,6 +167,59 @@ TestCase {
         verify(!admin.visible && !gpu.visible);
         verify(!pane.rows.includes(admin) && !pane.rows.includes(gpu));
     }
+    function test_shader_sharing_requires_an_eligible_effect_review_and_device() {
+        const windows = Qt.platform.os === "windows";
+        if (!windows && Qt.platform.os !== "linux") skip("No isolated draw devices");
+        const state = snapshot(), id = "core.video-draw.effect";
+        state.providers = [{id:id, name:"Scale", contract:"video-draw/1", packaged:true,
+                            drawGpuEligible:true, drawShaderResources:true},
+                           {id:"core.video-draw.hud", name:"HUD", contract:"video-draw/1", packaged:true,
+                            drawGpuEligible:true, drawShaderResources:false}];
+        const pane = openPlugins(state, 800, 600);
+        pane.changeTab("core");
+        const action = item("chooseShaders_" + id);
+        const forget = item("forgetShaders");
+        verify(!lookup("chooseShaders_core.video-draw.hud"));
+        verify(!action.visible && !forget.visible);
+        item("drawGpu_" + id).activated(1);
+        tryCompare(action, "visible", true);
+        verify(pane.rows.includes(action));
+        services.prefs.restrictedScene = true;
+        tryCompare(action, "visible", false);
+        services.prefs.restrictedScene = false;
+        const file = "file:///packs/my%20library.dll";
+        const review = item("shaderReview");
+        review.preview("core.video-draw.other", file, "");
+        tryCompare(review, "opened", true);
+        verify(!review.token && !forget.visible);
+        verify(!review.standardButton(Controls.Dialog.Ok));
+        review.close();
+        tryCompare(review, "visible", false);
+        review.preview(id, file, "");
+        tryCompare(review, "opened", true);
+        verify(review.contentItem.height > 0 && review.contentItem.width > 0);
+        verify(!forget.visible);
+        review.reject();
+        tryCompare(review, "visible", false);
+        compare(services.prefs.reviewOwner, "");
+        verify(!forget.visible);
+        review.preview(id, file, windows ? "" : "file:///library.so.1");
+        tryCompare(review, "opened", true);
+        const confirm = review.standardButton(Controls.Dialog.Ok);
+        verify(confirm && confirm.visible && confirm.enabled);
+        const center = confirm.mapToItem(app.contentItem, confirm.width / 2, confirm.height / 2);
+        verify(center.x > 0 && center.x < app.width && center.y > 0 && center.y < app.height);
+        mouseClick(confirm);
+        tryCompare(review, "visible", false);
+        tryCompare(forget, "visible", true);
+        compare(services.prefs.drawResourceOwner, id);
+        verify(pane.rows.includes(forget));
+        forget.clicked();
+        tryCompare(forget, "visible", false);
+        verify(action.visible);
+        item("drawGpu_" + id).activated(0);
+        tryCompare(action, "visible", false);
+    }
     function test_draw_gpu_is_separate_from_local_filters() {
         const windows = Qt.platform.os === "windows";
         if (!windows && Qt.platform.os !== "linux") skip("No isolated draw devices");

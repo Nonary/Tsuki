@@ -431,6 +431,16 @@ installed providers while isolation is enabled. The choice applies on the
 next stream and persists across updates to that library. Its companion
 callbacks share driver access. Select **Software only** to remove the grant.
 See the [SDK upscaling example](../../sdk/client/examples/draw/README.md#custom-upscaling).
+
+For an isolated picture effect that reads external shaders, select **Choose
+files** under **Optional shader files**. For example, Scaler's LS1 mode can
+use the shader DLL from your own installation of Lossless Scaling. On Linux,
+use the system vkd3d-shader library or select a local translator in the review
+dialog. The worker receives the selected files, including any code they contain.
+It gets no access to their directories. Confirm the effect ID and paths before
+sharing. Only one selection is saved. Updating the effect or changing the files
+requires a new review. **Forget files** or changing that effect's GPU removes
+the selection for subsequent streams.
 The active packaged launcher can also submit its own [settings page](../../examples/providers/README.md#swap-the-ui)
 without a separate prompt. Tsuki validates the overrides and resets, and the
 companion rechecks ownership and revision before saving. Only the

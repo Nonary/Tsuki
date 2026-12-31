@@ -7,6 +7,7 @@ using StreamingQt::CoreUpdates;
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QScopedValueRollback>
+#include <QScopeGuard>
 #include <QtTest>
 #include <cstdio>
 
@@ -213,6 +214,69 @@ private slots:
     QVERIFY(isolated.drawGpu().isEmpty());
     inherited.remove("launcher");
   }
+
+#if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
+  void isolatedShaderFileReview() {
+    QQmlEngine engine;
+    LauncherPreferences prefs(engine);
+    LauncherPreferences isolated(engine, {}, LauncherDefaults::load(), true);
+    StreamingQt::PermissionSettings profile;
+    const auto id = "core.video-draw.t" + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const QDir plugins(QDir::cleanPath(QFileInfo(launcherBackendPath()).absolutePath() + "/core-plugins"));
+    const bool created = !plugins.exists();
+    if (created) QVERIFY(QDir().mkdir(plugins.path()));
+    const auto clean = qScopeGuard([&] { if (created) QDir().rmdir(plugins.path()); });
+#ifdef Q_OS_WIN
+    const auto grant = id + "=hardware";
+    QFile image(plugins.filePath(id + ".dll"));
+    const auto magic = QByteArray("MZ");
+#else
+    const auto grant = id + "=0000:00:02.0";
+    QFile image(plugins.filePath(id + ".so"));
+    const auto magic = QByteArray("\177ELF");
+#endif
+    QVERIFY(image.open(QIODevice::WriteOnly | QIODevice::NewOnly));
+    const auto remove = qScopeGuard([&] { image.remove(); });
+    QVERIFY(image.write(magic + QByteArray(64, 'i')) > 64);
+    image.close();
+    QFile file(settings.filePath("my shader.dll"));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    QCOMPARE(file.write("MZ" + QByteArray(64, 'd')), 66);
+    file.close();
+    const auto resource = QUrl::fromLocalFile(file.fileName());
+    auto prepare = [&] { return prefs.prepareDrawResources(id, resource, {}); };
+    QVERIFY(prepare().isEmpty());
+    profile.setValue("launcher/v1/drawGpu", grant);
+    QVERIFY(isolated.prepareDrawResources(id, resource, {}).isEmpty());
+    const auto first = prepare();
+    QVERIFY(!first.isEmpty());
+    QVERIFY(prefs.drawResourceOwner().isEmpty());
+    prefs.cancelDrawResources();
+    QVERIFY(!prefs.saveDrawResources(first));
+    const auto changed = prepare();
+    QVERIFY(file.open(QIODevice::Append));
+    QCOMPARE(file.write("x"), 1);
+    file.close();
+    QVERIFY(!prefs.saveDrawResources(changed));
+    QVERIFY(prefs.drawResourceOwner().isEmpty());
+    const auto pending = prepare();
+    profile.remove("launcher/v1/drawGpu");
+    QVERIFY(!prefs.saveDrawResources(pending));
+    profile.setValue("launcher/v1/drawGpu", grant);
+    const auto confirmed = prepare();
+    QVERIFY(!isolated.saveDrawResources(confirmed));
+    QVERIFY(prefs.saveDrawResources(confirmed));
+    QVERIFY(!prefs.saveDrawResources(confirmed));
+    QVERIFY(isolated.drawResourceOwner().isEmpty());
+    QVERIFY(!isolated.forgetDrawResources());
+    QCOMPARE(prefs.drawResourceOwner(), id);
+    QVERIFY(prefs.forgetDrawResources());
+    QVERIFY(prefs.drawResourceOwner().isEmpty());
+    QVERIFY(prefs.saveDrawResources(prepare()));
+    prefs.setDrawGpu({});
+    QVERIFY(!profile.contains(StreamingQt::DrawResources::key));
+  }
+#endif
 
   void languageAndWindowPreferences() {
     QQmlEngine engine;
