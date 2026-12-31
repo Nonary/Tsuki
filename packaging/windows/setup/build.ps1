@@ -75,6 +75,8 @@ try {
     Copy-Item -LiteralPath "$root\brand.ico" -Destination .
     $spec | ConvertTo-Json | Set-Content -Encoding UTF8 Product.json
     Copy-Stage $stagePath "$out\payload"
+    & "$root\..\..\..\sdk\modules\updates\windows\build.ps1" -Product $spec.Name -Version $spec.PackageVersion `
+        -Compiler $compilerPath -Destination "$out\payload\InstallerUpdates.exe"
     if ($spec.Name -eq 'Amaterasu') {
         "[assembly:System.Reflection.AssemblyVersion(""$($spec.PackageVersion).0"")]" | Set-Content -Encoding ASCII Version.cs
         [IO.File]::Copy("$root\GettingStarted.txt","$out\payload\Getting started.txt",$false)

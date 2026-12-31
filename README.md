@@ -10,7 +10,10 @@ Open [Tsuki Releases](https://github.com/Nonary/Tsuki/releases) and look under *
 
 - **Settings → About → Core module updates**: new profiles automatically install signed Stable modules. Choose **Pre-Release** here to try earlier builds, or **Off** to stop automatic updates. If prompted, select **Manage Tsuki and module updates** to open the built-in launcher.
 - **Settings → Plugins**: choose **Install or manage plugins** if shown. Browse **Available** or [review a signed ZIP or GitHub release](docs/plugins.md#install-a-release). New plugins start disabled.
-- **Settings → Advanced → Tsuki update channel** controls application notices separately. Open **About** to download a newer installer. The launcher does not run setup for you.
+- **Settings → Advanced → Tsuki update channel** controls application notices separately. Open **About** to download a newer installer. This is separate from automatic installer upgrades.
+- **Start → Tsuki updates**: opt into automatic Windows installer upgrades after a clean exit. Choose **Pre-Release** to receive betas, **Stable** to skip them, or **Off** (default). Only [immutable releases with verified digests](sdk/modules/updates/windows/README.md) are eligible. Approve Windows elevation if prompted.
+
+**Upgrading from Windows Beta 1–3?** Close Tsuki and run [TsukiSetup.exe from Beta 4 or later](https://github.com/Nonary/Tsuki/releases) once. Earlier installer helpers cannot complete the automatic upgrade. You do not need to uninstall or reset your module choices.
 
 ## About Tsuki
 

@@ -60,7 +60,7 @@ internal sealed class Package {
                 Regex.IsMatch(lower, @"^(drivers/(display/sunshinevirtualdisplaydriver\.(cat|dll|inf)|usbip/(usbip2_(ude|filter)\.(cat|sys|inf)|release-lock\.json|license\.txt))|web/.+\.(js|json|css|ico|svg|webmanifest|png|webp|woff2|html|txt)|docs/.+\.(md|txt)|licenses/.+\.txt|addons/amaterasuseat\.addon64|(amaterasu|streaming-host-(display|remote-hdr))\.exe|vibeshine-core\.exe|amaterasu\.cmd|start-multiuser\.ps1|childdesktop\.cs|install-displayservice\.ps1|getting started\.txt|readme\.txt|avcodec-63\.dll|avutil-61\.dll|swresample-7\.dll|swscale-10\.dll|libopus-0\.dll)$") :
                 Regex.IsMatch(lower, @"^(tsuki(-ui-backend)?\.exe|[^/]+\.dll|license[^/]*(/.*)?|core-plugins/[^/]+\.(json|dll)|ui/(tsuki\.exe|license[^/]*|inter-ofl\.txt|[^/]+\.dll|core-plugins/[^/]+\.(json|rcc)|(generic|iconengines|imageformats|networkinformation|platforms|qml|qmltooling|tls|translations)/(.+\.(dll|png|qml|qm|qmltypes|js)|.+/qmldir)))$");
             // Optional SDK helpers have fixed locations and the same x64 PE checks as the backend.
-            if (lower == "libexec/streaming-peer-worker.exe" || (Host && lower == "vibeshine-module-state.exe"))
+            if (lower == "installerupdates.exe" || lower == "libexec/streaming-peer-worker.exe" || (Host && lower == "vibeshine-module-state.exe"))
                 expected = true;
             if (!expected) throw new IOException("Unexpected file in stage: " + rel);
             if (lower.EndsWith(".sys") || lower.EndsWith(".exe") || lower.EndsWith(".dll") || lower.EndsWith(".addon64")) {
@@ -137,6 +137,11 @@ internal sealed class Package {
         product.Add(parent);
         var comp = Component(parent, feature, id);
         comp.Add(Anchor(id, "1"));
+        if (id == "StartMenuLink") {
+            comp.Add(E("Shortcut", A("Id","UpdateLink"), A("Name",DisplayName + " updates"),
+                A("Target","[#" + Id("F", "InstallerUpdates.exe") + "]"), A("WorkingDirectory","ApplicationFolder"),
+                A("Icon","Product.ico")));
+        }
         comp.Add(E("Shortcut", A("Id",id), A("Name",DisplayName), A("Target","[#" + Id("F", Launcher) + "]"),
             A("WorkingDirectory", Host ? "ApplicationFolder" : Id("D","UI")), A("Icon","Product.ico")));
     }

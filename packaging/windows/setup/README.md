@@ -1,6 +1,6 @@
 # Tsuki Setup
 
-Builds the x64 Windows installer for the Tsuki streaming client. The output is **TsukiSetup.exe**. The launcher, backend, setup and MSI share release version 1.0.0. Version 1.0.0 is the first release. Newer and conflicting same-version builds remain protected.
+Builds the x64 Windows installer for the Tsuki streaming client. The output is **TsukiSetup.exe**. The launcher, backend, setup and MSI share release version 1.0.5. Version 1.0.0 was the first release. Newer and conflicting same-version builds remain protected.
 
 | Setting | Value |
 | --- | --- |
@@ -14,9 +14,9 @@ Private-network discovery is selected by default. Setup can add private-profile,
 
 ## Prepare the checked stage
 
-Build in a separate clean staging copy. The package named tsuki in client/Cargo.toml and its entry in Cargo.lock must both have version 1.0.0. Keep the package name, pairing profile and integration paths. The backend and Qt About screen take their version from that package. Set the matching Windows resource at qmake time from the ui\windows\out directory.
+Build in a separate clean staging copy. The package named tsuki in client/Cargo.toml and its entry in Cargo.lock must both have version 1.0.5. Keep the package name, pairing profile and integration paths. The backend and Qt About screen take their version from that package. Set the matching Windows resource at qmake time from the ui\windows\out directory.
 
-    qmake ..\ui.pro VERSION=1.0.0
+    qmake ..\ui.pro VERSION=1.0.5
     nmake /nologo
 
 For SDL2-compat, include the matching x64 SDL3.dll beside SDL2.dll at the package root. The backend loads this dependency dynamically. The Qt launcher keeps its own copy under UI.
