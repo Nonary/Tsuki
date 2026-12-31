@@ -17,8 +17,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api -H 'Accept: application/octet-stream' repos/Nonary/Tsuki/releases/assets/975200531 > Candidate.exe
-          if ($LASTEXITCODE -or (Get-FileHash Candidate.exe).Hash -ne 'd10319a4388111749c8748054dcdecd20c40d314ddc8069f8be83e343c8fe15c') {throw 'Wrong setup file'}
+          gh api -H 'Accept: application/octet-stream' repos/Nonary/Tsuki/releases/assets/975259305 > Candidate.exe
+          if ($LASTEXITCODE -or (Get-FileHash Candidate.exe).Hash -ne 'b1d75c2a8ca4eaa325fdea0245b6fa2ebab6c0ec1c9f44685809627b8221ebac') {throw 'Wrong setup file'}
       - name: Exercise the real installer on a disposable VM without changing device drivers
         shell: powershell
         run: |
@@ -40,6 +40,7 @@ jobs:
             $p=Start-Process "$pwd\Candidate.exe" -ArgumentList $flags -PassThru -Wait
             $report=Get-Content -Raw "$action.json" | ConvertFrom-Json
             Write-Host $action $report.State $report.Diagnostic $p.ExitCode
+            if ($report.State -eq "Attention") {Get-NetFirewallRule -DisplayName "$product LAN (*)" -ErrorAction SilentlyContinue | Format-Table DisplayName,Profile,Direction,Action,Enabled}
             if ($p.ExitCode -or $report.State -ne 'Success') {throw "Failed $action"}
             if ((Get-Content "$profileDir\sentinel") -ne 'preserved') {throw 'Lost settings'}
           }
@@ -51,14 +52,23 @@ jobs:
             $file="$menu\$name.lnk"
             if (!(Test-Path $file) -or $shell.CreateShortcut($file).TargetPath -ne "$app\$($links[$name])") {throw "Bad shortcut $name"}
           }
+          Write-Host "Checking app-owned LAN rules"
           $rules=@(Get-NetFirewallRule -DisplayName "$product LAN (*)" -ErrorAction SilentlyContinue)
           if ($rules.Count -ne 2 -or @($rules|Where-Object {$_.Profile -ne 'Private'}).Count) { throw 'Unexpected network rules' }
           & "$app\$core" modules list
           if ($LASTEXITCODE) {throw 'Failed module inventory'}
           if ($product -eq 'Tsuki') {
             $env:QT_QPA_PLATFORM='offscreen'
+            $env:QT_QUICK_BACKEND='software'
+            $env:QT_FORCE_STDERR_LOGGING='1'
             $p=Start-Process "$app\$launcher" -ArgumentList '--smoke-test' -PassThru -Wait -WorkingDirectory "$app\UI"
             if ($p.ExitCode) {throw 'Launcher failed'}
+            Write-Host "Windows session: $((Get-Process -Id $PID).SessionId)"
+            $report=(& "$app\$core" modules updater tick |ConvertFrom-Json)
+            if ($LASTEXITCODE -or $report.channel -ne 'stable' -or @($report.modules|Where-Object {$_.configured -and $_.can_rollback -and !$_.error}).Count -ne 18) {throw 'Incomplete Stable activation'}
+            $p=Start-Process "$app\$launcher" -ArgumentList '--smoke-test' -PassThru -Wait -WorkingDirectory "$app\UI" -RedirectStandardError "$pwd\scene.log"
+            Get-Content scene.log
+            $sceneOK= (!$p.ExitCode -and (Select-String -Quiet -Path scene.log -SimpleMatch 'isolated external core.launcher-ui (launcher-ui/1)') -and (Select-String -Quiet -Path scene.log -SimpleMatch 'RGB32'))
           }
           $before=(Get-FileHash "$app\InstallerUpdates.exe").Hash
           Remove-Item "$app\InstallerUpdates.exe"
@@ -67,3 +77,4 @@ jobs:
           RunSetup uninstall
           if ((Test-Path "$app\$launcher") -or (Get-NetFirewallRule -DisplayName "$product LAN (*)" -ErrorAction SilentlyContinue)) {throw 'Removal incomplete'}
           foreach ($name in $links.Keys) {if (Test-Path "$menu\$name.lnk") {throw "Left shortcut $name"}}
+          if ($product -eq 'Tsuki' -and !$sceneOK) {throw 'Independent scene did not return its first frame'}
