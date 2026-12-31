@@ -137,9 +137,10 @@ int main(int argc, char **argv) {
   const auto commandLine = a.arguments().mid(1);
 
   Discovery discovery(launcherBackendPath());
-  Client c;
-#if defined(Q_OS_LINUX) || defined(TSUKI_ISOLATED_WINDOWS_LAUNCHER)
+  // The built-in launcher also owns viewer consent. This trusted prompt
+  // does not depend on a separate process for third-party QML scenes.
   Isolated::Confirmation streamPrompt(nullptr);
+  Client c;
   c.installViewerHost({
       [&streamPrompt](const QString &text, StreamingQt::ViewerHost::Decision reply) {
         streamPrompt.askViewer(text, std::move(reply));
@@ -149,7 +150,6 @@ int main(int argc, char **argv) {
         const auto settings = StreamingQt::StreamSettings::merged(c.gamePatch(endpoint, app), patch);
         return c.saveStreamPatch(endpoint, settings, app);
       }, true});
-#endif
   if (smoke)
     c.setAutoDiscovery(false);
   if (commandLine.size() == 2 && commandLine.first() == "--test-artwork") {
