@@ -601,7 +601,7 @@ ColumnLayout {
         settingsNavigation: root.settingsNavigation
         Layout.fillWidth: true
         editorFocusStop: true
-        visible: Qt.platform.os === "linux" && root.tab === "core" && root.ready &&
+        visible: (Qt.platform.os === "linux" || Qt.platform.os === "windows") && root.tab === "core" && root.ready &&
                  !!root.preferences.activeCoreSandbox && (drawGpu.deviceOptions.length > 0 || !!drawGpu.saved)
         labelItem: ConsoleText { text: qsTr("GPU for custom shaders") }
         description: qsTr("Give one draw library and its companion callbacks access to a GPU driver on the next stream. Only choose a library you trust. This choice also applies to updates.")
@@ -613,8 +613,12 @@ ColumnLayout {
                 const rows = [];
                 for (const p of root.coreSource) {
                     if (!p.drawGpuEligible || !p.id.startsWith("core.video-draw.")) continue;
-                    for (const pci of root.preferences.pluginGpus || [])
-                        rows.push({ key: p.id + "=" + pci, label: p.id + " · " + root.preferences.pluginGpuLabel(pci) });
+                    if (Qt.platform.os === "windows") {
+                        rows.push({ key: p.id + "=hardware", label: p.id + " · " + qsTr("Hardware adapter") });
+                    } else {
+                        for (const pci of root.preferences.pluginGpus || [])
+                            rows.push({ key: p.id + "=" + pci, label: p.id + " · " + root.preferences.pluginGpuLabel(pci) });
+                    }
                 }
                 return rows;
             }

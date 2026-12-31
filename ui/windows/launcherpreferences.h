@@ -138,9 +138,14 @@ public:
   void setDrawGpu(const QString &choice) {
     static const QRegularExpression id(R"(\Acore\.video-draw\.[a-z][a-z0-9.-]*\z)");
     const auto parts = choice.split('=');
+#ifdef Q_OS_WIN
+    const QStringList devices{"hardware"};
+#else
+    const auto devices = pluginGpus();
+#endif
     if (isolated || choice == drawGpu() || (!choice.isEmpty() &&
         (parts.size() != 2 || parts[0].size() > 64 || !id.match(parts[0]).hasMatch() ||
-         !pluginGpus().contains(parts[1])))) return;
+         !devices.contains(parts[1])))) return;
     settings.setValue("launcher/v1/drawGpu", choice);
     settings.sync();
     emit drawGpuChanged();

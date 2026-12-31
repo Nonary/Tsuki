@@ -383,7 +383,7 @@ On Linux, an isolated scene gets a read-only snapshot of the active timezone
 rules at startup. QML clocks can use local dates and daylight saving time.
 An offset of zero is valid. Restart the scene after changing the system zone.
 
-To accelerate custom shaders on Linux, open **Plugins → Core → GPU for custom
+To accelerate custom shaders on Linux or Windows, open **Plugins → Core → GPU for custom
 shaders** and select a draw library and GPU. This appears for compatible
 installed providers while isolation is enabled. The choice applies on the
 next stream and persists across updates to that library. Its companion
