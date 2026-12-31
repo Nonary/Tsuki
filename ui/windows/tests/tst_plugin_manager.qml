@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import QtQuick.Controls as Controls
 import ".."
 
 // UI integration tests. The mock only models LauncherPlugins' asynchronous
@@ -101,6 +102,17 @@ TestCase {
         waitForPolish(app);
         mouseClick(obj, obj.width / 2, obj.height / 2);
     }
+    function approveReview(expected) {
+        const dialog = item("pluginReview");
+        tryCompare(dialog, "opened", true);
+        verify(dialog.contentItem.contentChildren[0].text.includes(expected));
+        verify(!manager.busy);
+        verify(dialog.contentItem.height > 0 && dialog.contentItem.width > 0);
+        const ok = dialog.standardButton(Controls.Dialog.Ok);
+        verify(ok.visible && ok.enabled);
+        mouseClick(ok);
+        tryCompare(manager, "busy", true);
+    }
     function expectRequest(action, args) {
         tryCompare(manager, "action", action);
         compare(manager.busy, true);
@@ -116,6 +128,7 @@ TestCase {
         click("pluginLocalScan");
         click("pluginLocalNext");
         click("pluginLocalInstall");
+        approveReview("Unsigned");
         expectRequest("install-native", ["levels"]);
         manager.finish({ok:true, message:"Installed", state:snapshot([
             {id:"local.video-filter.levels", name:"Levels", packageStatus:"local", enabled:false}
@@ -244,6 +257,7 @@ TestCase {
         click("pluginBrowseAvailable");
         tryCompare(pane, "tab", "available");
         click("pluginInstall_" + a.id);
+        approveReview("picture brightness");
         expectRequest("install", [official, a.id]);
         manager.progress("verifying", -1);
         const notice = item("pluginFeedback_" + a.id);
@@ -254,6 +268,7 @@ TestCase {
         tryVerify(() => notice.visible && notice.text.includes(failure));
         compare(manager.available.length, 2);
         click("pluginInstall_" + a.id);
+        approveReview("picture brightness");
         expectRequest("install", [official, a.id]);
         manager.progress("downloading", 42);
         tryVerify(() => notice.text.includes("42"));
@@ -382,6 +397,20 @@ TestCase {
         click("pluginChannel_" + a.id);
         expectRequest("channel", [a.id, a.repo, "stable"]);
         manager.finish({ok: true, state: snapshot([a])});
+    }
+    function test_changed_permissions_require_approval() {
+        const pin = "aa".repeat(32);
+        const a = row({updateAvailable:true, latestVersion:"2.0", review:{contract:"controller/face-map/1", pin}});
+        openPlugins(snapshot([a]));
+        click("pluginUpdate_" + a.id);
+        const dialog = item("pluginReview");
+        tryCompare(dialog, "opened", true);
+        pad("east");
+        tryCompare(dialog, "visible", false);
+        compare(manager.calls.length, 1);
+        click("pluginUpdate_" + a.id);
+        approveReview("controller");
+        expectRequest("update", [a.id, pin]);
     }
     function test_enable_disable_and_update() {
         const a = row({status: "disabled", updateAvailable: true});
@@ -640,6 +669,7 @@ TestCase {
         openPlugins(snapshot([], [a]));
         click("pluginBrowseAvailable");
         click("pluginInstall_" + a.id);
+        approveReview("picture brightness");
         expectRequest("install", [official, a.id]);
         const message = "Timed out. Reload to check your collection.";
         manager.finish({ok: false, code: "timeout", message});

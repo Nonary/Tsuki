@@ -1,6 +1,7 @@
 #include "../launcherpreferences.h"
 #include "../launcherupdates.h"
-#include "../coreupdates.h"
+#include "../../../sdk/client/qt/coreupdates.h"
+using StreamingQt::CoreUpdates;
 #include <QQmlComponent>
 #include <QTcpServer>
 #include <QTcpSocket>

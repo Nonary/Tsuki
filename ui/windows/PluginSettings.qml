@@ -1,4 +1,5 @@
 import QtQuick
+import Streaming.Ui 1.0 as Ui
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Templates as T
@@ -181,7 +182,7 @@ ColumnLayout {
         return ["channel", "update", "enable", "disable", "configure", "save-settings"].includes(a) && row.id === manager.target;
     }
     readonly property bool needsReload: !!manager && !busy && !manager.ok &&
-            ["timeout", "invalid_response", "backend_unavailable", "reload_required", "stale_settings"].includes(manager.code)
+            ["timeout", "invalid_response", "backend_unavailable", "reload_required", "review_required", "stale_settings"].includes(manager.code)
     function feedbackText() {
         if (!manager) return "";
         if (busy) {
@@ -251,7 +252,34 @@ ColumnLayout {
         else if (browse.visible) browse.forceActiveFocus();
         else tabButton().forceActiveFocus();
     }
+    readonly property alias consent: review
+    Ui.PluginReview {
+        id: review
+        onRequested: question.open()
+    }
+    NavigableDialog {
+        id: question
+        objectName: "pluginReview"
+        title: review.title
+        width: Math.min(620, overlayItem ? overlayItem.width - 32 : 620)
+        standardButtons: Dialog.Cancel | Dialog.Ok
+        contentItem: ScrollView {
+            implicitHeight: Math.min(copy.implicitHeight, Math.max(100, (question.overlayItem?.height || 540) - 240))
+            contentWidth: availableWidth
+            clip: true
+            PluginCopy { id: copy; width: parent.width; text: review.message }
+        }
+        // Let NavigableDialog restore focus before the operation parks it.
+        property bool approved: false
+        onAccepted: approved = true
+        onClosed: {
+            if (approved) Qt.callLater(review.accept);
+            else review.cancel();
+            approved = false;
+        }
+    }
     PluginEditors {
+        consent: review
         id: editors; manager: root.manager
         property string newlyInstalled: ""
         // Install requests from details have the same row-local identity as a
@@ -421,7 +449,12 @@ ColumnLayout {
                 text: qsTr("Install filter"); prominent: true; visible: localPane.files.length > 0
                 previousInGroup: nextFile.visible ? nextFile : scanFiles
                 enabled: !root.busy && !root.needsReload
-                onClicked: root.manager.run("install-native", [localPane.files[root.inboxIndex]])
+                onClicked: {
+                    const name = localPane.files[root.inboxIndex];
+                    review.local(name, (root.inbox.workers || []).includes(name),
+                                 root.preferences.pluginGuestAdmin, root.preferences.pluginGpu,
+                                 (action, args) => root.manager.run(action, args));
+                }
             }
         }
         PluginCopy {

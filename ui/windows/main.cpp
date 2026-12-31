@@ -7,7 +7,8 @@
 #include "LauncherApplication.h"
 #include "launcherpreferences.h"
 #include "launcherupdates.h"
-#include "coreupdates.h"
+#include "../../sdk/client/qt/coreupdates.h"
+using StreamingQt::CoreUpdates;
 #include <qt/launcherscene.h>
 #include "pluginsettingshost.h"
 #include <qt/pluginsandbox.h>

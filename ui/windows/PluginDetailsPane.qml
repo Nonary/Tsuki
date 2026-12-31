@@ -1,4 +1,5 @@
 import QtQuick
+import Streaming.Ui 1.0 as Ui
 import QtQuick.Layouts
 
 ColumnLayout {
@@ -34,8 +35,8 @@ ColumnLayout {
     PluginCopy {
         objectName: "pluginLocalPlayback"
         role: "secondary"
-        visible: pane.row.contract === "session-hooks/1"
-        text: qsTr("Eligible sandbox audio, video or timing effects run automatically during local playback. Additional access may need confirmation.")
+        visible: !!text
+        text: Ui.PluginPermissions.playback(pane.row.contract)
     }
     PluginDependencies { row: pane.row; editor: pane.editor }
     RowLayout {
@@ -47,7 +48,7 @@ ColumnLayout {
             enabled: pane.row.updateCompatible !== false
             objectName: "pluginUpdate"
             text: qsTr("Update plugin")
-            onClicked: pane.editor.startOperation("update", [pane.row.id])
+            onClicked: pane.editor.consent.update(pane.row, (action, args) => pane.editor.startOperation(action, args))
         }
         ConsoleButton {
             id: removeButton

@@ -1,4 +1,5 @@
 import QtQuick
+import Streaming.Ui 1.0 as Ui
 import QtQuick.Controls
 import QtQuick.Layouts
 import "ConsoleStyle.js" as Style
@@ -28,11 +29,8 @@ ColumnLayout {
     ]
     readonly property string notice: {
         if (!updater) return "";
-        const held = configured.find(m => m.approval);
-        if (held)
-            return report.mode === "install"
-                ? qsTr("Auto-update paused for %1 because its permissions changed. Review in Settings → About.").arg(held.id)
-                : qsTr("%1 requests new permissions. Review in Settings → About.").arg(held.id);
+        const warning = Ui.PluginPermissions.moduleNotice(report);
+        if (warning) return warning + " " + qsTr("Review in Settings → About.");
         if (updater.error || errors.length)
             return qsTr("Some core modules need attention. Open Settings → About.");
         if (offered.length)
@@ -178,8 +176,7 @@ ColumnLayout {
         role: "secondary"
         wrapMode: Text.Wrap
         visible: !!text
-        text: root.selected?.approval ? qsTr("This plugin requests permission to send new or different data to your paired PC. Your current version stays installed until you approve.") :
-            !root.selected && root.offered.some(m => m.approval) ? qsTr("Choose an individual module to review new access. Update all skips changes awaiting approval.") : ""
+        text: Ui.PluginPermissions.moduleWarning(root.selected, root.offered)
     }
     SettingsAction {
         id: install
@@ -187,9 +184,9 @@ ColumnLayout {
         settingsNavigation: root.settingsNavigation
         visible: !!root.configured.length
         enabled: !root.busy && (root.selected ? !!root.selected.available : !!root.offered.length)
-        text: root.selected?.approval ? qsTr("Approve and update") : root.selected ? qsTr("Update this module") : qsTr("Update all modules")
+        text: Ui.PluginPermissions.moduleAction(root.selected)
         ToolTip.text: qsTr("Check again and install the latest compatible signed releases.")
-        onClicked: root.selected?.approval ? root.updater.run("approve", root.selected.approval) : root.updater.run("update", root.selectedId)
+        onClicked: Ui.PluginPermissions.updateModules(root.updater, root.selected, root.selectedId)
     }
     SettingsAction {
         id: forgetAccess
