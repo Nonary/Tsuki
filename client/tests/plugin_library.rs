@@ -164,6 +164,44 @@ impl Cli {
         self.data_root().join("tsuki/plugins/state.json")
     }
 
+    // Exercise the selected stages without needing a paired PC or a display.
+    fn grayscale_output(&self, enabled: Option<&str>) -> String {
+        let out = self
+            .command()
+            .env("SDL_VIDEODRIVER", "dummy")
+            .env("SDL_AUDIODRIVER", "dummy")
+            .arg("video-fixture")
+            .arg(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../sdk/runtime/assets/sweep-720p.h264au"),
+            )
+            .args([
+                "--managed-plugins",
+                "--grayscale",
+                "--profile=h264",
+                "--mode=1280x720x60",
+                "--decoder=software",
+            ])
+            .output()
+            .unwrap();
+        let log = String::from_utf8(out.stdout).unwrap();
+        assert!(
+            out.status.success(),
+            "{log} {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(log.contains("decoded 60, submitted 60"), "{log}");
+        let selected: Vec<_> = log
+            .lines()
+            .filter_map(|line| line.strip_prefix("[post-process] verified "))
+            .collect();
+        assert_eq!(selected, enabled.into_iter().collect::<Vec<_>>());
+        log.lines()
+            .find_map(|line| line.strip_prefix("renderer input YUV420P SHA-256: "))
+            .expect("missing renderer digest")
+            .to_owned()
+    }
+
     fn stream(&self, endpoint: &str, extra: &[&str]) -> String {
         let Output { status, stderr, .. } = self
             .command()
@@ -279,18 +317,11 @@ fn official_library_lifecycle_survives_independent_cli_launches() {
     assert_eq!(row["config"]["strength"], 23);
     assert_eq!(row["enabled"], true);
 
-    // Don't mistake a persisted preference for a session selection: require
-    // the real stream to see an occupied filter slot only while enabled.
-    let endpoint = "127.0.0.1:9";
-    assert!(
-        c.stream(endpoint, &["--grayscale"])
-            .contains("enabled video filter")
-    );
+    // The signed table now composes with grayscale. Disabling just the
+    // table must change the frames that reach the renderer.
+    let stacked = c.grayscale_output(Some(FILTER));
     c.state_after(&["disable", FILTER]);
-    assert!(
-        c.stream(endpoint, &["--grayscale"])
-            .contains("no authenticated pairing profile")
-    );
+    assert_ne!(stacked, c.grayscale_output(None));
     assert_eq!(
         item(&c.state(), "installed", FILTER)["config"]["strength"],
         23
@@ -673,10 +704,7 @@ fn portable_backend_and_enabled_package_move_together() {
     assert_eq!(row["enabled"], true);
     assert_eq!(row["config"]["strength"], 37);
     assert_eq!(row["packageStatus"], "verified");
-    assert!(
-        c.stream("127.0.0.1:9", &["--grayscale"])
-            .contains("enabled video filter")
-    );
+    c.grayscale_output(Some(FILTER));
     c.state_after(&["disable", FILTER]);
     c.state_after(&["uninstall", FILTER]);
     assert!(!original.exists());
@@ -799,10 +827,7 @@ fn trusted_https_update_is_atomic_and_installed_plugins_work_offline() {
     let journal = server.root.path().join("requests");
     let traffic = fs::read(&journal).unwrap();
     assert_eq!(item(&c.state(), "installed", ID), row);
-    assert!(
-        c.stream("127.0.0.1:9", &["--grayscale"])
-            .contains("enabled video filter")
-    );
+    c.grayscale_output(Some(ID));
     assert_eq!(
         fs::read(&journal).unwrap(),
         traffic,
@@ -822,7 +847,7 @@ fn trusted_https_update_is_atomic_and_installed_plugins_work_offline() {
 
 #[test]
 #[cfg(any(windows, target_os = "linux"))]
-fn stream_accepts_a_signed_controller_map_and_rejects_a_second_mapping() {
+fn stream_composes_a_signed_controller_map_with_the_builtin_face_swap() {
     use openssl::{pkey::PKey, sign::Signer};
     let cli = Cli::fresh();
     let home = cli.home.path();
@@ -845,7 +870,7 @@ fn stream_accepts_a_signed_controller_map_and_rejects_a_second_mapping() {
     );
     assert!(
         cli.stream(endpoint, &[map, trust, "--pad=1,0,0,0"])
-            .contains("built-in face swap")
+            .contains("no authenticated pairing profile")
     );
     fs::write(home.join("module.stream"), &module[..module.len() - 1]).unwrap();
     assert!(

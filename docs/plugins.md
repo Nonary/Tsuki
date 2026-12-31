@@ -95,8 +95,10 @@ Run the fixture again without flags: canonical decoded SHA-256 should be the
 same, renderer-input SHA-256 different. Use the same flags with `stream`.
 `--grayscale` remains an alias for `--post-process=core.grayscale`, with no key.
 On Linux and Windows, `stream` accepts `--pad-map=DIR` alongside a video
-filter using one trusted publisher key. It cannot be combined with the built-in
-face swap. These explicit developer flags are separate from the managed library. Pass `--managed-plugins` to test the launcher’s persisted selection instead.
+filter using one trusted publisher key. If you also enable the built-in face
+swap, it runs before the signed map. Pass `--managed-plugins` to include the
+launcher’s saved selections. Compatible filters can run together with
+`--grayscale`. An explicit exclusive claim prevents stacking.
 
 Pass **your independently obtained publisher public key** (`PUBLIC KEY` PEM),
 not a key supplied by the module itself and never a host pairing key. The CLI
