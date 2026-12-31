@@ -111,8 +111,8 @@ ColumnLayout {
         if (visible && manager && typeof manager.run === "function" && !ready && !busy) manager.run("state", []);
     }
     function contextIssue(r) {
-        if (grayscale && r.conflictingPreference === "grayscale") return r.enabled ? qsTr("Turn off Grayscale in Video or disable this filter before streaming.") : qsTr("Turn off Grayscale in Video to enable this filter.");
-        if (faceSwap && r.conflictingPreference === "faceSwap") return r.enabled ? qsTr("Turn off the face-button swap in Input or disable this mapping before streaming.") : qsTr("Turn off the face-button swap in Input to enable this mapping.");
+        if (grayscale && r.conflictingPreference === "grayscale") return r.enabled ? qsTr("This filter claims exclusive access. Turn off Grayscale or disable the filter.") : qsTr("This filter claims exclusive access. Turn off Grayscale to enable it.");
+        if (faceSwap && r.conflictingPreference === "faceSwap") return r.enabled ? qsTr("This mapping claims exclusive access. Turn off the face-button swap or disable the mapping.") : qsTr("This mapping claims exclusive access. Turn off the face-button swap to enable it.");
         return "";
     }
     function changeTab(name) {
@@ -312,9 +312,11 @@ ColumnLayout {
             text: {
                 if (root.tab !== "core") return qsTr("Discover and manage extensions for your stream.");
                 if (!root.preferences.activeCoreSandbox) return qsTr("Core plugins run natively with full client access.");
+                if (Qt.platform.os === "osx")
+                    return qsTr("Signed media workers run in App Sandbox. Tsuki keeps its built-in launcher.")
                 if (Qt.platform.os !== "linux" && Qt.platform.os !== "windows")
                     return qsTr("External core plugins are blocked because isolated workers are unavailable on this platform.");
-                return qsTr("Core plugins share one sandbox. Change this in Diagnostics.");
+                return qsTr("External core plugins run in isolated workers. Change this in Diagnostics.");
             }
             font.family: TsukiTheme.face; font.pixelSize: root.bodySize; color: TsukiTheme.muted; wrapMode: Text.Wrap; renderType: Text.NativeRendering
         }
@@ -427,7 +429,9 @@ ColumnLayout {
         id: localPane
         PluginCopy {
             text: root.inbox && root.inbox.path
-                ? (Qt.platform.os === "windows"
+                ? (Qt.platform.os === "osx"
+                    ? qsTr("Copy a signed App Sandbox .worker and its matching .json into %1, then rescan. New filters start disabled.")
+                    : Qt.platform.os === "windows"
                     ? qsTr("Copy a .worker executable and its matching .json into %1, then rescan. Unsigned filters start disabled. Only isolated workers are supported.")
                     : qsTr("Copy a .worker or .so file and its matching .json into %1, then rescan. Unsigned filters start disabled.")).arg(root.inbox.path)
                 : qsTr("The local filter folder is unavailable.")
@@ -463,7 +467,9 @@ ColumnLayout {
             }
         }
         PluginCopy {
-            text: Qt.platform.os === "windows"
+            text: Qt.platform.os === "osx"
+                ? qsTr("Each signed worker receives the decoded picture and frame timing in its own App Sandbox.")
+                : Qt.platform.os === "windows"
                 ? qsTr("Each executable runs in its own AppContainer. It receives the decoded picture and frame timing.")
                 : qsTr("Each filter runs in its own sandbox. Only .so libraries use the permissions below. Restart Tsuki after changing guest access.")
         }
@@ -564,7 +570,7 @@ ColumnLayout {
                     Layout.fillWidth: true; wrapMode: Text.Wrap; color: TsukiTheme.muted; textFormat: Text.PlainText
                     text: !choice.modelData.needed ? qsTr("Only one of these plugins can control this.") :
                         choice.modelData.active.length ? qsTr("Only one of these plugins can control this. %1 runs until you pick.").arg(root.pluginNames(choice.modelData.active)) :
-                        qsTr("Only one of these plugins can control this. None of them runs until you pick.")
+                        qsTr("None of them runs. Ask the authors to resolve the conflict or choose one to run.")
                 }
                 Repeater {
                     id: options; model: choice.modelData.options

@@ -687,6 +687,19 @@ TestCase {
         tryVerify(() => !lookup("pluginToggle_" + a.id));
         verify(item("pluginRow_" + b.id).visible);
     }
+    function test_stackable_filter_and_grayscale_can_be_enabled_together() {
+        const ordinary = row({status: "disabled", conflictingPreference: ""});
+        const mono = app.settingGroups()[0].find(item => item.text === "Grayscale");
+        verify(!!mono);
+        mono.checked = true;
+        openPlugins(snapshot([ordinary]));
+        const toggle = item("pluginToggle_" + ordinary.id);
+        verify(toggle.enabled);
+        click(toggle.objectName);
+        expectRequest("enable", [ordinary.id]);
+        verify(mono.checked);
+    }
+
     function test_preferences_gate_enable_not_disable_or_stream_state() {
         const a = row({status: "disabled"});
         const mono = app.settingGroups()[0].find(item => item.text === "Grayscale");

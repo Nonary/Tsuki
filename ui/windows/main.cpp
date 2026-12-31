@@ -240,7 +240,20 @@ int main(int argc, char **argv) {
     qCritical("Open Tsuki from Amaterasu with a compatible launch provider enabled.");
     return 2;
   }
+#ifdef Q_OS_MACOS
+  // A signed media executable cannot host a downloaded QML scene. Keep the
+  // compiled launcher, including its CLI and service-target properties.
+  if (coreSandboxActive()) {
+    if (isolatedLauncher) {
+      qCritical("This build has no isolated launcher scene worker on macOS");
+      return 2;
+    }
+    builtIn = true;
+  }
+  const auto uiDirectory = QDir(QCoreApplication::applicationDirPath() + "/../Resources/core-plugins");
+#else
   const auto uiDirectory = QDir(QCoreApplication::applicationDirPath() + "/core-plugins");
+#endif
   // The trusted display shell and a native, package-selected scene both
   // occupy qrc:/. Remove the former before registering a native replacement.
   if (!coreSandboxActive() && !builtIn) {
