@@ -215,7 +215,8 @@ Item {
         property string pendingVersion: "7.0.0"
         property int requests: 0
         property int downloads: 0
-        property bool notifyPrereleases: true
+        property bool notifyPrereleases: false
+        property bool automaticChecks: true
         function check() { requests++; stateName = "Checking"; }
         function openDownload() { downloads++; return true; }
         function dismiss() { stateName = "Dismissed"; }

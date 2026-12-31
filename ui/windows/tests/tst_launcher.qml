@@ -389,7 +389,10 @@ LauncherMocks {
                 compare(mode.activeFocus, false);
                 compare(prefs.displayMode, "windowed");
 
-                launcher.category = 7;
+                launcher.openBuiltInSettings("plugins");
+                compare(launcher.category, 8);
+                launcher.openBuiltInSettings("updates");
+                compare(launcher.category, 7);
                 let update = findChild(launcher, "launcherUpdate");
                 let dismiss = findChild(launcher, "launcherDismissUpdate");
                 tryCompare(update, "visible", true);

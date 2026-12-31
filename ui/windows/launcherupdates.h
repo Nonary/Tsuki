@@ -17,6 +17,8 @@ class LauncherUpdates final : public QObject {
   Q_PROPERTY(QString version READ version CONSTANT)
   Q_PROPERTY(QString stateName READ stateName NOTIFY changed)
   Q_PROPERTY(QString pendingVersion READ pendingVersion NOTIFY changed)
+  Q_PROPERTY(bool automaticChecks READ automaticChecks WRITE setAutomaticChecks
+                 NOTIFY automaticChecksChanged)
   Q_PROPERTY(bool notifyPrereleases READ notifyPrereleases WRITE
                  setNotifyPrereleases NOTIFY notifyPrereleasesChanged)
 public:
@@ -47,6 +49,8 @@ public:
                   QString platform = platformName())
       : network(network), repo(std::move(repo)), installed(std::move(version)),
         arch(std::move(arch)), platform(std::move(platform)), open(std::move(open)) {
+    daily.setInterval(24 * 60 * 60 * 1000);
+    connect(&daily, &QTimer::timeout, this, &LauncherUpdates::check);
     deadline.setSingleShot(true);
     connect(&deadline, &QTimer::timeout, this, [this] { finish(Failed); });
   }
@@ -60,8 +64,27 @@ public:
   QString pendingVersion() const {
     return status == Available ? candidate.version : QString{};
   }
+  bool automaticChecks() const {
+    return settings.value("launcher/v1/automaticReleaseChecks", true).toBool();
+  }
+  void start() {
+    if (automaticChecks() && !daily.isActive()) {
+      daily.start();
+      check();
+    }
+  }
+  void setAutomaticChecks(bool enabled) {
+    if (enabled == automaticChecks())
+      return;
+    settings.setValue("launcher/v1/automaticReleaseChecks", enabled);
+    if (enabled)
+      start();
+    else
+      daily.stop();
+    emit automaticChecksChanged();
+  }
   bool notifyPrereleases() const {
-    return settings.value("launcher/v1/notifyPrereleases", true).toBool();
+    return settings.value("launcher/v1/notifyPrereleases", false).toBool();
   }
   void setNotifyPrereleases(bool enabled) {
     if (enabled == notifyPrereleases())
@@ -70,6 +93,8 @@ public:
     if (status != Checking)
       finish(Idle);
     emit notifyPrereleasesChanged();
+    if (daily.isActive())
+      check();
   }
   Q_INVOKABLE bool openSetupGuide() const {
     return open(QUrl(
@@ -114,6 +139,7 @@ public:
 signals:
   void changed();
   void notifyPrereleasesChanged();
+  void automaticChecksChanged();
 
 private:
   struct Release {
@@ -289,7 +315,7 @@ private:
   const QString repo, installed, arch, platform;
   OpenUrl open;
   QSettings settings;
-  QTimer deadline;
+  QTimer deadline, daily;
   State status = Idle;
   Release candidate;
   QNetworkReply *reply = nullptr;

@@ -36,6 +36,7 @@ struct SceneWindow::Impl {
       : window(w), smoke(test), bridge(c, d, &w, [this](const QJsonObject &msg) {
           if (started) send({{"kind", "rpc"}, {"body", msg}});
         }, test) {
+    bridge.openBuiltIn = [this](bool plugins) { emit window.builtInRequested(plugins); };
     saveDisplay.setSingleShot(true);
     connect(&saveDisplay, &QTimer::timeout, &window, [this] { display.flush(); });
     deadline.setSingleShot(true);

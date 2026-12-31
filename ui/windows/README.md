@@ -45,8 +45,9 @@ or roll it back. The launcher shows failed checks independently. If an operator
 sets `STREAMING_MODULES` to [custom sources](../../sdk/modules/README.md), the
 launcher uses those pins and hides the GitHub channel selector.
 
-Automatic module updates start **Off**. Choose **Notify only** to show available
-updates or **Install updates** to allow the SDK to select compatible releases.
+New profiles start with **Install updates** on Stable. The first check is due at
+startup, then every four hours. **Notify only** checks without installing; **Off**
+leaves manual checks available. Existing choices persist. Custom sources start off.
 The launcher checks the SDK schedule at startup and every minute while enabled.
 It does not need a separate service running after exit.
 
@@ -55,6 +56,11 @@ repositories. The bundled collection can be browsed and installed offline. Insta
 plugin, then enable it when you want to use it in a stream. Configuration and enablement
 are saved by the companion backend, not in the launcher’s session. No module folders or
 key files are needed. See [installing a release](../../docs/plugins.md#install-a-release), [Multiseat](../../docs/plugins.md#multiseat) and [storage and trust](../../docs/plugins.md#storage-and-portability).
+
+In the sandboxed launcher, use **About → Manage Tsuki and module updates** or
+**Plugins → Install or manage plugins** and confirm the switch to the built-in
+launcher. This keeps installation and permission decisions outside the scene.
+**F10** also opens the built-in launcher without disabling the sandbox.
 
 **Ctrl+Shift+P** opens the host's plugin settings editor. Run `UI\Tsuki.exe --plugin-settings [ID]` to use it independently of the launcher scene. Isolated scenes can request the editor with `backend.plugins.showSettings()` or focus a visible core page by passing its ID. Each request needs confirmation in Tsuki. Trusted native scenes can also read [portable settings pages](../../docs/plugin-protocol.md#portable-plugin-settings) to build their own forms.
 
@@ -268,8 +274,9 @@ detected; F11 or the fullscreen action in Settings → Interface can override th
 session without changing the saved mode or the viewer's display mode.
 Reduced motion removes the page fade and shelf highlight movement.
 
-About opens the setup guide and community in the browser. Check for updates
-queries [Tsuki releases](https://github.com/Nonary/Tsuki/releases) on demand.
+About opens the setup guide and community in the browser. The launcher checks
+[Tsuki releases](https://github.com/Nonary/Tsuki/releases) at startup and daily.
+Turn automatic release checks off under **Advanced** to check only on demand.
 Advanced → Tsuki update channel selects Stable or Pre-Release. The latter also
 includes preview builds. Forks can set `TSUKI_UPDATE_REPO=owner/repository`
 before running qmake. The checker accepts newer SemVer tags (optional `v`, no

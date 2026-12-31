@@ -709,6 +709,8 @@ TestCase {
         manager.finish({ok: true, preview: release});
         tryCompare(dialog, "screen", "trust");
         verify(item("reviewedPluginVersion").text.includes(data.version + " · " + data.label));
+        verify(item("reviewedPluginAccess").visible);
+        verify(item("reviewedPluginAccess").text.includes("picture brightness"));
         click("repoTrust");
         expectRequest("install-release", [zip, data.selector, release.pin, lutId]);
         manager.finish({ok: true, state: snapshot([row({repo: release.address, version: data.version, channel: data.channel})])});

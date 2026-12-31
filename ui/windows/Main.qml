@@ -499,6 +499,11 @@ ApplicationWindow {
                 cli.libraryFinished(false, false, [], note);
         }
     }
+    function openBuiltInSettings(section) {
+        navigate("settings");
+        category = section === "plugins" ? 8 : 7;
+        stepCategory(0);
+    }
     function navigate(to) {
         if (task || modalOpen)
             return;
@@ -2389,6 +2394,15 @@ ApplicationWindow {
                         ConsoleCheckBox {
                             settingsNavigation: settingsPage
                             Layout.fillWidth: true
+                            id: automaticReleaseChecks
+                            visible: win.category === 6 && !win.restrictedScene && win.launcherUpdates.automaticChecks !== undefined
+                            text: qsTr("Check for Tsuki releases at startup and daily")
+                            checked: win.launcherUpdates.automaticChecks === true
+                            onToggled: win.launcherUpdates.automaticChecks = checked
+                        }
+                        ConsoleCheckBox {
+                            settingsNavigation: settingsPage
+                            Layout.fillWidth: true
                             id: discoveryToggle
                             visible: !win.hosted && win.category === 6
                             text: qsTr("Automatically find PCs on the local network")
@@ -2431,6 +2445,15 @@ ApplicationWindow {
                             settingsNavigation: settingsPage
                             visible: win.category === 8 && !win.restrictedScene
                             Layout.fillWidth: true
+                        }
+                        SettingsAction {
+                            id: managePlugins
+                            objectName: "managePlugins"
+                            settingsNavigation: settingsPage
+                            visible: win.category === 8 && win.restrictedScene && typeof backend.plugins.openBuiltIn === "function"
+                            Layout.fillWidth: true
+                            text: qsTr("Install or manage plugins…")
+                            onClicked: backend.plugins.openBuiltIn(true)
                         }
                         SettingsAction {
                             id: trustedPluginSettings
@@ -2576,8 +2599,8 @@ ApplicationWindow {
         return [[...video, ...presentRows.rows, ...videoSettings.rows, ...(repairSettings.available ? [repairSettings] : []), mono, pq],
                 [channels, muteHost, muteInactive], inputs.rows, [optimize], interfaceRows.rows,
                 [demoToggle, coreSandboxToggle, traceToggle, exportButton, folderButton, providerDisclosure],
-                [stats, unlockBitrate, decodeChoice, prereleaseUpdates, discoveryToggle, graph], aboutRows.rows,
-                win.restrictedScene ? [trustedPluginSettings] : pluginRows.rows];
+                [stats, unlockBitrate, decodeChoice, prereleaseUpdates, automaticReleaseChecks, discoveryToggle, graph], aboutRows.rows,
+                win.restrictedScene ? [managePlugins, trustedPluginSettings] : pluginRows.rows];
     }
     function rowList() {
         return settingGroups()[category].filter(r => r.visible && r.enabled);

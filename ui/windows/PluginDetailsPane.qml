@@ -16,6 +16,7 @@ ColumnLayout {
         text: [pane.row.publisher, pane.row.version ? qsTr("Version %1").arg(pane.row.version) : ""].filter(Boolean).join("  ·  ")
         visible: !!text
     }
+    PluginAccess { plugin: pane.row; objectName: "pluginDetailsAccess" }
     PluginCopy { text: pane.row.description || ""; visible: !!text }
     PluginCopy {
         text: pane.row.details || ""; role: "secondary"

@@ -299,6 +299,31 @@ private slots:
     QVERIFY(!updates.run("channel", "stable"));
   }
 
+  void automaticReleaseChecks() {
+    ReleaseServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    ReleaseNetwork network(server.serverPort());
+    LauncherUpdates updates(network, "owner/Tsuki", "1.0.0", "x64");
+    QVERIFY(updates.automaticChecks());
+    const QJsonArray items{release("1.1.0"), release("1.2.0-beta", true)};
+    server.releases(items);
+    updates.start();
+    updates.start();
+    QTRY_COMPARE(updates.pendingVersion(), "1.1.0");
+    QCOMPARE(network.requests.size(), 1);
+    server.releases(items);
+    updates.setNotifyPrereleases(true);
+    QTRY_COMPARE(updates.pendingVersion(), "1.2.0-beta");
+    updates.setAutomaticChecks(false);
+    LauncherUpdates next(network, "owner/Tsuki", "1.0.0", "x64");
+    next.start();
+    QVERIFY(!next.automaticChecks());
+    QCOMPARE(network.requests.size(), 2);
+    server.releases(items);
+    next.check();
+    QTRY_COMPARE(next.pendingVersion(), "1.2.0-beta");
+  }
+
   void releasesAndBrowserHandoff() {
     ReleaseServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost));
@@ -311,6 +336,8 @@ private slots:
     };
     LauncherUpdates updates(network, "owner/Tsuki", "7.0.0-dev.2", "x64",
                             browser);
+    QVERIFY(!updates.notifyPrereleases());
+    updates.setNotifyPrereleases(true);
     QQmlEngine engine;
     QQmlComponent about(&engine, QUrl("qrc:/AboutSettings.qml"));
     auto qml = std::unique_ptr<QObject>(about.createWithInitialProperties(

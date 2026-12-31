@@ -60,6 +60,29 @@ private slots:
     QSettings().clear(); // private temporary INI profile set in initTestCase
   }
   void workerBridge() { QVERIFY(testIsolatedWorkerBridge()); }
+  void builtInSettingsHandoff() {
+    QWindow window;
+    Client c(path);
+    StreamingQt::Discovery d(path);
+    Isolated::HostBridge host(c, d, &window, [](const auto &) {}, false, path);
+    Isolated::WorkerPlugins scene([&](const auto &m) { host.handle(m); });
+    QList<bool> requests;
+    host.openBuiltIn = [&](bool plugins) { requests.append(plugins); };
+    window.show();
+    window.requestActivate();
+    QTRY_VERIFY(window.isActive());
+    host.handle({{"op", "builtInSettings/1"}, {"plugins", true}, {"action", "install"}});
+    host.handle({{"op", "builtInSettings/1"}, {"plugins", "yes"}});
+    QVERIFY(!confirmation());
+    scene.openBuiltIn(true);
+    QTRY_VERIFY(confirmation());
+    QVERIFY(requests.isEmpty());
+    allow();
+    QCOMPARE(requests, QList<bool>{true});
+    host.revoke();
+    scene.openBuiltIn(false);
+    QVERIFY(!confirmation());
+  }
   void pluginEditorHandoff() {
     QWindow window;
     Client c(path);

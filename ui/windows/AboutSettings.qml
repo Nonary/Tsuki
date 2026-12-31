@@ -8,8 +8,9 @@ ColumnLayout {
     property bool restrictedScene: false
     spacing: Style.px(16, Window.window)
     required property var updates
-    readonly property var rows: [setup, community, check, ...(available ? [dismiss] : []), ...modules.rows, quit]
-    readonly property string moduleNotice: modules.notice
+    readonly property var rows: [manageUpdates, setup, community, check, ...(available ? [dismiss] : []), ...modules.rows, quit]
+    readonly property string moduleNotice: modules.notice || (available && !restrictedScene
+        ? qsTr("Tsuki %1 is available in Settings → About.").arg(updates.pendingVersion) : "")
     signal quitRequested()
     property string browserNote: ""
     readonly property bool available: updates.stateName === "Available"
@@ -97,6 +98,15 @@ ColumnLayout {
         visible: typeof coreUpdater === "undefined"
         wrapMode: Text.Wrap
         text: qsTr("Press F10 to open the built-in launcher for module updates, rollback and diagnostics exports.")
+    }
+    SettingsAction {
+        id: manageUpdates
+        objectName: "manageUpdates"
+        settingsNavigation: root.settingsNavigation
+        visible: root.restrictedScene && typeof backend.plugins.openBuiltIn === "function"
+        Layout.fillWidth: true
+        text: qsTr("Manage Tsuki and module updates…")
+        onClicked: backend.plugins.openBuiltIn(false)
     }
     CoreUpdateSettings {
         id: modules

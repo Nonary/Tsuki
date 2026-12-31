@@ -85,7 +85,10 @@ ColumnLayout {
         role: "secondary"
         wrapMode: Text.Wrap
         visible: !!root.report.channel
-        text: qsTr("Pre-Release checks for changes daily. Maintainers choose which Pre-Release builds reach Stable. While waiting for the first promotion, Tsuki uses the bundled modules.")
+        text: root.configured.length && !root.errors.length && !root.updater?.error
+              && root.configured.every(m => m.published === false && m.selected === m.bundled)
+            ? qsTr("No compatible releases on this channel yet. Tsuki is using bundled modules.")
+            : qsTr("Stable contains tested releases. Pre-Release gets new builds first. Automatic checks run every four hours while Tsuki is open.")
     }
     ConsoleSettingRow {
         Layout.fillWidth: true

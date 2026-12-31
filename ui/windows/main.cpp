@@ -245,6 +245,15 @@ int main(int argc, char **argv) {
     Q_CLEANUP_RESOURCE(ui);
   }
   CoreUpdates coreUpdates(launcherBackendPath());
+  QNetworkAccessManager releaseNetwork;
+  const auto cpu = QSysInfo::buildCpuArchitecture();
+  const auto arch = cpu == "x86_64" ? QStringLiteral("x64")
+                    : cpu == "arm64" ? QStringLiteral("arm64")
+                    : cpu == "i386"  ? QStringLiteral("x86")
+                                     : QString{};
+  LauncherUpdates updates(releaseNetwork, QStringLiteral(TSUKI_UPDATE_REPO),
+                          QStringLiteral(TSUKI_VERSION), arch);
+  QString settingsSection;
 #if defined(Q_OS_LINUX) || defined(TSUKI_ISOLATED_WINDOWS_LAUNCHER)
   if (coreSandboxActive() && args.isEmpty() && !builtIn) {
     const auto id = StreamingQt::launcherBindingId(uiDirectory);
@@ -289,7 +298,18 @@ int main(int argc, char **argv) {
           recover = true;
           a.exit(0);
         });
+        QObject::connect(&window, &Isolated::SceneWindow::builtInRequested, &window, [&](bool plugins) {
+          if (window.sessionOwnsInput() || window.failed() || !window.isVisible()) return;
+          settingsSection = plugins ? "plugins" : "updates";
+          recover = true;
+          a.exit(0);
+        });
+        QObject::connect(&updates, &LauncherUpdates::changed, &window, [&] {
+          if (updates.state() == LauncherUpdates::Available)
+            window.setTitle(QObject::tr("Tsuki %1 available · F10 for updates").arg(updates.pendingVersion()));
+        });
         window.present();
+        updates.start();
         coreUpdates.start();
         const int result = runLauncher(a, c, launcherBackendPath(), smoke);
         if (!recover && !window.failed()) return result;
@@ -324,7 +344,6 @@ int main(int argc, char **argv) {
   Artwork artwork(launcherBackendPath());
   if (cli.properties.contains("serviceEndpoint"))
     artwork.configureService(cli.properties.value("serviceEndpoint").toString(), grant);
-  QNetworkAccessManager releaseNetwork;
   // Bind before creating QML so Component.onCompleted can submit a request.
   // Enqueued calls run only after the root and its trusted prompt are ready.
   Isolated::Confirmation confirmation(nullptr);
@@ -343,16 +362,8 @@ int main(int argc, char **argv) {
   c.setLauncherDefaults(defaults);
   auto *preferences = new LauncherPreferences(e, smoke ? QString{} : ui.id, defaults);
   preferences->setParent(&e);
-  const auto cpu = QSysInfo::buildCpuArchitecture();
-  const auto arch = cpu == "x86_64" ? QStringLiteral("x64")
-                    : cpu == "arm64" ? QStringLiteral("arm64")
-                    : cpu == "i386"  ? QStringLiteral("x86")
-                                     : QString{};
-  auto *updates = new LauncherUpdates(releaseNetwork, QStringLiteral(TSUKI_UPDATE_REPO),
-                                      QStringLiteral(TSUKI_VERSION), arch);
-  updates->setParent(&e);
   QVariantMap initial{{"launcherPreferences", QVariant::fromValue(preferences)},
-                      {"launcherUpdates", QVariant::fromValue(updates)},
+                      {"launcherUpdates", QVariant::fromValue(&updates)},
                       {"cliRequest", cli.properties}};
   if (!ui.layout.isEmpty()) initial.insert("launcherLayout", ui.layout);
   e.setInitialProperties(initial);
@@ -381,7 +392,12 @@ int main(int argc, char **argv) {
                                     Q_RETURN_ARG(QVariant, result));
       a.exit(ran && result.toBool() ? 0 : 2);
     });
-  if (!smoke)
+  if (!smoke) {
     coreUpdates.start();
+    updates.start();
+    if (!settingsSection.isEmpty())
+      QMetaObject::invokeMethod(a.launcher, "openBuiltInSettings", Qt::QueuedConnection,
+                                Q_ARG(QVariant, QVariant(settingsSection)));
+  }
   return runLauncher(a, c, builtIn ? QString{} : launcherBackendPath(), smoke);
 }

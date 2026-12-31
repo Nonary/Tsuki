@@ -422,6 +422,8 @@ class HostBridge final : public QObject {
   }
 
 public:
+  // Navigation only. The compiled launcher owns all review and install actions.
+  std::function<void(bool plugins)> openBuiltIn;
   HostBridge(Client &c, StreamingQt::Discovery &d, QWindow *window, std::function<void(QJsonObject)> reply,
              bool smoke, QString artworkBackend = launcherBackendPath())
       : client(c), discovery(d), prompt(window), artwork(std::move(artworkBackend)), send(std::move(reply)),
@@ -571,6 +573,14 @@ public:
       broker.handle(request);
     } else if (op == "sceneSettings/1") {
       editScene(request);
+    } else if (op == "builtInSettings/1" && request.size() == 2 && request["plugins"].isBool()) {
+      if (!openBuiltIn || !canOpenSettings({}) || !due(settingsTime, 2000)) return;
+      const bool plugins = request["plugins"].toBool();
+      prompt.ask(plugins ? tr("Switch to Tsuki’s built-in launcher to manage plugins?")
+                         : tr("Switch to Tsuki’s built-in launcher to manage updates?"),
+                 [this, plugins](bool yes) {
+                   if (yes && openBuiltIn && canOpenSettings({})) openBuiltIn(plugins);
+                 });
     } else if (op == "showSettings/1" && request.size() == 2 && request["page"].isString()) {
       const auto page = request["page"].toString();
       if (!canOpenSettings(page) || !due(settingsTime, 2000)) return;

@@ -4,6 +4,16 @@ Licensed under the [GNU General Public License, version 3 only](LICENSE.md).
 
 Tsuki is a game streaming client for desktops and handhelds. It’s the successor to the Moonlight VRR fork, built on a new codebase. A Qt Quick launcher connects to a Rust backend for pairing, playback and input.
 
+## Install on Windows x64
+
+Open [Tsuki Releases](https://github.com/Nonary/Tsuki/releases) and look under **Assets** for **TsukiSetup.exe**. Don’t download the source archives. If the installer is missing, there is no Windows setup for that release. Once installed, start **Tsuki** and select the PC running [Amaterasu](https://github.com/Nonary/Amaterasu/releases).
+
+- **Settings → About → Core module updates**: new profiles automatically install signed Stable modules. Choose **Pre-Release** here to try earlier builds, or **Off** to stop automatic updates. If prompted, select **Manage Tsuki and module updates** to open the built-in launcher.
+- **Settings → Plugins**: choose **Install or manage plugins** if shown. Browse **Available** or [review a signed ZIP or GitHub release](docs/plugins.md#install-a-release). New plugins start disabled.
+- **Settings → Advanced → Tsuki update channel** controls application notices separately. Open **About** to download a newer installer. The launcher does not run setup for you.
+
+## About Tsuki
+
 The rewrite makes it possible to try new ideas without maintaining a separate fork. A [frame pacing plugin](docs/core-plugins.md) can change when frames appear on screen while keeping the existing decoder and renderer. You can even replace the entire streaming protocol.
 
 **When does Tsuki use `moonlight-common-c`?** Tsuki [chooses a transport](https://github.com/Nonary/Streaming-SDK/blob/main/runtime/stream-providers.md#choosing-a-gamestream-transport) for each session. Standard GameStream and Sunshine sessions use the unmodified library. When a compatible host supports a requested extension such as PyroWave or capture timing, Tsuki uses its own transport for session negotiation, video, audio and input.
@@ -18,7 +28,7 @@ Developers can use [isolated plugin groups](sdk/groups/README.md) with `tsuki pl
 
 ## Update components
 
-On Linux and Windows, keep the sandbox enabled. Open **Settings → About → Core module updates** or use the commands below. Automatic installation is opt-in. Changes apply the next time the component opens. Restart the launcher for a new scene.
+On Linux and Windows, keep the sandbox enabled. Open **Settings → About → Core module updates** or use the commands below. Automatic installation is the default for the built-in GitHub channels. Saved choices take precedence. Changes apply the next time the component opens. Restart the launcher for a new scene.
 
 ```sh
 tsuki modules updater status

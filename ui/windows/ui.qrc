@@ -71,6 +71,7 @@
     <file>PluginEntry.qml</file>
     <file>PluginEditors.qml</file>
     <file>PluginCopy.qml</file>
+    <file>PluginAccess.qml</file>
     <file>PluginDetailsPane.qml</file>
     <file>PluginDependencies.qml</file>
     <file>PluginConfigPane.qml</file>

@@ -82,6 +82,9 @@ public:
       } else finish(false);
     });
   }
+  Q_INVOKABLE void openBuiltIn(bool plugins) {
+    send({{"op", "builtInSettings/1"}, {"plugins", plugins}});
+  }
   Q_INVOKABLE void showSettings(const QString &page = {}) {
     send({{"op", "showSettings/1"}, {"page", page}});
   }

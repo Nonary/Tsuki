@@ -91,6 +91,11 @@ ColumnLayout {
               (form.selected.channel === "pre-release" ? qsTr(" · Pre-Release") :
                form.selected.channel === "stable" ? qsTr(" · Stable") : "") + "\n" + form.selected.id : ""
     }
+    PluginCopy {
+        visible: !!form.selected?.publisher
+        text: qsTr("Publisher: %1").arg(form.selected?.publisher || "")
+    }
+    PluginAccess { plugin: form.selected; objectName: "reviewedPluginAccess" }
     ConsoleButton {
         id: nextButton
         objectName: "releaseNextPlugin"

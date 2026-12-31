@@ -32,6 +32,9 @@ public:
   Q_INVOKABLE QVariant routePadButton(QVariant family, QVariant button);
   Q_INVOKABLE void markPhysicalInput(QVariant method);
 
+signals:
+  void builtInRequested(bool plugins);
+
 protected:
   void paintEvent(QPaintEvent *) override;
   bool event(QEvent *) override;
