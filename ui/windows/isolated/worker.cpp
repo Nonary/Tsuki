@@ -89,8 +89,19 @@ int runWorker(int argc, char **argv) {
   if (font < 0 || !QFontDatabase::applicationFontFamilies(font).contains(QStringLiteral("Inter"))) return 1;
   QGuiApplication::setFont(QFont(QStringLiteral("Inter")));
 #endif
+#ifdef Q_OS_MACOS
+  // Register a sized file in this worker's private container. Qt's pointer
+  // overload cannot check the supplied RCC against its transport length.
+  QTemporaryFile resource;
+  const auto scene = sceneBytes();
+  if (QGuiApplication::platformName() != "offscreen" || scene.isEmpty() ||
+      !resource.open() || resource.write(scene) != scene.size() || !resource.flush() ||
+      !QResource::registerResource(resource.fileName()) ||
+      !QFile::exists(":/Main.qml")) return 1;
+#else
   const auto path = sceneFile();
   if (path.isEmpty() || !QResource::registerResource(path) || !QFile::exists(":/Main.qml")) return 1;
+#endif
   WorkerBridge bridge([](const auto &m) { send({{"kind", "rpc"}, {"body", m}}); });
   QNetworkAccessManager net;
   LauncherUpdates updates(net, {}, QStringLiteral(TSUKI_VERSION), {}, [](const QUrl &) { return false; });

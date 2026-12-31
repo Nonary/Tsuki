@@ -317,7 +317,7 @@ ColumnLayout {
                 if (root.tab !== "core") return qsTr("Discover and manage extensions for your stream.");
                 if (!root.preferences.activeCoreSandbox) return qsTr("Core plugins run natively with full client access.");
                 if (Qt.platform.os === "osx")
-                    return qsTr("Signed media workers run in App Sandbox. Tsuki keeps its built-in launcher.")
+                    return qsTr("Signed media and offscreen launcher workers run in App Sandbox.")
                 if (Qt.platform.os !== "linux" && Qt.platform.os !== "windows")
                     return qsTr("External core plugins are blocked because isolated workers are unavailable on this platform.");
                 return qsTr("External core plugins run in isolated workers. Change this in Diagnostics.");
@@ -618,7 +618,7 @@ ColumnLayout {
         return provider.id + (provider.drawGpuLibrary ? "@" + provider.drawGpuLibrary : "")
     }
     readonly property var drawGrants: (preferences.drawGpu || "").split(",").filter(e => e.length)
-    readonly property bool showDrawGpu: (Qt.platform.os === "linux" || Qt.platform.os === "windows") &&
+    readonly property bool showDrawGpu: (Qt.platform.os === "linux" || Qt.platform.os === "windows" || Qt.platform.os === "osx") &&
         tab === "core" && ready && !!preferences.activeCoreSandbox
     Repeater {
         id: gpuEntries
@@ -645,7 +645,7 @@ ColumnLayout {
                 objectName: "drawGpu_" + grant.owner
                 readonly property string prefix: root.drawBinding(grant.modelData) + "="
                 readonly property string saved: root.drawGrants.find(e => e.startsWith(prefix)) || ""
-                readonly property var options: Qt.platform.os === "windows"
+                readonly property var options: (Qt.platform.os === "windows" || Qt.platform.os === "osx")
                     ? [{ key: prefix + "hardware", label: qsTr("Hardware adapter") }]
                     : Array.from(root.preferences.pluginGpus || []).map(pci => ({
                         key: prefix + pci, label: root.preferences.pluginGpuLabel(pci)

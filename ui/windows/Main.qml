@@ -2266,7 +2266,7 @@ ApplicationWindow {
                                 if (!checked)
                                     return qsTr("Core plugins run natively with full client access. Local filters stay isolated.");
                                 if (Qt.platform.os === "osx")
-                                    return pending ? qsTr("Restart Tsuki to isolate packaged media and use the built-in launcher.") : qsTr("Signed media workers run in App Sandbox. Tsuki keeps its built-in launcher. Workers cannot load external QML or access the display.");
+                                    return pending ? qsTr("Restart Tsuki to isolate packaged media and external launcher scenes.") : qsTr("Signed media and offscreen launcher workers run in App Sandbox. Tsuki controls the display and device access.");
                                 if (pending && !workersAvailable)
                                     return qsTr("Restart Tsuki to block external core plugins. This platform cannot run isolated workers.");
                                 if (!workersAvailable)

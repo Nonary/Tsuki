@@ -145,7 +145,7 @@ public:
   void setDrawGpu(const QString &choice) {
     const auto saved = drawGpu();
     if (isolated || choice == saved || !validDrawGpuAssignments(choice)) return;
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
     const QStringList devices{"hardware"};
 #else
     const auto devices = pluginGpus();
