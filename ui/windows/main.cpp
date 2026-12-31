@@ -313,6 +313,7 @@ int main(int argc, char **argv) {
       if (window.open(sceneDirectory, id)) {
         if (smoke) return 0;
         a.setLauncherWindow(&window);
+        c.setLauncherBinding(id);
         QQmlEngine editor;
         PluginSettingsHost settings(editor, *c.plugins());
         QObject::connect(c.plugins(), &LauncherPlugins::settingsRequested, &editor,
@@ -345,6 +346,7 @@ int main(int argc, char **argv) {
         updates.start();
         coreUpdates.start();
         const int result = runLauncher(a, c, launcherBackendPath(), smoke);
+        c.setLauncherBinding({});
         if (!recover && !window.failed()) return result;
       }
       // Recovery uses the compiled scene and its own navigation defaults.

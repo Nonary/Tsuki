@@ -365,6 +365,10 @@ change before choosing **Approve and update**. Other updates can continue.
 A package can select a separate launcher by installing a `launcher-ui/1` binding in
 `core-plugins/launcher-ui.json` and the matching `<id>.rcc` beside it. For
 example, XanderFrangos Gamepad UI uses `core.launcher-ui.xanderfrangos.gamepad`.
+When that launcher opens successfully, its companion overlays can select
+their TV style automatically. The SDK shares the public launcher ID for
+this purpose. Returning to the built-in launcher clears the selection.
+An explicit Desktop or TV setting still takes precedence.
 A matching packaged Qt helper can load in the restricted scene under the same
 limits. Helpers that access devices, shared files or linked host symbols need
 a brokered replacement for those operations.
