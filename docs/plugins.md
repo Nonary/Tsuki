@@ -21,7 +21,9 @@ Use a [signed Tsuki collection](../examples/plugins/README.md). The ZIP size lim
 
 ## Multiseat
 
-Multiseat is enabled by default. Pair a supported Amaterasu host and choose **Launch in isolated session** in the game’s options. If you previously disabled Multiseat, enable it in **Settings → Plugins → Core** and reopen the library. The same console pairing opens a separate Windows desktop with its own display, sound and input. Reopen the same app within the host’s grace period to resume. Save your work before leaving because the host can sign out the desktop when that period ends. Hosts with shared Windows profiles alone remain console-only.
+Multiseat is enabled by default. Ordinary **Play** and **Resume** still use the standard stream unless you choose a desktop or set an isolated default. The explicit console action requests an exclusive session and cannot join a live stream.
+
+Pair a supported Amaterasu host and choose **Launch in isolated session** in the game’s options. If you previously disabled Multiseat, enable it in **Settings → Plugins → Core** and reopen the library. The same console pairing opens a separate Windows desktop with its own display, sound and input. Reopen the same app within the host’s grace period to resume. Save your work before leaving because the host can sign out the desktop when that period ends. Hosts with shared Windows profiles alone remain console-only.
 
 **Always launch in an isolated session** blocks Play when isolation is unavailable. Choose **Launch in console session** in the app’s options to override the preference once. An unavailable isolated launch or resume never redirects to the console. Only an independent host on a separate port needs its own pairing. [Tsuki as a Service](../ui/windows/README.md#tsuki-as-a-service) always uses the managed desktop.
 

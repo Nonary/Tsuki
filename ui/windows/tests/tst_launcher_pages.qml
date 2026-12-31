@@ -1395,7 +1395,10 @@ TestCase {
             {tag: "local-isolated", local: true, action: "gameIsolated", always: false, expected: "--seat=isolated"},
             {tag: "local-default", local: true, action: "gamePlayButton", always: true, expected: "--seat=isolated"},
             {tag: "local-console", local: true, action: "gameConsole", always: true, expected: "--seat=console"},
-            {tag: "console-default", action: "gamePlayButton", always: false, expected: "--seat=console"},
+            {tag: "ordinary-resume", action: "gamePlayButton", always: false, expected: "--resume"},
+            {tag: "managed-resume", local: true, action: "gamePlayButton", always: false, expected: "--resume"},
+            {tag: "console-only-launch", state: "console-only", action: "gamePlayButton", always: false, expected: "--launch"},
+            {tag: "disabled-resume", state: "disabled", action: "gamePlayButton", always: false, expected: "--resume"},
             {tag: "isolated-override", action: "gameIsolated", always: false, expected: "--seat=isolated:48189"},
             {tag: "isolated-default", action: "gamePlayButton", always: true, expected: "--seat=isolated:48189"},
             {tag: "console-override", action: "gameConsole", always: true, expected: "--seat=console"}
@@ -1429,9 +1432,11 @@ TestCase {
     }
     function test_multiseat_launch(data) {
         const backend = services.backend;
-        backend.seatState = {state: data.local ? "local" : "ready", port: data.local ? 0 : 48189, always: data.always};
+        const state = data.state || (data.local ? "local" : "ready");
+        backend.seatState = {state, port: state === "ready" ? 48189 : 0, always: data.always};
         shell.browse("192.0.2.63");
-        backend.snapshot("Studio", [game("42", "Orbit", true)], "42");
+        const running = data.expected !== "--launch";
+        backend.snapshot("Studio", [game("42", "Orbit", running)], running ? "42" : "0");
         backend.done(true);
         shell.showDetails("42");
         tryCompare(control("gameDetails"), "opened", true);
@@ -1440,8 +1445,8 @@ TestCase {
         button.clicked();
         compare(backend.command, "stream");
         compare(backend.lastArgs[0], "42");
-        verify(backend.lastArgs.includes(data.expected));
-        compare(backend.lastArgs.includes("--resume"), data.expected === "--seat=console");
+        const flags = backend.lastArgs.filter(arg => arg === "--resume" || arg === "--launch" || arg.startsWith("--seat="));
+        compare(flags, data.expected === "--seat=console" ? ["--resume", data.expected] : [data.expected]);
         compare(backend.seatState.always, data.always);
         backend.done(false);
     }

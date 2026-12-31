@@ -70,7 +70,9 @@ function project(seats, hostName, demoSelected, context) {
                 return {error: message || qsTr("This session is unavailable. Reopen the library.")};
             if (isolated) return {replace: seats.state === "local" ? "--seat=isolated" : "--seat=isolated:" + seats.port,
                                   stage: managedOnly ? qsTr("Opening the isolated desktop…") : qsTr("Checking the isolated desktop on %1…").arg(hostName)};
-            if (canConsole) return {append: "--seat=console", stage: qsTr("Checking the console session on %1…").arg(hostName)};
+            // An exclusive console reservation cannot join an existing stream.
+            // Leave ordinary Play and Resume on the standard protocol path.
+            if (choice === "console") return {append: "--seat=console", stage: qsTr("Checking the console session on %1…").arg(hostName)};
             return {};
         }
     };
