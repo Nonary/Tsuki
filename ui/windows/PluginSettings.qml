@@ -142,7 +142,7 @@ ColumnLayout {
     function neighbor(group, item, delta) { const stops = liveStops(group); return stops[stops.indexOf(item) + delta] || null; }
     readonly property var groups: {
         const g = [[installedTab, availableTab, coreTab, repoTab], [search, filter, localButton, add],
-                   [scanFiles, nextFile, installFile], [guestToggle], [pluginGpu], [retryState, viewInstalled]];
+                   [scanFiles, nextFile, installFile], [guestToggle], [pluginGpu], [retryState, viewInstalled], [drawGpu]];
         // itemAdded/Removed can follow countChanged. The revision makes this
         // binding observe the ready delegate, including its sibling actions.
         const revision = entries.revision + coreEntries.revision + choiceEntries.revision;
@@ -595,6 +595,39 @@ ColumnLayout {
                     }
                 }
             }
+        }
+    }
+    ConsoleSettingRow {
+        settingsNavigation: root.settingsNavigation
+        Layout.fillWidth: true
+        editorFocusStop: true
+        visible: Qt.platform.os === "linux" && root.tab === "core" && root.ready &&
+                 !!root.preferences.activeCoreSandbox && (drawGpu.deviceOptions.length > 0 || !!drawGpu.saved)
+        labelItem: ConsoleText { text: qsTr("GPU for custom shaders") }
+        description: qsTr("Give one draw library and its companion callbacks access to a GPU driver on the next stream. Only choose a library you trust. This choice also applies to updates.")
+        editor: AutoResizingComboBox {
+            id: drawGpu
+            objectName: "drawGpu"
+            readonly property string saved: root.preferences.drawGpu || ""
+            readonly property var deviceOptions: {
+                const rows = [];
+                for (const p of root.coreSource) {
+                    if (!p.drawGpuEligible || !p.id.startsWith("core.video-draw.")) continue;
+                    for (const pci of root.preferences.pluginGpus || [])
+                        rows.push({ key: p.id + "=" + pci, label: p.id + " · " + root.preferences.pluginGpuLabel(pci) });
+                }
+                return rows;
+            }
+            readonly property int match: deviceOptions.findIndex(e => e.key === saved)
+            model: [qsTr("Software only")].concat(deviceOptions.map(e => e.label),
+                saved && match < 0 ? [qsTr("Unavailable (%1)").arg(saved)] : [])
+            function savedIndex() { return !saved ? 0 : match < 0 ? deviceOptions.length + 1 : match + 1; }
+            currentIndex: savedIndex()
+            onActivated: index => {
+                if (index <= deviceOptions.length) root.preferences.drawGpu = index ? deviceOptions[index - 1].key : "";
+                currentIndex = Qt.binding(savedIndex);
+            }
+            onModelChanged: Qt.callLater(recalculateWidth)
         }
     }
     // Only settings are editable here. Package providers never get repository

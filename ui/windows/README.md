@@ -378,7 +378,17 @@ Changing its mode after startup needs a recent gesture in the focused
 launcher. The optional demo setting lasts only for that scene process.
 The worker's `launcherPreferences.restrictedScene` is true. Session plugin
 identifiers, names and revisions stay with the trusted app, along with the
-sandbox, local-filter GPU and guest administrator switches.
+sandbox, draw GPU, local-filter GPU and guest administrator switches.
+On Linux, an isolated scene gets a read-only snapshot of the active timezone
+rules at startup. QML clocks can use local dates and daylight saving time.
+An offset of zero is valid. Restart the scene after changing the system zone.
+
+To accelerate custom shaders on Linux, open **Plugins → Core → GPU for custom
+shaders** and select a draw library and GPU. This appears for compatible
+installed providers while isolation is enabled. The choice applies on the
+next stream and persists across updates to that library. Its companion
+callbacks share driver access. Select **Software only** to remove the grant.
+See the [SDK upscaling example](../../sdk/client/examples/draw/README.md#custom-upscaling).
 The active packaged launcher can also submit its own [settings page](../../examples/providers/README.md#swap-the-ui)
 without a separate prompt. Tsuki validates the overrides and resets, and the
 companion rechecks ownership and revision before saving. Only the

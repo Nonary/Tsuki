@@ -43,8 +43,9 @@ Window {
             launcherPreferences.sandboxCorePlugins = false;
             launcherPreferences.pluginGuestAdmin = true;
             launcherPreferences.pluginGpu = "0000:01:00.0";
+            launcherPreferences.drawGpu = "core.video-draw.demo=0000:01:00.0";
             if (!launcherPreferences.sandboxCorePlugins || !launcherPreferences.activeCoreSandbox ||
-                launcherPreferences.pluginGuestAdmin || launcherPreferences.pluginGpu ||
+                launcherPreferences.pluginGuestAdmin || launcherPreferences.pluginGpu || launcherPreferences.drawGpu ||
                 launcherPreferences.pluginGpus.length) Qt.exit(16);
             launcherPreferences.controllerFullscreen = false;
             launcherPreferences.displayMode = "maximized";

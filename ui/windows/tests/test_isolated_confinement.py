@@ -2,9 +2,12 @@
 """Run the Linux launcher sandbox with a disposable Qt Quick package."""
 
 from pathlib import Path
+from datetime import datetime, timezone
+import os
 import shlex
 import subprocess
 import tempfile
+from zoneinfo import ZoneInfo
 
 
 CHECK = r"""
@@ -27,7 +30,7 @@ int main(int argc, char **argv) {
     auto child = fork();
     if (!child) _exit(1);
     if (child != -1 || errno != EPERM) return 12;
-    for (auto path : {"/home", "/run", "/dev/input", "/dev/dri", "/etc/passwd",
+    for (auto path : {"/home", "/run", "/dev/input", "/dev/dri", "/etc/passwd", "/usr/share/zoneinfo",
                       "/proc/self", "/app/Publisher/Console/private"})
       if (QFile::exists(path)) return 13;
     QFile home(QDir::home().filePath("state")), scene("/app/scene.rcc");
@@ -39,6 +42,9 @@ int main(int argc, char **argv) {
     engine.load(QUrl("qrc:/Main.qml"));
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
     if (!window) return 16;
+    if (qEnvironmentVariableIsSet("TSUKI_ZONE") || qEnvironmentVariableIsSet("TZ") ||
+        QFile("/etc/localtime").open(QFile::WriteOnly)) return 18;
+    printf("%d %d\n", window->property("winter").toInt(), window->property("summer").toInt());
     app.processEvents();
     return window->grabWindow().pixelColor(10, 10) == QColor("#315aff") ? 0 : 17;
   }
@@ -51,6 +57,7 @@ int main(int argc, char **argv) {
   if (!Isolated::start(process, core, "core.launcher-ui.publisher.console", true)) return 2;
   if (!process.waitForFinished(15000) || process.exitStatus() != QProcess::NormalExit) return 3;
   if (process.exitCode()) fprintf(stderr, "%s", process.readAllStandardError().constData());
+  printf("%s", process.readAllStandardOutput().constData());
   return process.exitCode();
 }
 """
@@ -72,13 +79,26 @@ def main():
         scene.parent.mkdir()
         (root / "main.cpp").write_text(CHECK)
         (root / "Main.qml").write_text(
-            'import QtQuick\nWindow { visible: true; width: 200; height: 120; color: "#315aff" }')
+            'import QtQuick\nWindow { visible: true; width: 200; height: 120; color: "#315aff"; '
+            'property int winter: new Date(1767225600000).getTimezoneOffset(); '
+            'property int summer: new Date(1782864000000).getTimezoneOffset() }')
         (root / "scene.qrc").write_text('<RCC><qresource><file>Main.qml</file></qresource></RCC>')
         subprocess.run([rcc, "--binary", "scene.qrc", "-o", scene], cwd=root, check=True)
         subprocess.run([rcc, ui / "plugin-settings.qrc", "-o", "policy.cpp"], cwd=root, check=True)
         subprocess.run(["c++", "-std=c++17", "-fPIC", "-I", ui, "main.cpp", "policy.cpp",
                         "-o", "launcher", *qt], cwd=root, check=True)
-        subprocess.run(["./launcher"], cwd=root, check=True, timeout=20)
+        with open("/etc/localtime", "rb") as system:
+            local = ZoneInfo.from_file(system)
+        for name, zone in [(None, local), ("America/New_York", ZoneInfo("America/New_York")),
+                           ("Etc/UTC", timezone.utc)]:
+            env = os.environ.copy()
+            env.pop("TZ", None)
+            if name:
+                env["TZ"] = name
+            offsets = subprocess.check_output(["./launcher"], cwd=root, timeout=20, env=env, text=True)
+            expected = [-int(datetime(2026, month, 1, tzinfo=timezone.utc).astimezone(zone)
+                             .utcoffset().total_seconds() / 60) for month in (1, 7)]
+            assert list(map(int, offsets.split())) == expected, (name, offsets, expected)
 
         # Valid file contents must not make a symlink eligible as an artifact.
         for artifact in (scene, helper / "libpublisher-console.so"):

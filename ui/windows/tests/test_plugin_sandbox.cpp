@@ -16,6 +16,7 @@ int main(int argc, char **argv) {
   qputenv("STREAMING_PLUGIN_GUEST_ADMIN", "on");
   qputenv("STREAMING_PLUGIN_USERNS_FD", "9999");
   qputenv("STREAMING_PLUGIN_GPU", "inherited");
+  qputenv("STREAMING_DRAW_GPU", "inherited");
   if (!initializePluginRuntime(false)) return 1;
   if (coreSandboxActive() == native ||
       qgetenv("STREAMING_CORE_SANDBOX") != (native ? "off" : "on")) return 10;
@@ -43,14 +44,17 @@ int main(int argc, char **argv) {
   QProcess viewer;
   // Saving during a session must not change how its children launch.
   QSettings prefs;
+  const QString draw = "core.video-draw.demo=0000:00:02.0";
+  prefs.setValue("launcher/v1/drawGpu", draw);
   prefs.setValue(coreSandboxKey, native);
   prefs.sync();
   configurePluginWorker(viewer, false);
   for (const char *key : {"STREAMING_PLUGIN_SANDBOX", "STREAMING_PLUGIN_GUEST_ADMIN",
-                          "STREAMING_PLUGIN_USERNS_FD", "STREAMING_PLUGIN_GPU"})
+                          "STREAMING_PLUGIN_USERNS_FD", "STREAMING_PLUGIN_GPU", "STREAMING_DRAW_GPU"})
     if (qEnvironmentVariableIsSet(key) || viewer.processEnvironment().contains(key)) return 11;
   configurePluginWorker(viewer, true);
   const auto environment = viewer.processEnvironment();
+  if (environment.value("STREAMING_DRAW_GPU") != (native ? QString{} : draw)) return 16;
   if (environment.value("STREAMING_CORE_SANDBOX") != (native ? "off" : "on")) return 14;
   if (environment.value("STREAMING_PLUGIN_GPU") != QSettings().value("launcher/v1/pluginGpu").toString() ||
       environment.contains("STREAMING_PLUGIN_GUEST_ADMIN") != QSettings().value("launcher/v1/pluginGuestAdmin").toBool())

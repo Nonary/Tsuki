@@ -167,6 +167,27 @@ TestCase {
         verify(!admin.visible && !gpu.visible);
         verify(!pane.rows.includes(admin) && !pane.rows.includes(gpu));
     }
+    function test_draw_gpu_is_separate_from_local_filters() {
+        if (Qt.platform.os !== "linux") skip("Linux draw devices");
+        const state = snapshot();
+        state.providers = [{id:"core.video-draw.demo", name:"Demo", contract:"video-draw/1", packaged:true, drawGpuEligible:true},
+                           {id:"core.video-draw.plan", name:"Plan", contract:"video-draw/1", packaged:true, drawGpuEligible:false}];
+        const pane = openPlugins(state);
+        const gpu = item("drawGpu");
+        verify(!gpu.visible);
+        pane.changeTab("core");
+        tryCompare(gpu, "visible", true);
+        compare(gpu.count, 3);
+        compare(gpu.currentIndex, 0);
+        gpu.activated(1);
+        compare(services.prefs.drawGpu, "core.video-draw.demo=0000:00:02.0");
+        compare(services.prefs.pluginGpu, "");
+        services.prefs.activeCoreSandbox = false;
+        tryCompare(gpu, "visible", false);
+        services.prefs.activeCoreSandbox = true;
+        gpu.activated(0);
+        compare(services.prefs.drawGpu, "");
+    }
     function test_core_plugins_are_visible_but_not_managed_installations() {
         const state = snapshot();
         state.providers = [{id:"core.vrr", name:"Variable refresh rate (VRR)", version:"1.2.3", contract:"video-pacing/1", packaged:true},

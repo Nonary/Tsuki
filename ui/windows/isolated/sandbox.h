@@ -28,6 +28,9 @@ inline bool start(QProcess &process, const QDir &core, const QString &id, bool s
   }
   QProcessEnvironment env;
   env.insert("LC_ALL", "C");
+  // Only the trusted bootstrap reads this override. The scene gets a
+  // snapshot of the applicable timezone rules, never the parent environment.
+  if (qEnvironmentVariableIsSet("TZ")) env.insert("TSUKI_ZONE", qEnvironmentVariable("TZ"));
   process.setProcessEnvironment(env);
   process.setWorkingDirectory("/");
   process.start("/usr/bin/python3", {"-I", "-S", "-c", QString::fromUtf8(bootstrap),

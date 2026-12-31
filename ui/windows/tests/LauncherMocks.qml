@@ -201,6 +201,7 @@ Item {
         property bool activeCoreSandbox: true
         property bool pluginGuestAdmin: false
         property string pluginGpu: ""
+        property string drawGpu: ""
         readonly property var pluginGpus: ["0000:00:02.0", "0000:01:00.0"]
         function pluginGpuLabel(pci) { return (pci === pluginGpus[0] ? "Intel · " : "NVIDIA · ") + pci; }
         property string language: "auto"

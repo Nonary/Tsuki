@@ -49,6 +49,7 @@ class LauncherPreferences final : public QObject {
   Q_PROPERTY(bool pluginGuestAdmin READ pluginGuestAdmin WRITE setPluginGuestAdmin NOTIFY pluginGuestAdminChanged)
   Q_PROPERTY(QStringList pluginGpus READ pluginGpus CONSTANT)
   Q_PROPERTY(QString pluginGpu READ pluginGpu WRITE setPluginGpu NOTIFY pluginGpuChanged)
+  Q_PROPERTY(QString drawGpu READ drawGpu WRITE setDrawGpu NOTIFY drawGpuChanged)
   Q_PROPERTY(QVariantList refreshRates READ refreshRates NOTIFY refreshRatesChanged)
   Q_PROPERTY(QVariantList languages READ languages CONSTANT)
   Q_PROPERTY(QString displayMode READ displayMode WRITE setDisplayMode NOTIFY
@@ -133,6 +134,17 @@ public:
     return result;
   }
   QString pluginGpu() const { return isolated ? QString{} : settings.value("launcher/v1/pluginGpu").toString(); }
+  QString drawGpu() const { return isolated ? QString{} : settings.value("launcher/v1/drawGpu").toString(); }
+  void setDrawGpu(const QString &choice) {
+    static const QRegularExpression id(R"(\Acore\.video-draw\.[a-z][a-z0-9.-]*\z)");
+    const auto parts = choice.split('=');
+    if (isolated || choice == drawGpu() || (!choice.isEmpty() &&
+        (parts.size() != 2 || parts[0].size() > 64 || !id.match(parts[0]).hasMatch() ||
+         !pluginGpus().contains(parts[1])))) return;
+    settings.setValue("launcher/v1/drawGpu", choice);
+    settings.sync();
+    emit drawGpuChanged();
+  }
   Q_INVOKABLE QString pluginGpuLabel(const QString &pci) const {
 #ifdef Q_OS_LINUX
     if (pluginGpus().contains(pci)) {
@@ -198,6 +210,7 @@ signals:
   void testModeChanged();
   void sandboxCorePluginsChanged();
   void pluginGpuChanged();
+  void drawGpuChanged();
   void pluginGuestAdminChanged();
   void displayModeChanged();
   void controllerFullscreenChanged();
