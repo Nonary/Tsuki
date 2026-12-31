@@ -68,7 +68,7 @@ An approved standalone picture effect and its matching frame copy share a dedica
 
 ### Measure playback with overlays
 
-Run `tsuki video-fixture CLIP --mode=2560x1440x120 --profile=hevc --stats` with a loopable, length-prefixed HEVC clip. First verify the decoded and processed digests and visible image. Then add `--benchmark-seconds=60` to time the playback loop without the two full-frame digest passes or luma hash. The mode describes the input. Check the output resolution separately. On Linux, add `--wayland-feedback` for compositor timestamps and `--vaapi` to request VA-API. Compare the submitted frame count with the measured presentation intervals. See the [SDK playback notes](../sdk/runtime/README.md).
+Run `tsuki video-fixture CLIP --mode=2560x1440x120 --profile=hevc --stats --presentation=borderless,1,1` with a loopable, length-prefixed HEVC clip. First verify the decoded and processed digests and visible image. Then add `--benchmark-seconds=60` to time the playback loop without the two full-frame digest passes or luma hash. The mode describes the input. Check the output resolution separately. On Linux, add `--wayland-feedback` for compositor timestamps and `--vaapi` to request VA-API. Compare submission counts with actual compositor callbacks. A paced presenter can return after a CPU deadline while still displaying on time. Check for discards and long presentation intervals. See the [SDK playback notes](../sdk/runtime/README.md).
 
 ## Take input
 
