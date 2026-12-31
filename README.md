@@ -6,12 +6,17 @@ Tsuki is a game streaming client for desktops and handhelds. It’s the successo
 
 ## Install on Windows x64
 
-Open [Tsuki Releases](https://github.com/Nonary/Tsuki/releases) and look under **Assets** for **TsukiSetup.exe**. Don’t download the source archives. If the installer is missing, there is no Windows setup for that release. Once installed, start **Tsuki** and select the PC running [Amaterasu](https://github.com/Nonary/Amaterasu/releases).
+Download **TsukiSetup.exe** from [Tsuki Releases](https://github.com/Nonary/Tsuki/releases). Starting with 1.0.6, setup looks for a newer verified installer on your chosen **Stable** or **Pre-Release** channel. Use the bundled version for offline setup.
 
-- **Settings → About → Core module updates**: new profiles automatically install signed Stable modules. Choose **Pre-Release** here to try earlier builds, or **Off** to stop automatic updates. If prompted, select **Manage Tsuki and module updates** to open the built-in launcher.
+- **All users** installs Tsuki for everyone on this PC. Change the folder or desktop shortcut before installing. Expand **Advanced** to manage private-network firewall rules and optional installer updates.
+- **Portable** unpacks Tsuki into an empty folder. Open **UI\Tsuki.exe**. Move the whole folder, including **data** and **portable.dat**, to keep your settings. Pairings stay with the Windows user on each device. Portable leaves Windows shortcuts and firewall rules alone.
+
+Open Tsuki and select the PC running [Amaterasu](https://github.com/Nonary/Amaterasu/releases).
+
+- **Settings → About → Core module updates** lets you change the channel or stop automatic module updates. Changing the channel also updates the installer preference for All users if automatic installer updates are enabled. If prompted, select **Manage Tsuki and module updates** to open the built-in launcher.
 - **Settings → Plugins**: choose **Install or manage plugins** if shown. Browse **Available** or [review a signed ZIP or GitHub release](docs/plugins.md#install-a-release). New plugins start disabled.
 - **Settings → Advanced → Tsuki update channel** controls application notices separately. Open **About** to download a newer installer. This is separate from automatic installer upgrades.
-- **Start → Tsuki updates**: opt into automatic Windows installer upgrades after a clean exit. Choose **Pre-Release** to receive betas, **Stable** to skip them, or **Off** (default). Only [immutable releases with verified digests](sdk/modules/updates/windows/README.md) are eligible. Approve Windows elevation if prompted.
+- **Start → Tsuki updates** lets All users installations opt into automatic Windows installer upgrades after a clean exit. Choose **Pre-Release** to receive betas, **Stable** to skip them, or **Off** (default). Only [immutable releases with verified digests](sdk/modules/updates/windows/README.md) are eligible. Approve Windows elevation if prompted.
 
 **Upgrading from Windows Beta 1–3?** Close Tsuki and run [TsukiSetup.exe from Beta 4 or later](https://github.com/Nonary/Tsuki/releases) once. Earlier installer helpers cannot complete the automatic upgrade. You do not need to uninstall or reset your module choices.
 

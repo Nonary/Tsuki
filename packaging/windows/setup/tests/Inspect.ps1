@@ -15,7 +15,9 @@ try {
         @{Args='/verify /report verify.json';Code=0},
         @{Args='/extract files.msi /report extract.json';Code=0},
         @{Args='/extract files.msi';Code=1603},
-        @{Args='/quiet /desktop /nodesktop';Code=87}
+        @{Args='/quiet /desktop /nodesktop';Code=87},
+        @{Args='/quiet /portable /lan';Code=87},
+        @{Args='/quiet /portable /allusers';Code=87}
     )) {
         $p=Start-Process -FilePath $exe -ArgumentList $check.Args -WorkingDirectory $test -Wait -PassThru
         if ($p.ExitCode -ne $check.Code) {throw "Unexpected exit for $($check.Args): $($p.ExitCode)"}
@@ -53,6 +55,10 @@ try {
     }
     if ($wxs.SelectNodes('//*[local-name()="ServiceInstall" or local-name()="ServiceControl"]').Count) {
         throw 'Unexpected service actions'
+    }
+    if (!$wxs.SelectSingleNode('//*[local-name()="Directory" and @Id="INSTALLFOLDER"]') -or
+        !$wxs.SelectSingleNode('//*[local-name()="RegistryValue" and @Name="InstallFolder"]')) {
+        throw 'Missing install folder registration'
     }
     if ($wxs.SelectNodes('//*[local-name()="Shortcut"]').Count -ne 3) {throw 'Shortcut table mismatch'}
     if (!$wxs.SelectSingleNode('//*[local-name()="Shortcut" and @Id="UpdateLink"]') -or

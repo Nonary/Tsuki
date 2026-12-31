@@ -139,11 +139,11 @@ internal sealed class Package {
         comp.Add(Anchor(id, "1"));
         if (id == "StartMenuLink") {
             comp.Add(E("Shortcut", A("Id","UpdateLink"), A("Name",DisplayName + " updates"),
-                A("Target","[#" + Id("F", "InstallerUpdates.exe") + "]"), A("WorkingDirectory","ApplicationFolder"),
+                A("Target","[#" + Id("F", "InstallerUpdates.exe") + "]"), A("WorkingDirectory","INSTALLFOLDER"),
                 A("Icon","Product.ico")));
         }
         comp.Add(E("Shortcut", A("Id",id), A("Name",DisplayName), A("Target","[#" + Id("F", Launcher) + "]"),
-            A("WorkingDirectory", Host ? "ApplicationFolder" : Id("D","UI")), A("Icon","Product.ico")));
+            A("WorkingDirectory", Host ? "INSTALLFOLDER" : Id("D","UI")), A("Icon","Product.ico")));
     }
     void Author() {
         code = GuidFor("version:" + PackageVersion + ":" + hash);
@@ -174,11 +174,12 @@ internal sealed class Package {
             A("Key",@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"), A("Name","CurrentBuildNumber"), A("Type","raw"))));
         product.Add(E("Launch", A("Condition","Installed OR (VersionNT64 AND NATIVEBUILD >= 19041)"),
             A("Message","This package requires 64-bit Windows 10 (build 19041) or later.")));
-        product.Add(E("SetProperty", A("Id","ARPINSTALLLOCATION"), A("Value","[ApplicationFolder]"), A("After","CostFinalize")));
+        product.Add(E("SetProperty", A("Id","ARPINSTALLLOCATION"), A("Value","[INSTALLFOLDER]"), A("After","CostFinalize")));
         core = Feature("Core", 1);
         desktop = Feature("DesktopShortcut", 2);
         network = Feature("LocalNetwork", 1);
-        var root = dirs[""] = E("Directory", A("Id","ApplicationFolder"), A("Name",Folder));
+        product.Add(E("Property", A("Id","INSTALLFOLDER"), A("Secure","yes")));
+        var root = dirs[""] = E("Directory", A("Id","INSTALLFOLDER"), A("Name",Folder));
         product.Add(E("StandardDirectory", A("Id","ProgramFiles64Folder"), root));
         foreach (var pair in files) {
             var dir = DirectoryFor(Path.GetDirectoryName(pair.Key).Replace('\\','/'));
@@ -192,6 +193,7 @@ internal sealed class Package {
         }
         product.Add(E("Property", A("Id","SETUPSHA256"), A("Secure","yes")));
         Component(root, core, "setupSource").Add(Anchor("SourceSHA256","[SETUPSHA256]"));
+        Component(root, core, "setupFolder").Add(Anchor("InstallFolder","[INSTALLFOLDER]"));
         Shortcut("ProgramMenuFolder", core, "StartMenuLink");
         Shortcut("DesktopFolder", desktop, "DesktopLink");
         var rules = Component(root, network, "network");

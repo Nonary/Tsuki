@@ -7,6 +7,9 @@
 #include "LauncherApplication.h"
 #include "launcherpreferences.h"
 #include "launcherupdates.h"
+#ifdef Q_OS_WIN
+#include "installerpreferences.h"
+#endif
 #include "../../sdk/client/qt/coreupdates.h"
 using StreamingQt::CoreUpdates;
 #include <qt/launcherscene.h>
@@ -144,6 +147,13 @@ int main(int argc, char **argv) {
   // Create the optional local filter namespace before Qt starts threads.
   const bool internalTest = (argc == 3 && QByteArray(argv[1]) == "--test-artwork") ||
                             (argc == 2 && QByteArray(argv[1]) == "--test-settings");
+#ifdef Q_OS_WIN
+  QString portableData;
+  if (!smoke && !internalTest && !TsukiSetup::configureLauncher(portableData)) {
+    qCritical("Tsuki needs a writable data folder next to portable.dat.");
+    return 1;
+  }
+#endif
   if (!initializePluginRuntime(smoke || internalTest)) return 1;
   LauncherApplication a(argc, argv);
   a.setApplicationDisplayName("Tsuki");
@@ -250,10 +260,14 @@ int main(int argc, char **argv) {
 #ifdef Q_OS_WIN
   // Installed packages only. Never launch a helper selected by a scene or
   // look for one next to an arbitrary portable UI directory.
-  const auto installRoot = QDir(qEnvironmentVariable("ProgramFiles")).filePath("Tsuki");
+  QSettings machine(R"(HKEY_LOCAL_MACHINE\SOFTWARE\Tsuki\Setup)", QSettings::Registry64Format);
+  const auto installRoot = smoke || !portableData.isEmpty() ? QString{} : TsukiSetup::installedRoot(machine, QCoreApplication::applicationDirPath());
+  QSettings setupPreferences(portableData.isEmpty()
+                                 ? QStringLiteral("HKEY_CURRENT_USER\\Software\\Nonary\\Tsuki\\Installer")
+                                 : portableData + "/setup.ini",
+                             portableData.isEmpty() ? QSettings::NativeFormat : QSettings::IniFormat);
   const auto updater = QDir(installRoot).filePath("InstallerUpdates.exe");
-  if (!smoke && args.isEmpty() && !qEnvironmentVariableIsEmpty("ProgramFiles") &&
-      QDir(QCoreApplication::applicationDirPath()) == QDir(installRoot + "/UI") && QFileInfo::exists(updater))
+  if (!installRoot.isEmpty() && args.isEmpty() && QFileInfo::exists(updater))
     QProcess::startDetached(updater, {"/watch", QString::number(QCoreApplication::applicationPid())}, installRoot);
 #endif
 #ifdef Q_OS_MACOS
@@ -276,6 +290,12 @@ int main(int argc, char **argv) {
     Q_CLEANUP_RESOURCE(ui);
   }
   CoreUpdates coreUpdates(launcherBackendPath());
+  const auto startUpdates = [&] {
+#ifdef Q_OS_WIN
+    if (!installRoot.isEmpty() || !portableData.isEmpty()) return TsukiSetup::start(coreUpdates, setupPreferences);
+#endif
+    coreUpdates.start();
+  };
   QNetworkAccessManager releaseNetwork;
   const auto cpu = QSysInfo::buildCpuArchitecture();
   const auto arch = cpu == "x86_64" ? QStringLiteral("x64")
@@ -344,7 +364,7 @@ int main(int argc, char **argv) {
         });
         window.present();
         updates.start();
-        coreUpdates.start();
+        startUpdates();
         const int result = runLauncher(a, c, launcherBackendPath(), smoke);
         c.setLauncherBinding({});
         if (!recover && !window.failed()) return result;
@@ -389,6 +409,9 @@ int main(int argc, char **argv) {
   });
   QQmlApplicationEngine e;
   e.rootContext()->setContextProperty("coreUpdater", &coreUpdates);
+#ifdef Q_OS_WIN
+  e.rootContext()->setContextProperty("installedTsuki", !installRoot.isEmpty());
+#endif
   e.rootContext()->setContextProperty("artwork", &artwork);
   e.rootContext()->setContextProperty("discovery", &discovery);
   e.rootContext()->setContextProperty("backend", &c);
@@ -428,7 +451,7 @@ int main(int argc, char **argv) {
       a.exit(ran && result.toBool() ? 0 : 2);
     });
   if (!smoke) {
-    coreUpdates.start();
+    startUpdates();
     updates.start();
     if (!settingsSection.isEmpty())
       QMetaObject::invokeMethod(a.launcher, "openBuiltInSettings", Qt::QueuedConnection,

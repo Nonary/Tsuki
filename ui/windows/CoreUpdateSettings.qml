@@ -61,7 +61,10 @@ ColumnLayout {
         editorFocusStop: true
         settingsNavigation: root.settingsNavigation
         visible: !!root.report.channel
-        labelItem: ConsoleText { text: qsTr("Module update channel") }
+        labelItem: ConsoleText {
+            text: typeof installedTsuki !== "undefined" && installedTsuki
+                ? qsTr("Tsuki and module update channel") : qsTr("Module update channel")
+        }
         description: qsTr("Each channel keeps its own selected versions and rollback history. Changes apply the next time each module starts.")
         editor: AutoResizingComboBox {
             id: channel

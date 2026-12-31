@@ -87,8 +87,9 @@ namespace StreamSetup {
 
     internal sealed class Installed {
         internal string Code, Package, Hash;
+        internal string Root = Plan.DefaultRoot;
         internal Version Version;
-        internal bool Desktop, Lan, Drivers;
+        internal bool Desktop, Lan;
         internal static Installed Find() {
             Installed found = null;
             for (uint i = 0; ; ++i) {
@@ -104,43 +105,59 @@ namespace StreamSetup {
                     "Windows reports more than one installation. Check Installed apps before continuing.");
                 string location = Msi.Info(code, "InstallLocation");
                 string key = @"HKEY_LOCAL_MACHINE\" + Product.Key;
+                var folder = Registry.GetValue(key,"InstallFolder",null) as string;
+                if (!String.IsNullOrEmpty(folder)) {
+                    if (!String.IsNullOrEmpty(location) && !InstallFolder.Same(InstallFolder.Normalize(folder),InstallFolder.Normalize(location)))
+                        throw new IOException("Windows reports conflicting installation folders. Check Installed apps.");
+                    location = folder;
+                }
                 found = new Installed {
+                    Root = string.IsNullOrEmpty(location) ? Plan.DefaultRoot : InstallFolder.Normalize(location),
                     Code = code, Version = new Version(machineVersion), Package = Msi.Info(code,"PackageCode"),
                     Hash = Registry.GetValue(key,"SourceSHA256",null) as string,
-                    Drivers = Product.Host && (Registry.GetValue(key,"Drivers","1") as string) == "1",
                     Desktop = Msi.Selected(code, "DesktopShortcut"),
                     Lan = Msi.Selected(code, "LocalNetwork")
                 };
-                if (!string.IsNullOrWhiteSpace(location) && !string.Equals(location.TrimEnd('\\'), Plan.Root, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidOperationException("The registered folder is unexpected. Check Installed apps before continuing.");
             }
             return found;
         }
         internal static bool Same(Installed a, Installed b) {
             if (a == null || b == null) return a == b;
-            return a.Code == b.Code && a.Version == b.Version && a.Package == b.Package;
+            return InstallFolder.Same(a.Root,b.Root) && a.Code == b.Code && a.Version == b.Version && a.Package == b.Package;
         }
         internal static bool Unchanged(Installed a, Installed b) {
             return Same(a,b) && (a == null || (a.Desktop == b.Desktop && a.Lan == b.Lan &&
-                a.Hash == b.Hash && a.Drivers == b.Drivers));
+                a.Hash == b.Hash));
         }
     }
 
     internal sealed class Plan {
-        internal static string Root => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Product.Folder);
-        internal static string Target => Path.Combine(Root, Product.Launcher);
+        internal static string DefaultRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Product.Folder);
+        internal bool Portable;
+        string machineRoot = DefaultRoot;
+        string portableRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Tsuki Portable");
+        internal string Root {
+            get { return Portable ? portableRoot : machineRoot; }
+            set { if (Portable) portableRoot = value; else machineRoot = value; }
+        }
+        internal string Target => Path.Combine(Root, Product.Launcher);
         internal const string Safety = "REBOOT=ReallySuppress MSIRESTARTMANAGERCONTROL=Disable MSIDISABLERMRESTART=1";
         internal Installed Installed;
-        internal Operation Action;
-        internal bool Desktop, Lan, Quiet, Drivers, Recovering;
-        internal string Destination;
+        internal Operation MachineAction;
+        internal Operation Action {
+            get { return Portable ? Operation.Install : MachineAction; }
+            set { MachineAction = value; }
+        }
+        internal bool Desktop, Lan, Quiet, Maintenance;
+        internal string Destination, Channel;
+        internal bool Bundled;
+        internal bool? AutomaticUpdates;
         internal string Block;
         internal int BlockCode = 1638;
         internal string SourceHash = Product.Hash;
         internal static Plan For(Installed current) {
             var plan = new Plan { Installed = current, Action = Operation.Install,
-                Desktop = current?.Desktop ?? false, Lan = current?.Lan ?? true,
-                Drivers = Product.Host && (current?.Drivers ?? true) };
+                Root = current?.Root ?? DefaultRoot, Desktop = current?.Desktop ?? true, Lan = current?.Lan ?? true };
             if (current == null) return plan;
             int order = current.Version.CompareTo(new Version(Product.PackageVersion));
             if (order > 0) plan.Block = "A newer version (" + current.Version + ") is installed. Use that version of Setup.";
@@ -165,8 +182,7 @@ namespace StreamSetup {
                 args += " REINSTALL=" + string.Join(",",restore) + " REINSTALLMODE=amusv";
             }
             if (remove.Count > 0) args += " REMOVE=" + string.Join(",",remove);
-            if (Product.Host && Recovering) args += " SETUPRECOVERY=1";
-            if (Product.Host) args += " SETUPDRIVERS=" + (Drivers ? "1" : "0");
+            args += " INSTALLFOLDER=\"" + InstallFolder.Normalize(Root) + "\"";
             return args;
         }
     }
@@ -230,8 +246,7 @@ namespace StreamSetup {
                 using (process) {
                     try {
                         string name = process.ProcessName.ToLowerInvariant();
-                        if (!(Product.Host ? name == "vibeshine-core" || name == "amaterasu" || name == "streaming-host-remote-hdr" :
-                            name == "tsuki" || name == "tsuki-ui-backend")) continue;
+                        if (!(name == "tsuki" || name == "tsuki-ui-backend")) continue;
                         if (process.MainModule.FileName.StartsWith(root + "\\",StringComparison.OrdinalIgnoreCase))
                             return "Close " + Product.DisplayName + " and finish any active streams before continuing.";
                     } catch (InvalidOperationException) { }
@@ -250,7 +265,7 @@ namespace StreamSetup {
 
         // WiX creates/removes the rules within MSI. Never edit policy here.
         // Local policy can disallow exceptions despite a committed install.
-        static bool NetworkRulesMatch() {
+        static bool NetworkRulesMatch(Plan plan) {
             var objects = new Stack<object>();
             try {
                 object policy = Activator.CreateInstance(Type.GetTypeFromProgID("HNetCfg.FwPolicy2",true));
@@ -262,7 +277,7 @@ namespace StreamSetup {
                     var rule = ReadCom(rules,"Item",name);
                     objects.Push(rule);
                     var path = Environment.ExpandEnvironmentVariables((string)ReadCom(rule,"ApplicationName"));
-                    if (!string.Equals(path,Path.Combine(Plan.Root,Product.NetworkProgram),StringComparison.OrdinalIgnoreCase) ||
+                    if (!string.Equals(path,Path.Combine(plan.Root,Product.NetworkProgram),StringComparison.OrdinalIgnoreCase) ||
                         !(bool)ReadCom(rule,"Enabled") || (int)ReadCom(rule,"Action") != 1 ||
                         (int)ReadCom(rule,"Profiles") != 2 || (int)ReadCom(rule,"Direction") != 1 ||
                         (int)ReadCom(rule,"Protocol") != (protocol == "TCP" ? 6 : 17) ||
@@ -279,20 +294,10 @@ namespace StreamSetup {
         }
 
         static void Component(Result result, Plan plan, string networkWarning) {
-            if (Product.Host && (plan.Action == Operation.Uninstall || !plan.Drivers)) {
-                try {
-                    var registered = Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\StreamingHostDisplay","ImagePath",null);
-                    if (registered != null) {
-                        result.Component = ComponentState.Retained;
-                        result.Notice = Result.Join(result.Notice,"The existing display service was left unchanged.");
-                    }
-                } catch (UnauthorizedAccessException) { }
-                  catch (System.Security.SecurityException) { }
-            }
             if (!result.Succeeded) return;
             bool active = plan.Action != Operation.Uninstall && plan.Lan;
             if (active && networkWarning == null) {
-                var rules = Task.Run(NetworkRulesMatch);
+                var rules = Task.Run(() => NetworkRulesMatch(plan));
                 bool verified = false;
                 try { verified = Msi.Selected(Product.ProductCode,"LocalNetwork") && rules.Wait(3000) && rules.Result; }
                 catch (AggregateException) { /* Verification unavailable. Do not override the transaction result. */ }
@@ -325,20 +330,19 @@ namespace StreamSetup {
             var session = new InstallerSession(update, stop);
             int code = session.Run(plan, msi, log);
             bool restored = false;
-            string diagnostic = session.Drivers.Error ?? session.Diagnostic;
+            string diagnostic = session.Diagnostic;
             try {
                 var current = Installed.Find();
                 if (code == 0 || code == 3010 || code == 1641) {
                     if (plan.Action == Operation.Uninstall) {
                         if (current != null) throw new IOException("Windows still lists " + Product.DisplayName + " as installed.");
                     } else {
-                        if (current == null || current.Code != Product.ProductCode || current.Hash != Product.Hash ||
+                        if (current == null || !InstallFolder.Same(current.Root,plan.Root) || current.Code != Product.ProductCode || current.Hash != Product.Hash ||
                             !String.Equals(current.Package,Product.PackageCode,StringComparison.OrdinalIgnoreCase))
                             throw new IOException("Windows did not register the expected build. Check Installed apps.");
-                        if (current.Desktop != plan.Desktop || (!plan.Lan && current.Lan) ||
-                            (Product.Host && current.Drivers != plan.Drivers))
+                        if (current.Desktop != plan.Desktop || (!plan.Lan && current.Lan))
                             throw new IOException("Windows did not apply the requested options. Run Setup again and choose Repair.");
-                        if (code == 0) VerifyFiles(Plan.Root,update,CancellationToken.None);
+                        if (code == 0) VerifyFiles(plan.Root,update,CancellationToken.None);
                     }
                 } else {
                     restored = previous.Restore(plan,current,session.RolledBack,log,update);
@@ -349,7 +353,6 @@ namespace StreamSetup {
             var result = Result.Resolve(plan.Action, code, diagnostic, session.Warning, restored);
             result.Log = log;
             Component(result,plan,session.NetworkWarning);
-            session.Drivers.Apply(result, Product.Host && plan.Drivers && plan.Action != Operation.Uninstall);
             return result;
         }
 
@@ -383,17 +386,29 @@ namespace StreamSetup {
                     if (FileHash(plan.Destination) != Product.Hash) throw new InvalidDataException("The extracted package did not match.");
                     return Result.Resolve(plan.Action,0);
                 }
+                if (plan.Portable) {
+                    InstallFolder.Validate(plan);
+                    temp = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"))).FullName;
+                    package = Path.Combine(temp,"Tsuki.msi");
+                    Extract(package,update,stop);
+                    using (var input = File.OpenRead(package)) {
+                        if (Hash(input) != Product.Hash) throw new IOException("The embedded package is damaged.");
+                        PortableCopy.Create(plan,package,update,stop);
+                    }
+                    return Result.Resolve(Operation.Install,0);
+                }
                 if (plan.Block != null) return Result.Resolve(plan.Action,plan.BlockCode,plan.Block);
                 if (plan.Quiet && !Admin()) return Result.Resolve(plan.Action,740);
                 if (!Installed.Unchanged(plan.Installed,Installed.Find()))
                     return Result.Resolve(plan.Action,1618,"The installation changed. Close and reopen Setup.");
-                if (Directory.Exists(Plan.Root)) {
-                    if ((File.GetAttributes(Plan.Root) & FileAttributes.ReparsePoint) != 0)
-                        throw new IOException("The application folder is a link. Check " + Plan.Root + " before retrying.");
-                    if (plan.Installed == null && Directory.EnumerateFileSystemEntries(Plan.Root).Any())
-                        throw new IOException("Setup will not overwrite an existing folder. Move " + Plan.Root + " to a safe location first.");
+                InstallFolder.Validate(plan);
+                if (Directory.Exists(plan.Root)) {
+                    if ((File.GetAttributes(plan.Root) & FileAttributes.ReparsePoint) != 0)
+                        throw new IOException("The application folder is a link. Check " + plan.Root + " before retrying.");
+                    if (plan.Installed == null && Directory.EnumerateFileSystemEntries(plan.Root).Any())
+                        throw new IOException("Setup will not overwrite an existing folder. Move " + plan.Root + " to a safe location first.");
                 }
-                var active = ActiveApplication(Plan.Root);
+                var active = ActiveApplication(plan.Root);
                 if (active != null) return Result.Resolve(plan.Action,32,active);
                 temp = PrivateFolder();
                 log = Path.Combine(temp,"Setup.log");
@@ -402,7 +417,7 @@ namespace StreamSetup {
                     if (removal.Succeeded) Media.Retire(plan.Installed.Hash);
                     return removal;
                 }
-                if (new DriveInfo(Path.GetPathRoot(Plan.Root)).AvailableFreeSpace < Product.Bytes * 2)
+                if (new DriveInfo(Path.GetPathRoot(plan.Root)).AvailableFreeSpace < Product.Bytes * 2)
                     return Result.Resolve(plan.Action,112);
                 package = Path.Combine(temp,Product.Name + ".msi");
                 Extract(package,update,stop);
@@ -412,8 +427,18 @@ namespace StreamSetup {
                 using (var locked = Media.Publish(package)) {
                     cached = true;
                     result = Transaction(plan,locked.Name,log,update,stop);
+                    if (result.Succeeded) {
+                        cached = false;
+                        try {
+                            if (plan.Channel != null) ReleaseChannel.Queue(plan.Channel);
+                            if (plan.AutomaticUpdates.HasValue)
+                                ReleaseChannel.SetAutomatic(plan.AutomaticUpdates.Value,plan.Channel ?? Evergreen.InitialChannel(plan));
+                        } catch (Exception error) {
+                            if (!result.RestartRequired) result.Status = Status.Attention;
+                            result.Notice = Result.Join(result.Notice,"Review update preferences in Tsuki. " + error.Message);
+                        }
+                    }
                 }
-                if (result.Succeeded) cached = false;
                 if (result.Succeeded && plan.Action == Operation.Upgrade && plan.Installed.Hash != Product.Hash)
                     Media.Retire(plan.Installed.Hash);
                 return result;

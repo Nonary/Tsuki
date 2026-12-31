@@ -1,5 +1,5 @@
 // Run in a separate test executable. No production switch can inject a
-// simulated installation result, redirect the install root or skip a check.
+// simulated installation result, skip a check.
 using System;
 using System.IO;
 using System.Linq;
@@ -24,7 +24,7 @@ namespace StreamSetup {
             if (!yes) throw new Exception(message);
             checks++;
         }
-        static void Render(string name, int width = 650, int height = 500, double scale = 1, bool save = true) {
+        static void Render(string name, int width = 944, int height = 590, double scale = 1, bool save = true) {
             VisualTreeHelper.SetRootDpi(view,new DpiScale(scale,scale));
             view.Measure(new Size(width,height));
             view.Arrange(new Rect(0,0,width,height));
@@ -41,7 +41,7 @@ namespace StreamSetup {
             }
             var scroll = Get<ScrollViewer>("Scroller");
             Require(scroll.ViewportHeight > 64, "No room for content");
-            if (name == "start-small" || name == "options-small")
+            if (name == "portable" || name == "options" || name == "start-small" || name == "start" || name == "all-users")
                 Require(scroll.ScrollableHeight < 1, name + " requires an unnecessary scroll of " + scroll.ScrollableHeight);
             if (save) {
                 var target = new RenderTargetBitmap((int)(width * scale), (int)(height * scale),
@@ -67,7 +67,7 @@ namespace StreamSetup {
         }
 
         static Installed Existing() => new Installed { Code=Product.ProductCode, Version=new Version(Product.PackageVersion),
-            Package=Product.PackageCode, Lan=true, Desktop=true, Drivers=Product.Host };
+            Package=Product.PackageCode, Lan=true, Desktop=true, Root=Plan.DefaultRoot };
 
         const string failure = "Display repair failed: the existing device could not be started. Check the display service and try again.";
         const string retained = "The virtual display driver is already at this version and was retained.";
@@ -166,7 +166,7 @@ namespace StreamSetup {
 
         static void Arguments() {
             string report;
-            var first = Program.Parse(new[]{"/qn","/desktop",Product.Host?"/local":"/lan"},()=>null,out report);
+            var first = Program.Parse(new[]{"/qn","/desktop","/lan"},()=>null,out report);
             Require(first.Desktop && first.Quiet && first.Action == Operation.Install,"CLI defaults");
             var existing = Existing();
             Require(Plan.For(existing).Action == Operation.Repair,"repair detection");
@@ -194,47 +194,12 @@ namespace StreamSetup {
                 try { Program.Parse(bad,()=>null,out report); throw new Exception("Accepted conflicting options"); }
                 catch (ArgumentException) { checks++; }
             }
-            Require(Plan.For(null).Lan && Plan.For(null).Drivers == Product.Host, "First install choices");
+            Require(Plan.For(null).Lan && !Plan.For(null).Portable, "First install choices");
             var personal = Existing();
             personal.Lan = false;
             personal.Desktop = true;
-            personal.Drivers = false;
             var retainedPlan = Program.Parse(new[]{"/quiet","/repair"},()=>personal,out report);
-            Require(!retainedPlan.Lan && retainedPlan.Desktop && !retainedPlan.Drivers, "Repair keeps selections");
-            if (Product.Host) {
-                var defaults = Program.Parse(new[]{"/quiet"},()=>null,out report);
-                Require(defaults.Properties().Contains("SETUPDRIVERS=1") && defaults.Block == null && defaults.Lan && !defaults.Desktop, "Automatic setup");
-                var custom = Program.Parse(new[]{"/quiet","/nodrivers","/local"},()=>null,out report);
-                Require(!custom.Lan && custom.Properties().Contains("SETUPDRIVERS=0"), "Managed setup");
-            }
-            var records = new DriverEvents();
-            var steps = new List<Step>();
-            Require(records.Observe(DriverEvents.Prefix+"USB|Checking|",steps.Add) && !steps.Last().CanCancel && steps.Last().Percent < 0,
-                "Driver checks must not invent progress or allow partial cancellation");
-            records.Observe(DriverEvents.Prefix+"USB|Ready|");
-            records.Observe(DriverEvents.Prefix+"Display|Retained|Kept driver version 1.6.3.0.");
-            records.Observe(DriverEvents.Prefix+"Display|Failed|"+failure);
-            var zero = Result.Resolve(Operation.Repair,0);
-            records.Apply(zero,true);
-            Require(zero.Status==Status.Failed && zero.ExitCode==1603 && zero.Diagnostic==failure &&
-                zero.Notice.Contains("1.6.3.0") && zero.UsbIp=="Ready" && zero.VirtualDisplay=="Failed" &&
-                zero.Component == ComponentState.Retained, "Driver repair failure was masked");
-            var missing=Result.Resolve(Operation.Install,0);
-            new DriverEvents().Apply(missing,true);
-            Require(missing.Status==Status.Attention && missing.UsbIp=="Unverified","Unconfirmed drivers cannot be reported as successful");
-            var unavail=Result.Resolve(Operation.Install,0);
-            var warning=new DriverEvents();
-            warning.Observe(DriverEvents.Prefix+"USB|Unavailable|Check Device Manager.");
-            warning.Observe(DriverEvents.Prefix+"Display|Ready|");
-            warning.Apply(unavail,true);
-            Require(unavail.Status==Status.Attention && unavail.UsbIp=="Unavailable","USB warning lost");
-            var restart=Result.Resolve(Operation.Install,0);
-            var pending=new DriverEvents();
-            pending.Observe(DriverEvents.Prefix+"USB|Retained|Existing controller.");
-            pending.Observe(DriverEvents.Prefix+"Display|RestartRequired|");
-            pending.Apply(restart,true);
-            Require(restart.Status==Status.RestartRequired && restart.RestartRequired && restart.ExitCode==3010,
-                "Driver restart not propagated");
+            Require(!retainedPlan.Lan && retainedPlan.Desktop, "Repair keeps selections");
             var progress = new List<Step>();
             var session = new InstallerSession(progress.Add,CancellationToken.None);
             session.Progress(0,500,0,1); Require(progress.Last().Percent < 0,"Planning progress fabricated");
@@ -257,28 +222,56 @@ namespace StreamSetup {
                 var app = new Application {ShutdownMode=ShutdownMode.OnExplicitShutdown};
                 Arguments();
                 Open(Plan.For(null));
+                {
+                    window.ChooseChannel(new string[0],null,ReleaseChannel.Preview);
+                    Render("channels");
+                    Render("channels-small",420,316,2);
+                    Get<RadioButton>("Stable").IsChecked = true;
+                    Render("stable");
+                    if (Product.Version.Contains("-")) {
+                        window.Bundled();
+                        Require(Get<TextBlock>("ReleaseError").Visibility == Visibility.Visible,"Bundled beta accepted as Stable");
+                        Render("channel-error");
+                    }
+                    Get<RadioButton>("Preview").IsChecked = true;
+                    Require(Get<TextBlock>("ReleaseError").Visibility == Visibility.Collapsed,"Stale channel error");
+                    window.DownloadStep(new Step("Downloading Tsuki",43));
+                    Require(Get<TextBlock>("Percent").Text == "43%" && Get<Button>("Secondary").IsEnabled,"Download progress");
+                    Render("download");
+                    window.DownloadStep(new Step("Verifying the installer…"));
+                    Require(Get<TextBlock>("Percent").Text == "" && Get<ProgressBar>("Bar").IsIndeterminate,"Stale download percentage");
+                    window.ChooseChannel(new string[0],null,ReleaseChannel.Preview);
+                    window.Bundled();
+                    var expanded = Get<System.Windows.Controls.Primitives.ToggleButton>("ShowAdvanced");
+                    var portable = Get<RadioButton>("Portable");
+                    var allUsers = Get<RadioButton>("AllUsers");
+                    Require(Get<StackPanel>("Advanced").Visibility == Visibility.Collapsed,"Advanced must start closed");
+                    Require(allUsers.IsChecked == true && Get<CheckBox>("Desktop").IsChecked == true, "All-users shortcut default");
+                    portable.IsChecked = true;
+                    Require(Get<CheckBox>("Desktop").Visibility == Visibility.Collapsed &&
+                        Get<DockPanel>("AdvancedHeader").Visibility == Visibility.Collapsed,"Portable must avoid system changes");
+                    Render("portable");
+                    Render("portable-small",420,316,2);
+                    window.Secondary();
+                    Require(Get<StackPanel>("Channels").Visibility == Visibility.Visible,"Back lost release page");
+                    window.Bundled();
+                    Require(portable.IsChecked == true && expanded.IsChecked == false,"Back lost mode");
+                    allUsers.IsChecked = true;
+                }
                 Render("start");
+                Render("start-medium",800,510);
                 Render("start-150",650,500,1.5);
                 Render("start-small",420,316,2);
-                window.Options();
+
                 Require(Get<CheckBox>("Network").IsChecked == true, "Private network default");
-                Require(Get<CheckBox>("Drivers").Visibility == (Product.Host ? Visibility.Visible : Visibility.Collapsed), "Driver option scope");
-                if (Product.Host) {
-                    Require(Get<CheckBox>("Drivers").IsChecked == true, "Drivers included by default");
-                    Require(Plan.Root.EndsWith(@"\Amaterasu"), "Wrong application folder");
-                }
                 Require(Get<Button>("Primary").IsEnabled,"Valid options");
+                Get<System.Windows.Controls.Primitives.ToggleButton>("ShowAdvanced").IsChecked = true;
                 Render("options");
                 Render("options-150",652,448,1.5);
                 Render("options-small",420,316,2);
-                window.Primary();
+
                 window.Update(new Step("Preparing Windows Installer"));
                 Render("working");
-                if (Product.Host) {
-                    new DriverEvents().Observe(DriverEvents.Prefix+"Display|Checking|",window.Update);
-                    Require(!Get<Button>("Secondary").IsEnabled && Get<TextBlock>("Percent").Text == "", "Driver phase exposed cancellation or fabricated progress");
-                    Render("drivers");
-                }
                 window.Update(new Step("Installing application files",57));
                 Render("progress");
                 Render("progress-150",652,448,1.5);
@@ -303,19 +296,6 @@ namespace StreamSetup {
                 Require(!Get<Button>("Primary").IsDefault && Get<Button>("Secondary").IsDefault,"Unsafe removal");
                 Render("remove");
                 Regression();
-                if (Product.Host) {
-                    var events = new DriverEvents();
-                    events.Observe(DriverEvents.Prefix+"USB|Ready|");
-                    events.Observe(DriverEvents.Prefix+"Display|Retained|Kept driver version 1.6.3.0.");
-                    events.Observe(DriverEvents.Prefix+"Display|Failed|"+failure);
-                    var error=Result.Resolve(Operation.Repair,0);
-                    events.Apply(error,true);
-                    window.Complete(error);
-                    Require(Get<TextBox>("Details").Text == failure && Get<TextBlock>("Notice").Text.Contains("1.6.3.0"),"Driver details hidden");
-                    Require(Get<Button>("Review").Visibility==Visibility.Visible,"No path to review driver choices");
-                    Render("driver-repair");
-                    File.WriteAllText(Path.Combine(folder,Product.Name+"-driver-repair.json"), Program.Json(error));
-                }
                 var prior = Existing();
                 if (prior.Version > new Version(1,0,0)) {
                     prior.Version = new Version(1,0,0);
@@ -324,6 +304,12 @@ namespace StreamSetup {
                 }
                 prior.Version = new Version(99,0,0);
                 Open(Plan.For(prior));
+                Require(Get<RadioButton>("Portable").IsChecked == true && !Get<RadioButton>("AllUsers").IsEnabled,
+                    "Machine conflict should allow an independent portable copy");
+                Render("portable-only");
+                var blocked = Plan.For(prior);
+                blocked.Maintenance = true;
+                Open(blocked);
                 Render("blocked");
                 Console.WriteLine(Product.Name + ": "+ checks + " UI, CLI and result checks passed");
                 return 0;

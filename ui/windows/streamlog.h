@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QFile>
 #include <QStandardPaths>
+#include <QSettings>
 #include <QUuid>
 
 // Only the stream child is attached. Never log its arguments, stdin, or
@@ -23,6 +24,10 @@ public:
     file.close();
     truncated = false;
     auto base = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+#ifdef Q_OS_WIN
+    if (QSettings::defaultFormat() == QSettings::IniFormat)
+      base = QFileInfo(QSettings().fileName()).absolutePath();
+#endif
     QDir dir(base + "/logs");
     if (base.isEmpty() || !dir.mkpath(".")) return false;
     auto time = QDateTime::currentDateTimeUtc().toString("yyyyMMdd-HHmmss-zzz");
