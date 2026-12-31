@@ -29,6 +29,7 @@ private slots:
     QVERIFY(prompt.busy());
     QVERIFY(prompt.isVisible());
     QCOMPARE(prompt.objectName(), QStringLiteral("viewerConfirmation"));
+    QCOMPARE(prompt.minimumSize(), prompt.size());
     QVERIFY(prompt.width() <= prompt.screen()->availableGeometry().width());
     QVERIFY(prompt.height() <= prompt.screen()->availableGeometry().height());
     bool declined = false;
@@ -43,6 +44,31 @@ private slots:
     QVERIFY(!prompt.isVisible());
   }
 
+  void scaledDisplay() {
+    const auto question = QStringLiteral(
+        "Request from core.session-hooks.controls (image 0123456789abcdef)\n"
+        "Allow this plugin to read and change graph visibility, read requested bitrate, "
+        "V-Sync and VRR mode, use player one's Start+Y to open its menu, receive D-pad, A and B "
+        "actions only while its menu has focus and read plugin settings (video-filter/1 / brightness, "
+        "video-pacing/1 / pacing, video-draw/1 / debanding, video-draw/1 / dithering) during playback?\n"
+        "Remember this approval for this plugin and game.");
+    for (QSize available : {QSize(1280, 720), QSize(683, 384), QSize(640, 360), QSize(480, 320)}) {
+      const auto fit = Isolated::ApprovalLayout::fit(question, available);
+      QVERIFY(fit.size.isValid());
+      QVERIFY(fit.pixels >= 14 && fit.pixels <= 18);
+      if (available.width() == 1280) QCOMPARE(fit.pixels, 18);
+      QVERIFY(fit.size.width() + 32 <= available.width());
+      QVERIFY(fit.size.height() + 44 <= available.height());
+      QFont font;
+      font.setPixelSize(fit.pixels);
+      const QRect area = fit.textArea(fit.size);
+      QVERIFY(area.bottom() < fit.size.height() - fit.margin - 44);
+      QVERIFY(area.contains(QFontMetrics(font).boundingRect(area, fit.flags, question)));
+    }
+    QVERIFY(!Isolated::ApprovalLayout::fit(question, {320, 240}).size.isValid());
+    QVERIFY(!Isolated::ApprovalLayout::fit(QString(4096, 'x'), {640, 360}).size.isValid());
+  }
+
   void dismissedOrClippedCannotApprove() {
     Isolated::Confirmation prompt(nullptr);
     int decisions = 0;
@@ -51,7 +77,8 @@ private slots:
     prompt.dismiss();
     QVERIFY(!prompt.busy());
     QCOMPARE(decisions, 0);
-    prompt.askViewer(QString(4096, 'x'), [&](bool accepted) {
+    // Force overflow even on a tall display with narrow glyphs.
+    prompt.askViewer(QStringLiteral("Request\n").repeated(512), [&](bool accepted) {
       QVERIFY(!accepted);
       ++decisions;
     });
