@@ -121,6 +121,15 @@ session-owned gamepad plugin see [Windows media](../../docs/windows-media.md).
 
 ### While streaming
 
+Before starting a game, press **Ctrl+Alt+Shift+I** in the launcher or
+**Start+Back+X** (the left face button on Xbox) on a connected controller.
+Tsuki shows the active controllers in player order, with the battery,
+connection and model information the driver provides. Choose a controller
+and press **A** or **Enter** to feel a short vibration if supported.
+**B** or **Esc** closes the list. This uses the bundled SDL3 input adapter.
+The list stays in Tsuki's window. Checking a battery or identifying a pad
+does not grant a scene or a plugin access to it.
+
 Press **Ctrl+Alt+Shift+I** in the viewer, or hold **Start+Back+X** on
 player one's controller when no menu has focus. Release the buttons. Tsuki
 opens **Stream controls** in a separate launcher window.

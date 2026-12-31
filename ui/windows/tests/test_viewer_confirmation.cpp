@@ -1,5 +1,6 @@
 #include "../confirmation.h"
 #include "../streamcontrols.h"
+#include "../launchercontrollers.h"
 #include <QtTest>
 
 // The launcher is hidden while playback owns its own window. Test the real
@@ -8,6 +9,103 @@ class ViewerConfirmationTest : public QObject {
   Q_OBJECT
 
 private slots:
+  void launcherControllers() {
+#ifdef LAUNCHER_SDL_GAMEPAD
+    using namespace StreamingQt::LauncherInput;
+    struct Output { int on = 0, off = 0; } output;
+    PadDevices source;
+    SDL_VirtualJoystickDesc desc;
+    SDL_INIT_INTERFACE(&desc);
+    desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+    desc.nbuttons = 4;
+    desc.button_mask = (1u << SDL_GAMEPAD_BUTTON_SOUTH) | (1u << SDL_GAMEPAD_BUTTON_WEST) |
+                       (1u << SDL_GAMEPAD_BUTTON_BACK) | (1u << SDL_GAMEPAD_BUTTON_START);
+    desc.name = "Test gamepad";
+    desc.userdata = &output;
+    desc.Rumble = [](void *data, Uint16 low, Uint16 high) {
+      auto *motors = static_cast<Output *>(data);
+      if (low || high) ++motors->on;
+      else ++motors->off;
+      return true;
+    };
+    const auto id = SDL_AttachVirtualJoystick(&desc);
+    QVERIFY(id);
+    bool hidden = false;
+    auto visible = [&] {
+      QVector<Sample> samples;
+      for (const auto &sample : source.samples())
+        if (sample.id == id && !hidden) samples.append(sample);
+      return samples;
+    };
+    QWindow launcher;
+    launcher.resize(320, 180);
+    Isolated::LauncherControllers info(&launcher, source, visible);
+    launcher.show();
+    launcher.requestActivate();
+    QTRY_VERIFY(launcher.isActive());
+    auto shortcut = [&] {
+      QTest::keyClick(&launcher, Qt::Key_I, Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier);
+    };
+    const auto takeFocus = [&] {
+      launcher.requestActivate();
+      QTRY_COMPARE(QGuiApplication::focusWindow(), &launcher);
+    };
+    const auto panel = [&]() -> QWindow * {
+      auto *focus = QGuiApplication::focusWindow();
+      return info.owns(focus) && focus->isVisible() ? focus : nullptr;
+    };
+    auto tick = [&] { return info.update(QGuiApplication::focusWindow(), visible(), true); };
+    QVERIFY(!tick());
+    launcher.setProperty("sessionOwnsInput", true);
+    shortcut();
+    QVERIFY(!panel());
+    launcher.setProperty("sessionOwnsInput", false);
+    shortcut();
+    QTRY_VERIFY(panel() && panel()->isVisible());
+    QVERIFY(!tick());
+    QCOMPARE(panel()->transientParent(), &launcher);
+    QCOMPARE(output.on, 0);
+    QTest::keyClick(panel(), Qt::Key_Return);
+    QCOMPARE(output.on, 1);
+    QVERIFY(panel());
+    auto *dialog = panel();
+    QTest::keyClick(dialog, Qt::Key_Escape);
+    QTRY_VERIFY(!dialog->isVisible());
+    QVERIFY(output.off > 0);
+    takeFocus();
+
+    auto *joystick = SDL_GetGamepadJoystick(SDL_GetGamepadFromID(id));
+    QVERIFY(joystick);
+    for (int button : {1, 2, 3}) QVERIFY(SDL_SetJoystickVirtualButton(joystick, button, true));
+    QVERIFY(tick());
+    QTRY_VERIFY(panel());
+    hidden = true;
+    QVERIFY(tick());
+    QTRY_VERIFY(!dialog->isVisible());
+    takeFocus();
+    QVERIFY(!tick()); // Remaining held input cannot reopen a closed list.
+    hidden = false;
+    QVERIFY(!tick());
+    shortcut();
+    QTRY_VERIFY(panel());
+    launcher.setProperty("sessionOwnsInput", true);
+    QVERIFY(tick());
+    QTRY_VERIFY(!dialog->isVisible());
+    launcher.setProperty("sessionOwnsInput", false);
+    takeFocus();
+    shortcut();
+    QTRY_VERIFY(panel());
+    QVERIFY(SDL_DetachVirtualJoystick(id));
+    QTest::keyClick(panel(), Qt::Key_Return);
+    QCOMPARE(output.on, 1);
+    QVERIFY(tick());
+    QTRY_VERIFY(!dialog->isVisible());
+    source.releaseForPlayback();
+#else
+    QSKIP("Requires SDL3");
+#endif
+  }
+
   void liveSelection() {
     using Item = StreamingQt::ViewerControl;
     Isolated::StreamControls panel;

@@ -26,6 +26,7 @@ using StreamingQt::CoreUpdates;
 #include <QWindow>
 #include <memory>
 #include "launcherbroker.h"
+#include "launchercontrollers.h"
 #include "viewerhost.h"
 #if defined(Q_OS_LINUX) || defined(TSUKI_ISOLATED_WINDOWS_LAUNCHER)
 #include "isolated/scene.h"
@@ -60,6 +61,10 @@ static int runLauncher(LauncherApplication &a, Client &c, const QString &backend
       qWarning("Using bundled launcher input mapping");
   }
   QTimer pad;
+  Isolated::LauncherControllers inspection(a.launcher, devices, [&] {
+    if (a.property("controllerPolicyChanged").toBool()) return QVector<StreamingQt::LauncherInput::Sample>{};
+    return order.filter(devices.samples());
+  });
 
   QObject::connect(&pad, &QTimer::timeout, [&] {
     auto *focus = a.focusWindow();
@@ -69,10 +74,10 @@ static int runLauncher(LauncherApplication &a, Client &c, const QString &backend
       window = focus;
     // Only a native viewer window can acquire the controller during
     // playback. A scene-provided object name never authorizes input.
-    const bool viewerWindow = focus &&
+    const bool viewerWindow = focus && !inspection.owns(focus) &&
         ((qobject_cast<Isolated::Confirmation *>(focus) && focus->objectName() == "viewerConfirmation") ||
          qobject_cast<Isolated::StreamControls *>(focus));
-    if (viewerWindow) window = focus;
+    if (viewerWindow || inspection.owns(focus)) window = focus;
     const bool enabled = window && focus == window && window->isActive() &&
                          window->isVisible() && a.launcher &&
                          (viewerWindow || !a.launcher->property("sessionOwnsInput").toBool());
@@ -88,12 +93,17 @@ static int runLauncher(LauncherApplication &a, Client &c, const QString &backend
       if (topology.changed(raw)) c.controllerTopologyChanged();
       samples = order.filter(raw);
     }
+    if (inspection.update(focus, samples, enabled)) {
+      router.update(nullptr, {}, false);
+      return;
+    }
     // Suspending polling (e.g. during playback) isn't a disconnect.
     if (enabled && window->property("gamepadConnected").toBool() != !samples.isEmpty())
       window->setProperty("gamepadConnected", !samples.isEmpty());
     router.update(window, samples, enabled, devices.action());
   });
   QObject::connect(&c, &Client::streamConnected, &pad, [&] {
+    inspection.dismiss();
     devices.releaseForPlayback();
     router.update(a.launcher, {}, false);
   });

@@ -6,6 +6,7 @@
 #include <QRasterWindow>
 #include <QScreen>
 #include <QWheelEvent>
+#include <functional>
 #include <utility>
 
 namespace Isolated {
@@ -16,6 +17,8 @@ class StreamControls final : public QRasterWindow {
   Q_OBJECT
   QList<StreamingQt::ViewerControl> rows;
   StreamingQt::ViewerHost::Selection answer;
+  std::function<bool(int)> identify;
+  QString feedback;
   int selected = 0, offset = 0, first = 0;
 
   bool deviceList() const {
@@ -40,6 +43,7 @@ class StreamControls final : public QRasterWindow {
   }
   void pick(int index) {
     if (rows.isEmpty()) return;
+    feedback.clear();
     selected = qBound(0, index, int(rows.size()) - 1);
     offset = rows.at(selected).selected;
     keepVisible();
@@ -52,10 +56,19 @@ class StreamControls final : public QRasterWindow {
   }
   void finish(bool proceed) {
     if (!answer) return;
-    if (proceed && (!isVisible() || !isActive() || !rows.at(selected).allows(offset))) return;
+    if (proceed) {
+      if (!isVisible() || !isActive()) return;
+      if (identify) {
+        if (rows.at(selected).identify) {
+          feedback = identify(selected) ? tr("Sent a short vibration") : tr("Could not vibrate this controller");
+          update();
+        }
+        return;
+      }
+      if (!rows.at(selected).allows(offset)) return;
+    }
     auto reply = std::exchange(answer, {});
-    rows.clear();
-    hide();
+    dismiss();
     reply(proceed ? selected : -1, offset);
   }
   void resizeEvent(QResizeEvent *event) override {
@@ -85,7 +98,8 @@ class StreamControls final : public QRasterWindow {
          tr("%1 of %2").arg(selected + 1).arg(rows.size()), dim, 14, false, Qt::AlignRight);
     if (top() > 45)
       text({margin(), 36, width() - margin() * 2, 23},
-           item.owner.isEmpty() ? tr("Current game") : item.owner, dim, stacked() ? 13 : 14);
+           !feedback.isEmpty() ? feedback : item.owner.isEmpty() ? tr("Current game") : item.owner,
+           dim, stacked() ? 13 : 14);
     for (int i = first; i < rows.size() && i < first + count(); ++i) {
       const bool current = selected == i;
       const auto &row = rows.at(i);
@@ -106,7 +120,8 @@ class StreamControls final : public QRasterWindow {
       }
       const auto choices = stacked() ? rect.adjusted(0, rect.height() / 2, 0, 0)
                                      : rect.adjusted(rect.width() - right, 0, 0, 0);
-      text(choices.adjusted(30, 0, -30, 0), row.value(value),
+      const int inset = identify ? 8 : 30;
+      text(choices.adjusted(inset, 0, -inset, 0), row.value(value),
            current ? accent : dim, pixels, current, Qt::AlignCenter);
       if (current) {
         if (value > 0)
@@ -115,10 +130,11 @@ class StreamControls final : public QRasterWindow {
           text(choices.adjusted(0, 0, -10, 0), QStringLiteral("›"), white, 24, false, Qt::AlignRight);
       }
     }
-    const auto action = item.kind == StreamingQt::ViewerControl::Controllers ? tr("Open") : tr("Review change");
+    const auto action = identify ? (item.identify ? tr("Identify") : tr("No vibration"))
+                       : item.kind == StreamingQt::ViewerControl::Controllers ? tr("Open") : tr("Review change");
     for (bool apply : {false, true}) {
       const auto rect = button(apply);
-      const bool ready = apply && item.allows(offset);
+      const bool ready = apply && (identify ? item.identify : item.allows(offset));
       p.setPen(Qt::NoPen);
       p.setBrush(ready ? accent : QColor("#35465a"));
       p.drawRoundedRect(rect, 6, 6);
@@ -197,8 +213,23 @@ public:
     update();
     requestActivate();
   }
+  // The local controller list has one direct, repeatable action. It never
+  // creates a command for the paired viewer or the launcher scene.
+  void inspect(QList<StreamingQt::ViewerControl> controls, std::function<bool(int)> pulse) {
+    if (answer || !pulse) return;
+    identify = std::move(pulse);
+    choose(std::move(controls), [](int, int) {});
+    if (!answer) identify = {};
+  }
+  void refreshInspection(QList<StreamingQt::ViewerControl> controls) {
+    if (!identify || controls.size() != rows.size()) return;
+    rows = std::move(controls);
+    pick(selected);
+  }
   void dismiss() {
     answer = {};
+    identify = {};
+    feedback.clear();
     rows.clear();
     hide();
   }
