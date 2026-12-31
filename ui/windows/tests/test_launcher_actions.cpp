@@ -550,7 +550,7 @@ class LauncherActionTest {
     std::puts("Verified original identity, filtered shelf, original titles, alias and game 42 in both provider roles");
     // Remove only the private fixture copy while keeping the approved
     // deployment and library unchanged. Do not load or substitute anything.
-    const auto image = dir.filePath("view.worker"), missing = dir.filePath("view.off");
+    const auto image = dir.filePath("second/view.worker"), missing = dir.filePath("second/view.off");
     REQUIRE(QFile::rename(image, missing));
     display.clear();
     spin(1100);
@@ -745,7 +745,8 @@ public:
       REQUIRE_EQ(qEnvironmentVariable("XDG_DATA_HOME"), home + "/data");
       REQUIRE_EQ(QGuiApplication::platformName(), "offscreen");
       REQUIRE(client.configureLibraryView({dir.filePath("review.json"),
-              QString::fromLatin1(read(dir.filePath("receipt"))), ep, "61", "43", "42", "44"}));
+              QString::fromLatin1(read(dir.filePath("receipt"))), "and", dir.filePath("second/review.json"),
+              QString::fromLatin1(read(dir.filePath("second/receipt"))), ep, "61", "43", "42", "44"}));
     }
     if (!restart) client.rememberPc(ep, "Sample PC");
     REQUIRE(client.savedPcs().contains(ep));

@@ -138,7 +138,7 @@ static int frame(int first) {
 enum Event { ADVANCE, REPLY, DONE, PAIRED, MISMATCH, CONFIGURED, DECLINED,
              BANDWIDTH, MEASURED, EXPIRED, SAVED, EDITED, HOTPLUG, SCAN_DONE,
              ARTWORK, LIVE, PROBING, STOPPED_PROBE, DECODER_BACK };
-static int pending, snapshot, network_message, probed, operation_reply, started, public_fields;
+static int pending, snapshot, network_result, network_message, probed, operation_reply, started, public_fields;
 static int unavailable, page_version, navigation;
 static int topology, inherited, candidates, covers, cover_session, stream_state, stopping;
 static char cover_png[4096];
@@ -255,9 +255,13 @@ static int event(enum Event wanted) {
                     contains("\"fields\":{\"Hint\":[\"one\",\"two\"]}") &&
                     contains("\"overflow\":[\"LongList\"]")) public_fields = 1;
             }
+            if (contains("\"op\":\"connectivityResult/1\"")) {
+                if (++network_result != 1 || !contains("\"status\":\"inconclusive\"") ||
+                    !contains("\"blocked\":[]")) return 0;
+            }
             if (contains("\"op\":\"message\"") &&
                 contains("Test infrastructure unreachable; the result is inconclusive."))
-                network_message = 1;
+                network_message = network_result == 1;
             if (contains("\"op\":\"message\"") &&
                 contains("Unverified PC response. Game running. Reports paired.")) probed = 1;
             if (contains("\"op\":\"operationReply\"") && contains("\"status\":409") &&
@@ -359,7 +363,7 @@ static int connectivity(void) {
     if (!RUN("test-network", "192.0.2.5", "[]") || !FINISHED("false") ||
         !RUN("test-network", HOST, "[\"192.0.2.5\"]") || !FINISHED("false")) return 71;
     if (!ADVANCE_REVIEW() || !RUN("test-network", HOST, "[]") || !FINISHED("true") ||
-        !network_message) return 72;
+        !network_message || network_result != 1) return 72;
     if (!RUN("test-network", HOST, "[]") || !FINISHED("false")) return 73;
     return 0;
 }
@@ -560,6 +564,11 @@ static int manager(void) {
         !SEND("{\"kind\":\"rpc\",\"body\":{\"op\":\"showSettings/1\",\"page\":\"core.unknown\"}}") ||
         !SEND("{\"kind\":\"rpc\",\"body\":{\"op\":\"showSettings/1\",\"page\":\"" PEER "\"}}") ||
         !ADVANCE_REVIEW()) return 113;
+    if (!SEND("{\"kind\":\"rpc\",\"body\":{\"op\":\"builtInSettings/1\",\"plugins\":false,\"action\":\"install\"}}") ||
+        !SEND("{\"kind\":\"rpc\",\"body\":{\"op\":\"builtInSettings/1\",\"plugins\":\"yes\"}}") ||
+        !SEND("{\"kind\":\"rpc\",\"body\":{\"op\":\"builtInSettings/1\",\"plugins\":true}}") ||
+        !SEND("{\"kind\":\"rpc\",\"body\":{\"op\":\"builtInSettings/1\",\"plugins\":false}}") ||
+        !ADVANCE_REVIEW()) return 131;
     return 0;
 }
 

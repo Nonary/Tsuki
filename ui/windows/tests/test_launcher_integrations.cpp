@@ -6,6 +6,7 @@ using StreamingQt::CoreUpdates;
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
+#include <QScopedValueRollback>
 #include <QtTest>
 #include <cstdio>
 
@@ -84,8 +85,8 @@ private slots:
     QVERIFY(settings.isValid());
     QCoreApplication::setOrganizationName("Tsuki-tests");
     QSettings::setDefaultFormat(QSettings::IniFormat);
-    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
-                       settings.path());
+    for (auto scope : {QSettings::UserScope, QSettings::SystemScope})
+      QSettings::setPath(QSettings::IniFormat, scope, settings.path());
   }
   void init() { QSettings().clear(); }
 
@@ -127,6 +128,90 @@ private slots:
     QVERIFY(saved.activeCoreSandbox());
     saved.setSandboxCorePlugins(true);
     QVERIFY(saved.sandboxCorePlugins());
+  }
+
+  void explicitPluginPermissions() {
+    QQmlEngine engine;
+    LauncherPreferences prefs(engine);
+    QSettings profile;
+    profile.setFallbacksEnabled(false);
+    const auto guest = "launcher/v1/pluginGuestAdmin";
+    const auto gpu = "launcher/v1/pluginGpu";
+    const auto draw = "launcher/v1/drawGpu";
+    const auto pci = QStringLiteral("0000:00:02.0");
+#ifdef Q_OS_WIN
+    const auto assignment = QStringLiteral("core.video-draw.panel=hardware");
+#else
+    const auto assignment = QStringLiteral("core.video-draw.panel=") + pci;
+#endif
+    // Inspect the exact environment that would be sent to a child, without
+    // creating a guest namespace, opening a device or starting a process.
+#if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
+    QScopedValueRollback<bool> ready(localFilterWorkersReady, true);
+    auto workerEnvironment = [] {
+      QProcess process;
+      configurePluginWorker(process, true);
+      return process.processEnvironment();
+    };
+#endif
+    QSettings inherited(QSettings::IniFormat, QSettings::UserScope, profile.organizationName());
+    inherited.setValue(coreSandboxKey, false);
+    inherited.setValue(guest, true);
+    inherited.setValue(gpu, pci);
+    inherited.setValue(draw, assignment);
+    QVERIFY(QSettings().value(guest).toBool());
+    QVERIFY(prefs.sandboxCorePlugins());
+    QVERIFY(!prefs.pluginGuestAdmin());
+    QVERIFY(prefs.pluginGpu().isEmpty());
+    QVERIFY(prefs.drawGpu().isEmpty());
+#if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
+    QVERIFY(!workerEnvironment().contains("STREAMING_DRAW_GPU"));
+#endif
+#ifdef Q_OS_LINUX
+    QVERIFY(!workerEnvironment().contains("STREAMING_PLUGIN_GPU"));
+#endif
+
+    profile.setValue(coreSandboxKey, QByteArray("false"));
+    profile.setValue(gpu, pci.toUtf8());
+    profile.setValue(draw, assignment.toUtf8());
+    QVERIFY(prefs.sandboxCorePlugins());
+    QVERIFY(prefs.pluginGpu().isEmpty());
+    QVERIFY(prefs.drawGpu().isEmpty());
+#if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
+    QVERIFY(!workerEnvironment().contains("STREAMING_DRAW_GPU"));
+#endif
+#ifdef Q_OS_LINUX
+    QVERIFY(!workerEnvironment().contains("STREAMING_PLUGIN_GPU"));
+#endif
+    for (const auto &bad : QVariantList{1, "1", "yes", "TRUE", "true ", QByteArray("true")}) {
+      profile.setValue(guest, bad);
+      QVERIFY(!prefs.pluginGuestAdmin());
+    }
+    profile.setValue(coreSandboxKey, QStringLiteral("false"));
+    profile.setValue(guest, QStringLiteral("true"));
+    profile.setValue(gpu, pci);
+    profile.setValue(draw, assignment);
+    QVERIFY(!prefs.sandboxCorePlugins());
+    QVERIFY(prefs.pluginGuestAdmin());
+    QCOMPARE(prefs.pluginGpu(), pci);
+#if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
+    QCOMPARE(prefs.drawGpu(), assignment);
+    QCOMPARE(workerEnvironment().value("STREAMING_DRAW_GPU"), assignment);
+#endif
+#ifdef Q_OS_LINUX
+    QCOMPARE(workerEnvironment().value("STREAMING_PLUGIN_GPU"), pci);
+    QVERIFY(!workerEnvironment().contains("STREAMING_PLUGIN_GUEST_ADMIN"));
+#endif
+    prefs.setPluginGuestAdmin(false);
+    QVERIFY(!prefs.pluginGuestAdmin());
+    prefs.setPluginGuestAdmin(true);
+    QVERIFY(prefs.pluginGuestAdmin());
+    LauncherPreferences isolated(engine, {}, LauncherDefaults::load(), true);
+    QVERIFY(isolated.sandboxCorePlugins());
+    QVERIFY(!isolated.pluginGuestAdmin());
+    QVERIFY(isolated.pluginGpu().isEmpty());
+    QVERIFY(isolated.drawGpu().isEmpty());
+    inherited.remove("launcher");
   }
 
   void languageAndWindowPreferences() {

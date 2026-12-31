@@ -112,12 +112,12 @@ public:
     emit displayModeChanged();
   }
   bool testMode() const { return value("testMode", false).toBool(); }
-  bool sandboxCorePlugins() const { return isolated || savedCoreSandbox(settings); }
+  bool sandboxCorePlugins() const { return isolated || savedCoreSandbox(permissions); }
   bool activeCoreSandbox() const { return isolated || coreSandboxActive(); }
   void setSandboxCorePlugins(bool enabled) {
     if (isolated || sandboxCorePlugins() == enabled) return;
-    settings.setValue(coreSandboxKey, enabled);
-    settings.sync();
+    permissions.setValue(coreSandboxKey, enabled);
+    permissions.sync();
     emit sandboxCorePluginsChanged();
   }
   QStringList pluginGpus() const {
@@ -133,10 +133,10 @@ public:
 #endif
     return result;
   }
-  QString pluginGpu() const { return isolated ? QString{} : settings.value("launcher/v1/pluginGpu").toString(); }
+  QString pluginGpu() const { return isolated ? QString{} : permissions.text("launcher/v1/pluginGpu"); }
   QString drawGpu() const {
     if (isolated) return {};
-    const auto saved = settings.value("launcher/v1/drawGpu").toString();
+    const auto saved = permissions.text("launcher/v1/drawGpu");
     return validDrawGpuAssignments(saved) ? saved : QString{};
   }
   void setDrawGpu(const QString &choice) {
@@ -151,8 +151,8 @@ public:
     const auto existing = saved.split(',');
     for (const auto &entry : choice.split(',', Qt::SkipEmptyParts))
       if (!existing.contains(entry) && !devices.contains(entry.section('=', 1))) return;
-    settings.setValue("launcher/v1/drawGpu", choice);
-    settings.sync();
+    permissions.setValue("launcher/v1/drawGpu", choice);
+    permissions.sync();
     emit drawGpuChanged();
   }
   Q_INVOKABLE QString pluginGpuLabel(const QString &pci) const {
@@ -171,15 +171,15 @@ public:
   }
   void setPluginGpu(const QString &pci) {
     if (isolated || pci == pluginGpu() || (!pci.isEmpty() && !pluginGpus().contains(pci))) return;
-    settings.setValue("launcher/v1/pluginGpu", pci);
-    settings.sync();
+    permissions.setValue("launcher/v1/pluginGpu", pci);
+    permissions.sync();
     emit pluginGpuChanged();
   }
-  bool pluginGuestAdmin() const { return !isolated && settings.value("launcher/v1/pluginGuestAdmin", false).toBool(); }
+  bool pluginGuestAdmin() const { return !isolated && savedPluginGuestAdmin(permissions); }
   void setPluginGuestAdmin(bool value) {
     if (isolated || value == pluginGuestAdmin()) return;
-    settings.setValue("launcher/v1/pluginGuestAdmin", value);
-    settings.sync();
+    permissions.setValue(pluginGuestAdminKey, value);
+    permissions.sync();
     emit pluginGuestAdminChanged();
   }
   void setTestMode(bool enabled) {
@@ -254,6 +254,7 @@ private:
   const bool isolated;
   QVariantMap sceneData;
   QSettings settings;
+  StreamingQt::PermissionSettings permissions;
   QJsonObject catalogs;
   std::optional<QVariantList> sceneRates;
   std::unique_ptr<LauncherCatalog> translator;

@@ -6,7 +6,7 @@ These are [package bindings](core-plugins.md). No new package is selected by def
 
 ## Optional library display contributor
 
-Tsuki can ask one reviewed SDK worker for aliases, shelf order and filtering
+Tsuki can ask up to eight reviewed SDK workers for aliases, shelf order and filtering
 on a selected group of games. The operator selects this separately for each
 launcher process. No worker is selected by default. Build and inspect the
 [SDK example](../sdk/groups/README.md#one-approved-application-call) with
@@ -16,6 +16,14 @@ the exact title selection before using the displayed receipt.
 ```sh
 tsuki-launcher --library-view /absolute/path/to/review.json APPROVED_RECEIPT ENDPOINT HOST_ID_HEX APP_ID [APP_ID ...]
 ```
+
+To add another independently approved contributor, insert
+`and /absolute/path/to/second.json SECOND_RECEIPT` before the endpoint.
+Each receives only the selected original titles and numbered slots. The
+first changed title and the first nonzero order win independently in the
+order listed. Any contributor can suggest hiding a row. A failed review,
+worker failure or invalid result discards the entire set of suggestions.
+The companion must support this syntax too.
 
 Use the Qt launcher executable (`UI\Tsuki.exe` on Windows). Replace the
 placeholders with values from the paired library. The host identity is

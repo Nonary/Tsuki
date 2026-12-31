@@ -137,9 +137,10 @@ int main(int argc, char **argv) {
   const auto commandLine = a.arguments().mid(1);
 
   Discovery discovery(launcherBackendPath());
-  Client c;
-#if defined(Q_OS_LINUX) || defined(TSUKI_ISOLATED_WINDOWS_LAUNCHER)
+  // The built-in launcher also owns viewer consent. This trusted prompt
+  // does not depend on a separate process for third-party QML scenes.
   Isolated::Confirmation streamPrompt(nullptr);
+  Client c;
   c.installViewerHost({
       [&streamPrompt](const QString &text, StreamingQt::ViewerHost::Decision reply) {
         streamPrompt.askViewer(text, std::move(reply));
@@ -149,7 +150,6 @@ int main(int argc, char **argv) {
         const auto settings = StreamingQt::StreamSettings::merged(c.gamePatch(endpoint, app), patch);
         return c.saveStreamPatch(endpoint, settings, app);
       }, true});
-#endif
   if (smoke)
     c.setAutoDiscovery(false);
   if (commandLine.size() == 2 && commandLine.first() == "--test-artwork") {
@@ -220,7 +220,7 @@ int main(int argc, char **argv) {
 #if defined(Q_OS_LINUX) || defined(TSUKI_ISOLATED_WINDOWS_LAUNCHER)
   if (args.value(0) == "--library-view") {
     if (!c.configureLibraryView(args.mid(1))) {
-      qCritical("Usage: --library-view REVIEW RECEIPT ENDPOINT HOST_ID_HEX APP_ID [APP_ID ...]");
+      qCritical("Usage: --library-view REVIEW RECEIPT [and REVIEW RECEIPT]... ENDPOINT HOST_ID_HEX APP_ID [APP_ID ...]");
       return 2;
     }
     args.clear();
@@ -249,7 +249,20 @@ int main(int argc, char **argv) {
       QDir(QCoreApplication::applicationDirPath()) == QDir(installRoot + "/UI") && QFileInfo::exists(updater))
     QProcess::startDetached(updater, {"/watch", QString::number(QCoreApplication::applicationPid())}, installRoot);
 #endif
+#ifdef Q_OS_MACOS
+  // A signed media executable cannot host a downloaded QML scene. Keep the
+  // compiled launcher, including its CLI and service-target properties.
+  if (coreSandboxActive()) {
+    if (isolatedLauncher) {
+      qCritical("This build has no isolated launcher scene worker on macOS");
+      return 2;
+    }
+    builtIn = true;
+  }
+  const auto uiDirectory = QDir(QCoreApplication::applicationDirPath() + "/../Resources/core-plugins");
+#else
   const auto uiDirectory = QDir(QCoreApplication::applicationDirPath() + "/core-plugins");
+#endif
   // The trusted display shell and a native, package-selected scene both
   // occupy qrc:/. Remove the former before registering a native replacement.
   if (!coreSandboxActive() && !builtIn) {

@@ -62,6 +62,7 @@ def test(root, args):
     print(output, flush=True)
     for marker in ("isolated external " + owner, "PASS synthetic peer", "PASS unknown PC",
                    "PASS input frames", "PASS plugins projection", "PASS sceneSettings/1",
+                   "PASS builtInSettings/1", "PASS connectivityResult/1",
                    "PASS malformed scan", "PASS scan yielded", "PASS stopScan", "PASS calibration stop",
                    "PASS selection/1", "PASS cancelPeerOperation", "PASS launcher.controllersChanged/1",
                    "PASS prompt-free 21000", "PASS worker exit", "PASS controllers", "PASS wake",

@@ -25,7 +25,7 @@ class PluginSettingsTest : public QObject {
   }
 
 private slots:
-#if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
+#if defined(Q_OS_WIN) || defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
   void localInboxAcceptsOnlyUnambiguousPairs() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
@@ -45,7 +45,7 @@ private slots:
     }
     const auto offered = manager.localFilters();
     QCOMPARE(offered.value("workers").toStringList(), QStringList{"highlight"});
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
     QCOMPARE(offered.value("names").toStringList(), QStringList{"highlight"});
 #else
     QCOMPARE(offered.value("names").toStringList(), (QStringList{"highlight", "legacy"}));

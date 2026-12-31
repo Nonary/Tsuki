@@ -4,7 +4,7 @@ qtPrepareLibExecTool(QMAKE_RCC, rcc, _DEP)
 CORE_UI_DIR = $$OUT_PWD/core-plugins
 win32:CONFIG(debug, debug|release):CORE_UI_DIR = $$OUT_PWD/debug/core-plugins
 win32:CONFIG(release, debug|release):CORE_UI_DIR = $$OUT_PWD/release/core-plugins
-macx:app_bundle:CORE_UI_DIR = $$OUT_PWD/$${TARGET}.app/Contents/MacOS/core-plugins
+macx:app_bundle:CORE_UI_DIR = $$OUT_PWD/$${TARGET}.app/Contents/Resources/core-plugins
 CORE_UI_RESOURCES = $$PWD/../ui.qrc
 CORE_UI_BINDING = $$PWD/launcher-ui.json
 scene.input = CORE_UI_RESOURCES

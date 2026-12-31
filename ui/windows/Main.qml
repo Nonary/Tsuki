@@ -2258,13 +2258,15 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             visible: win.category === 5 && workersAvailable && !win.restrictedScene
                             text: qsTr("Sandbox core plugins")
-                            readonly property bool workersAvailable: Qt.platform.os === "linux" || Qt.platform.os === "windows"
+                            readonly property bool workersAvailable: ["linux", "windows", "osx"].includes(Qt.platform.os)
                             readonly property bool pending: checked !== win.launcherPreferences.activeCoreSandbox
                             description: {
                                 if (pending && !checked)
                                     return qsTr("Restart Tsuki to run core plugins natively with full client access. Local filters stay isolated.");
                                 if (!checked)
                                     return qsTr("Core plugins run natively with full client access. Local filters stay isolated.");
+                                if (Qt.platform.os === "osx")
+                                    return pending ? qsTr("Restart Tsuki to isolate packaged media and use the built-in launcher.") : qsTr("Signed media workers run in App Sandbox. Tsuki keeps its built-in launcher. Workers cannot load external QML or access the display.");
                                 if (pending && !workersAvailable)
                                     return qsTr("Restart Tsuki to block external core plugins. This platform cannot run isolated workers.");
                                 if (!workersAvailable)

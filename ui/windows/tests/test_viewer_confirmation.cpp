@@ -52,7 +52,8 @@ private slots:
         "actions only while its menu has focus and read plugin settings (video-filter/1 / brightness, "
         "video-pacing/1 / pacing, video-draw/1 / debanding, video-draw/1 / dithering) during playback?\n"
         "Remember this approval for this plugin and game.");
-    for (QSize available : {QSize(1280, 720), QSize(683, 384), QSize(640, 360), QSize(480, 320)}) {
+    for (QSize available : {QSize(1280, 720), QSize(683, 384), QSize(640, 360), QSize(480, 320),
+                            QSize(400, 400)}) {
       const auto fit = Isolated::ApprovalLayout::fit(question, available);
       QVERIFY(fit.size.isValid());
       QVERIFY(fit.pixels >= 14 && fit.pixels <= 18);
@@ -62,11 +63,52 @@ private slots:
       QFont font;
       font.setPixelSize(fit.pixels);
       const QRect area = fit.textArea(fit.size);
+      QVERIFY(area.width() >= 336);
       QVERIFY(area.bottom() < fit.size.height() - fit.margin - 44);
       QVERIFY(area.contains(QFontMetrics(font).boundingRect(area, fit.flags, question)));
     }
+    // At 200% scaling the available width can require compact margins
+    // even for a short question that still fits at full font size.
+    const auto compact = Isolated::ApprovalLayout::fit("Disconnect the viewer?", {400, 400});
+    QVERIFY(compact.size.isValid());
+    QCOMPARE(compact.pixels, 18);
+    QVERIFY(compact.textArea(compact.size).width() >= 336);
+    QVERIFY(!Isolated::ApprovalLayout::fit("Allow?", {391, 400}).size.isValid());
     QVERIFY(!Isolated::ApprovalLayout::fit(question, {320, 240}).size.isValid());
     QVERIFY(!Isolated::ApprovalLayout::fit(QString(4096, 'x'), {640, 360}).size.isValid());
+  }
+
+  void disclosureUnavailable_data() {
+    QTest::addColumn<int>("state");
+    QTest::newRow("narrow-window") << 0;
+    QTest::newRow("clipped-text") << 1;
+    QTest::newRow("hidden-window") << 2;
+    QTest::newRow("minimized-window") << 3;
+  }
+
+  void disclosureUnavailable() {
+    QFETCH(int, state);
+    Isolated::Confirmation prompt(nullptr);
+    int decisions = 0;
+    bool accepted = true;
+    prompt.askViewer("Allow this plugin to change the graph?",
+                     [&](bool result) { ++decisions; accepted = result; });
+    QVERIFY(prompt.busy());
+    QTest::keyClick(&prompt, Qt::Key_Right);
+    if (state == 3) {
+      prompt.showMinimized();
+    } else if (state == 2) {
+      prompt.hide();
+    } else {
+      // A window manager can override the requested minimum on a new screen.
+      prompt.setMinimumSize({0, 0});
+      if (state == 1) prompt.resize(prompt.width(), 70);
+      else prompt.resize(260, prompt.height());
+    }
+    QTest::keyClick(&prompt, Qt::Key_Return);
+    QCOMPARE(decisions, 1);
+    QVERIFY(!accepted);
+    QVERIFY(!prompt.busy());
   }
 
   void dismissedOrClippedCannotApprove() {
