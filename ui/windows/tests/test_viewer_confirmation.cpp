@@ -253,11 +253,12 @@ private slots:
 
   void scaledDisplay() {
     const auto question = QStringLiteral(
-        "Request from core.session-hooks.controls (image 0123456789abcdef)\n"
-        "Allow this plugin to read and change graph visibility, read requested bitrate, "
-        "V-Sync and VRR mode, use player one's Start+Y to open its menu, receive D-pad, A and B "
-        "actions only while its menu has focus and read plugin settings (video-filter/1 / brightness, "
-        "video-pacing/1 / pacing, video-draw/1 / debanding, video-draw/1 / dithering) during playback?\n"
+        "Request from core.session-hooks.xanderfrangos.moonlight-menu (image 0123456789abcdef)\n"
+        "Allow this plugin to read graph visibility, change graph visibility, read plugin settings "
+        "(video-draw/1 / debanding, video-draw/1 / dithering, video-draw/1 / sharp, video-pacing/1 / pacing), "
+        "read requested bitrate, V-Sync and VRR mode, open its menu on any controller's Start+Y and receive "
+        "D-pad, stick, A and B actions while focused during this playback? "
+        "Menu focus pauses game input from all controllers. Start+Y goes back.\n"
         "Remember this approval for this plugin and game.");
     for (QSize available : {QSize(1280, 720), QSize(683, 384), QSize(640, 360), QSize(480, 320),
                             QSize(400, 400)}) {

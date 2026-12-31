@@ -267,7 +267,10 @@ private slots:
         const bool grant = ++reviews == 1;
         if (grant) {
           QVERIFY(text.contains("read requested bitrate, V-Sync and VRR mode"));
-          QVERIFY(text.contains("Start+Y") && text.contains("only while its menu has focus"));
+          QVERIFY(text.contains("any controller's Start+Y"));
+          QVERIFY(text.contains("D-pad, stick, A and B actions while focused"));
+          QVERIFY(text.contains("Menu focus pauses game input from all controllers."));
+          QVERIFY(text.contains("Start+Y goes back."));
         } else {
           QCOMPARE(reviews, 2);
           QVERIFY(access);
