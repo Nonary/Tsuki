@@ -192,15 +192,6 @@ ColumnLayout {
         onClicked: Ui.PluginPermissions.updateModules(root.updater, root.selected, root.selectedId)
     }
     SettingsAction {
-        id: forgetAccess
-        objectName: "forgetViewerPermissions"
-        settingsNavigation: root.settingsNavigation
-        visible: !!root.updater && typeof root.updater.forgetViewerPermissions === "function"
-        enabled: !root.busy
-        text: qsTr("Reset remembered playback approvals")
-        onClicked: root.updater.forgetViewerPermissions()
-    }
-    SettingsAction {
         id: rollback
         objectName: "coreUpdateRollback"
         settingsNavigation: root.settingsNavigation
