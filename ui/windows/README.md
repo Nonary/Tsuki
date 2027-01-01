@@ -219,7 +219,8 @@ will work. Active VRR requests borderless without replacing the saved mode.
 The submitted-frame graph does not measure physical scanout.
 
 On Linux, streams launched from the Tsuki window open on the display where
-the launcher is shown.
+the launcher is shown. The launcher passes the Qt display name and logical
+origin; the SDK uses the origin when Wayland exposes a different name through SDL.
 
 Audio uses a bounded, disposable Opus multistream / SDL output for stereo,
 5.1 or 7.1. Host speaker policy and inactive-window local mute are independent.
