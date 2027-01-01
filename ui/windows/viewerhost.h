@@ -19,7 +19,7 @@ inline void installViewer(Client &c, Confirmation &streamPrompt, StreamControls 
       [&c](const QString &endpoint, const QString &app, const QJsonObject &patch) {
         const auto settings = StreamingQt::StreamSettings::merged(c.gamePatch(endpoint, app), patch);
         return c.saveStreamPatch(endpoint, settings, app);
-      }, true,
+      },
       [&streamControls](QList<StreamingQt::ViewerControl> rows, StreamingQt::ViewerHost::Selection reply) {
         streamControls.choose(std::move(rows), std::move(reply));
       },

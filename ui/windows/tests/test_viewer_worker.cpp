@@ -45,17 +45,13 @@ private slots:
       QStringList required;
       bool allow;
     };
+    // Only non-permission actions prompt. Permission grants (access and
+    // setting changes) are decided when the plugin is installed or updated.
     const QList<Review> decisions{
-      {"beacon", {"share a text row", "receive confirmed selections"}, true},
-      {"palette", {"read menu labels", "request confirmation for menu selections"}, true},
       {"palette", {"Send one selection from the menu", "Toggle dot"}, false},
       {"palette", {"Send one selection from the menu", "Toggle dot"}, true},
-      {"controls", {"read graph visibility", "change graph visibility", "video-filter/1 / brightness"}, true},
-      {"meter", {"read graph visibility", "audio buffer measurements", "frame pacing measurements"}, true},
       {"controls", {"Game 3 on 192.0.2.4", "stats = on", "Save these game settings?"}, false},
       {"controls", {"Game 3 on 192.0.2.4", "stats = on", "Save these game settings?"}, true},
-      {"controls", {"Save and apply brightness = 112 in core.video-filter.meter?"}, false},
-      {"controls", {"Save and apply brightness = 112 in core.video-filter.meter?"}, true},
     };
     QHash<QString, QString> images;
     auto source = [&](const QString &provider) {
@@ -85,7 +81,7 @@ private slots:
     };
     host.dismiss = [&]{ dialog.dismiss(); };
     host.save = [&](const QString &ep, const QString &app, const QJsonObject &patch) {
-      if (ep != endpoint || app != game || patch != stats || reviewed != 8 || saved++) return false;
+      if (ep != endpoint || app != game || patch != stats || reviewed != 4 || saved++) return false;
       const auto next = StreamSettings::merged(client.gamePatch(ep, app), patch);
       return client.saveStreamPatch(ep, next, app) && client.gamePatch(ep, app) == stats;
     };
@@ -130,7 +126,7 @@ private slots:
     QVERIFY(!next.live());
     QCOMPARE(effects.size(), 2);
     QCOMPARE(effects[0], "test-effects menu denied=75+21 approved=0+0 graph=false");
-    QCOMPARE(effects[1], "test-effects graph denied=blank approved=7+5+11 menu=off keyboard=on brightness=205,112");
+    QCOMPARE(effects[1], "test-effects graph denied=blank approved=7+5+11 menu=off keyboard=on brightness=112");
 
     Client fresh(qApp->applicationFilePath());
     library(fresh);
@@ -226,7 +222,7 @@ private slots:
 
   void sessionCommands_data() {
     QTest::addColumn<QByteArray>("scenario");
-    for (const auto *name : {"access-deny", "disconnect-deny", "disconnect-allow",
+    for (const auto *name : {"disconnect-deny", "disconnect-allow",
                              "end-deny", "end-allow", "end-replaced",
                              "reconnect-deny", "reconnect-allow"})
       QTest::newRow(name) << QByteArray(name);
@@ -235,7 +231,8 @@ private slots:
   void sessionCommands() {
     QFETCH(QByteArray, scenario);
     const auto op = scenario.split('-').first();
-    const bool access = op != "access", allow = !scenario.endsWith("-deny");
+    // Access is decided at install/update; only the stream command prompts.
+    const bool access = true, allow = !scenario.endsWith("-deny");
     const bool resume = allow && op == "reconnect";
     const bool replaced = scenario == "end-replaced";
     const bool quit = allow && op == "end" && !replaced;
@@ -264,29 +261,19 @@ private slots:
       [&](const QString &text, ViewerHost::Decision reply) {
         QCOMPARE(digest.size(), 64);
         QVERIFY(text.startsWith("Request from core.session-hooks.pilot (image " + digest.left(16) + ")\n"));
-        const bool grant = ++reviews == 1;
-        if (grant) {
-          QVERIFY(text.contains("read requested bitrate, V-Sync and VRR mode"));
-          QVERIFY(text.contains("any controller's Start+Y"));
-          QVERIFY(text.contains("D-pad, stick, A and B actions while focused"));
-          QVERIFY(text.contains("Menu focus pauses game input from all controllers."));
-          QVERIFY(text.contains("Start+Y goes back."));
+        QCOMPARE(++reviews, 1);
+        if (op == "disconnect") {
+          QVERIFY(text.contains("keep running"));
         } else {
-          QCOMPARE(reviews, 2);
-          QVERIFY(access);
-          if (op == "disconnect") {
-            QVERIFY(text.contains("keep running"));
-          } else {
-            QVERIFY(text.contains("Game 3 on 192.0.2.4"));
-            if (op == "end") QVERIFY(text.contains("end the game on the remote PC"));
-            if (op == "reconnect")
-              QVERIFY(text.contains("kbps = 23500") && text.contains("reconnect to the same game"));
-          }
+          QVERIFY(text.contains("Game 3 on 192.0.2.4"));
+          if (op == "end") QVERIFY(text.contains("end the game on the remote PC"));
+          if (op == "reconnect")
+            QVERIFY(text.contains("kbps = 23500") && text.contains("reconnect to the same game"));
         }
         QVERIFY(!prompt.busy());
         prompt.askViewer(text, std::move(reply));
         QVERIFY(prompt.busy() && prompt.isVisible());
-        const bool yes = grant ? access : allow;
+        const bool yes = allow;
         qInfo().noquote() << (yes ? "allow" : "deny") << text;
         if (yes) QTest::keyClick(&prompt, Qt::Key_Right);
         QTest::keyClick(&prompt, Qt::Key_Return);
@@ -319,7 +306,7 @@ private slots:
     QVERIFY(finished);
     QCOMPARE(completed.takeFirst().first().toBool(), !replaced);
     QCOMPARE(streams.count(), resume ? 2 : 1);
-    QCOMPARE(reviews, access ? 2 : 1);
+    QCOMPARE(reviews, 1);
     QCOMPARE(saves, resume ? 1 : 0);
     QVERIFY(trace.open(QFile::ReadOnly));
     const auto calls = trace.readAll();
