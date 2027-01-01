@@ -2,6 +2,7 @@
 // this executable, a disposable profile and the same RCC in both modes.
 #include "clientbridge.h"
 #include "isolated/scene.h"
+#include "isolated/display.h"
 #include "launcherbroker.h"
 #include "launcherupdates.h"
 #include "launcherpreferences.h"
@@ -748,8 +749,22 @@ public:
               QString::fromLatin1(read(dir.filePath("receipt"))), "and", dir.filePath("second/review.json"),
               QString::fromLatin1(read(dir.filePath("second/receipt"))), ep, "61", "43", "42", "44"}));
     }
-    if (!restart) client.rememberPc(ep, "Sample PC");
-    REQUIRE(client.savedPcs().contains(ep));
+    const bool presentation = phase == "controller-fullscreen" || phase == "controller-windowed";
+    if (presentation) {
+      REQUIRE_EQ(id, "core.launcher-ui");
+      REQUIRE_EQ(QGuiApplication::platformName(), "offscreen");
+      REQUIRE_EQ(QDir::homePath(), dir.filePath(qEnvironmentVariable("TEST_SCENE")));
+      if (phase == "controller-windowed") {
+        Isolated::DisplaySettings display;
+        display.load(id);
+        display.update({{"controllerFullscreen", false}});
+        display.flush();
+        QSettings().setValue("launcher/v1/controllerFullscreen", false);
+      }
+    } else {
+      if (!restart) client.rememberPc(ep, "Sample PC");
+      REQUIRE(client.savedPcs().contains(ep));
+    }
     const auto preset = [&] { return client.videoProfile(ep).value("kbps").toInt(); };
     if (!migrated) REQUIRE_EQ(preset(), restart ? 20000 : 0);
     client.setAutoDiscovery(false);
@@ -815,6 +830,27 @@ public:
       }, [] { return true; });
       client.actions()->setTransport([&](const QJsonObject &m) { broker->handle(m); });
       window->requestActivate();
+    }
+    if (presentation) {
+      WAIT_FOR(window->isActive());
+      WAIT_FOR_EQ(window->visibility(), QWindow::Windowed);
+      // No button gesture precedes connection. An explicit exit must stick
+      // through a disconnect and a new attachment in the same session.
+      const bool automatic = phase == "controller-fullscreen";
+      REQUIRE(window->setProperty("gamepadConnected", true));
+      WAIT_FOR_EQ(window->visibility(), automatic ? QWindow::FullScreen : QWindow::Windowed);
+      buttons({"up", "left", "south"});
+      WAIT_FOR_EQ(window->visibility(), automatic ? QWindow::Windowed : QWindow::FullScreen);
+      REQUIRE(window->setProperty("gamepadConnected", false));
+      REQUIRE(window->setProperty("gamepadConnected", true));
+      spin(200);
+      REQUIRE_EQ(window->visibility(), automatic ? QWindow::Windowed : QWindow::FullScreen);
+      keyClick(window, Qt::Key_F11);
+      WAIT_FOR_EQ(window->visibility(), automatic ? QWindow::FullScreen : QWindow::Windowed);
+      buttons({"south"});
+      WAIT_FOR_EQ(window->visibility(), automatic ? QWindow::Windowed : QWindow::FullScreen);
+      REQUIRE(!worker || !worker->failed());
+      return;
     }
     const auto checkNetwork = [&] {
       REQUIRE_EQ(connectivity, "Test infrastructure unreachable; the result is inconclusive.");

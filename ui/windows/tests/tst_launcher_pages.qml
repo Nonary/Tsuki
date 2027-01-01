@@ -611,6 +611,90 @@ TestCase {
         keyPress(key);
         if (origin === shell.activeFocusItem) keyRelease(key);
     }
+    function test_controller_connect_and_header_exit() {
+        tryCompare(control("addPcTile"), "activeFocus", true);
+        shell.gamepadConnected = true;
+        tryCompare(shell, "visibility", Window.FullScreen);
+        pressPad("up");
+        pressPad("left");
+        const toggle = control("launcherFullscreen");
+        compare(toggle.activeFocus, true);
+        compare(toggle.text, "Exit fullscreen");
+        compare(control("footerConfirm").text, toggle.text);
+        pressPad("south");
+        tryCompare(shell, "visibility", Window.Windowed);
+        shell.gamepadConnected = false;
+        shell.gamepadConnected = true;
+        compare(shell.visibility, Window.Windowed);
+        compare(services.prefs.displayMode, "windowed");
+        pressPad("down");
+        compare(control("findPcs").activeFocus, true);
+    }
+    function test_controller_scan_and_notice() {
+        services.prefs.controllerFullscreen = false;
+        shell.gamepadConnected = true;
+        tryCompare(control("addPcTile"), "activeFocus", true);
+        compare(shell.visibility, Window.Windowed);
+        pressPad("right");
+        const scan = control("findPcs");
+        compare(scan.activeFocus, true);
+        compare(control("footerConfirm").text, scan.text);
+        pressPad("south");
+        compare(services.discovery.scans, 1);
+        compare(control("addPcTile").activeFocus, true);
+        pressPad("right");
+        compare(control("addPcTile").activeFocus, true);
+        services.discovery.finished();
+        services.discovery.candidate("192.0.2.11", "Studio");
+        tryVerify(() => control("pcList").currentItem?.activeFocus);
+        shell.note = "Host unavailable";
+        pressPad("down");
+        compare(control("dismissNotice").activeFocus, true);
+        compare(control("footerConfirm").text, "Dismiss");
+        pressPad("south");
+        compare(shell.note, "");
+        compare(control("pcList").currentItem.activeFocus, true);
+        pressPad("right");
+        pressPad("right");
+        compare(scan.activeFocus, true);
+        pressPad("up");
+        compare(control("launcherFullscreen").activeFocus, true);
+    }
+    function test_controller_failed_library_notice() {
+        shell.gamepadConnected = true;
+        shell.browse("192.0.2.17");
+        services.backend.message("PC unavailable");
+        services.backend.done(false);
+        tryCompare(control("libraryRecover"), "activeFocus", true);
+        pressPad("down");
+        compare(control("emptyLibraryChoosePc").activeFocus, true);
+        pressPad("down");
+        compare(control("dismissNotice").activeFocus, true);
+        pressPad("south");
+        compare(shell.note, "");
+        compare(control("libraryRecover").activeFocus, true);
+        compare(services.backend.requests, 1);
+    }
+    function test_controller_library_notice() {
+        shell.gamepadConnected = true;
+        shell.browse("192.0.2.17");
+        services.backend.snapshot("Studio", [game("1", "Orbit", false)], "1");
+        services.backend.done(true);
+        tryCompare(control("allGamesShelf"), "activeFocus", true);
+        shell.note = "Playback failed.\nTry again later.";
+        pressPad("down");
+        compare(control("dismissNotice").activeFocus, true);
+        pressPad("left");
+        compare(control("noticeDetails").activeFocus, true);
+        pressPad("south");
+        tryCompare(control("noticeDialog"), "opened", true);
+        pressPad("east");
+        tryCompare(control("noticeDetails"), "activeFocus", true);
+        pressPad("right");
+        pressPad("south");
+        compare(shell.note, "");
+        compare(control("allGamesShelf").activeFocus, true);
+    }
     function test_pad_leaves_codec_after_confirm_or_cancel() {
         shell.endpoint = "192.0.2.60";
         shell.gamepadConnected = true;

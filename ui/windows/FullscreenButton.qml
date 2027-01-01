@@ -4,7 +4,7 @@ import "ConsoleStyle.js" as Style
 
 AbstractButton {
     id: button
-    readonly property bool fullscreen: Window.window && Window.window.visibility === Window.FullScreen
+    required property bool fullscreen
     implicitHeight: Style.px(52, Window.window)
     implicitWidth: implicitHeight
     padding: Style.px(13, Window.window)

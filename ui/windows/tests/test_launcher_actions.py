@@ -222,6 +222,7 @@ def main():
     net.add_argument("--stream-backend", type=Path, help="Use a real Tsuki companion and independent headless SDK providers for stream handoff")
     net.add_argument("--routes", action="store_true", help="Compare additional public operations with a simulated PC and measurements")
     net.add_argument("--lifecycle", action="store_true", help="Exercise discovery, pairing, cancellation, library restore and viewer lifecycle in a private network")
+    net.add_argument("--window-mode", action="store_true", help="Check controller fullscreen in the stock launcher")
     net.add_argument("--hotplug", action="store_true", help="Compare trusted controller changes and prompt-free refresh in both launch modes")
     args = parser.parse_args()
     wake = args.private_wake or args.lifecycle
@@ -242,6 +243,9 @@ def main():
         print("Using real offline connectivity test", args.private_connectivity.resolve(), flush=True)
     scene = Path(__file__).resolve().parents[3] / "examples/providers/controller-launcher"
     rcc = Path(subprocess.check_output(["qmake6", "-query", "QT_HOST_LIBEXECS"], text=True).strip()) / "rcc"
+    if args.window_mode:
+        exercise_window_mode(args, rcc)
+        return
     if args.routes or args.lifecycle:
         exercise_routes(args, rcc)
         return
@@ -260,6 +264,30 @@ def main():
     exercise(args, scene, rcc)
     if args.gamepad_ui:
         exercise(args, scene, rcc, gamepad=True)
+
+
+def exercise_window_mode(args, rcc):
+    ui = Path(__file__).resolve().parents[1]
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        core = root / "core-plugins"
+        core.mkdir()
+        launcher = root / "launcher"
+        shutil.copy2(args.executable, launcher)
+        shutil.copy2(ui / "core-ui/launcher-ui.json", core)
+        subprocess.run([rcc, "--binary", ui / "ui.qrc", "-o", core / "core.launcher-ui.rcc"], check=True)
+        # No layout helper. Exercise the bundled fallback with the same scene
+        # and fresh preferences in each process.
+        for mode in ("worker", "linked"):
+            for phase in ("controller-fullscreen", "controller-windowed"):
+                home = root / mode
+                home.mkdir(exist_ok=True)
+                env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / phase),
+                           XDG_DATA_HOME=str(home / "data"), XDG_CACHE_HOME=str(home / "cache"),
+                           QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software",
+                           QT_QUICK_CONTROLS_STYLE="Basic", TEST_SCENE=mode, TEST_PHASE=phase)
+                subprocess.run([launcher], env=env, cwd=root, timeout=25, check=True)
+                print("PASS", mode, phase, flush=True)
 
 
 def exercise_routes(args, rcc):

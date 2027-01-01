@@ -589,6 +589,7 @@ public:
   Q_INVOKABLE bool exportLatest() const { return false; }
 
 signals:
+  void windowModeRequested(QString mode);
   void candidate(QString ep, QString name);
   void streamProfileChanged(QString ep, bool saved);
   void libraryViewChanged();

@@ -5,6 +5,11 @@ QtObject {
     required property Window window
     required property var preferences
     property var modes: null
+    // In a scene worker, only the host has a real display. Keep the render
+    // window resizable and reflect the host's acknowledged mode instead.
+    property string hostMode: ""
+    readonly property bool fullscreen: hostMode ? hostMode === "fullscreen" : window.visibility === Window.FullScreen
+    signal modeRequested(string mode)
     property bool suspended: false
     property bool ready: false
     property bool controllerSeen: false
@@ -21,7 +26,8 @@ QtObject {
     function controllerConnected() {
         if (!controllerSeen) {
             controllerSeen = true;
-            apply();
+            // The isolated host already has the provider's first-attach choice.
+            if (!hostMode) apply();
         }
     }
     function choose(mode) {
@@ -30,12 +36,23 @@ QtObject {
         apply();
     }
     function toggle() {
-        override = window.visibility === Window.FullScreen ? 0 : 1;
+        override = fullscreen ? 0 : 1;
         apply();
     }
     function resume() {
         if (pending)
             apply();
+    }
+    function resolvedMode(connected) {
+        const mode = preferences.displayMode;
+        const controller = connected && preferences.controllerFullscreen;
+        if (modes) {
+            const names = ["windowed", "maximized", "fullscreen"];
+            const index = (override + 1) * 6 + (controller ? 3 : 0) + Math.max(0, names.indexOf(mode));
+            return names[modes[index]];
+        }
+        const full = override >= 0 ? override === 1 : mode === "fullscreen" || controller;
+        return full ? "fullscreen" : mode === "maximized" ? "maximized" : "windowed";
     }
     function apply() {
         if (!ready)
@@ -45,17 +62,12 @@ QtObject {
             return;
         }
         pending = false;
-        let mode = preferences.displayMode;
-        const controller = controllerSeen && preferences.controllerFullscreen;
-        let full;
-        if (modes) {
-            const names = ["windowed", "maximized", "fullscreen"];
-            const index = (override + 1) * 6 + (controller ? 3 : 0) + Math.max(0, names.indexOf(mode));
-            mode = names[modes[index]];
-            full = mode === "fullscreen";
-        } else {
-            full = override >= 0 ? override === 1 : mode === "fullscreen" || controller;
+        const mode = resolvedMode(controllerSeen);
+        if (hostMode) {
+            modeRequested(mode);
+            return;
         }
+        const full = mode === "fullscreen";
         applying = true;
         if (full && window.visibility !== Window.FullScreen)
             window.showFullScreen();
@@ -73,7 +85,7 @@ QtObject {
         target: policy.window
         function onVisibilityChanged() {
             const current = policy.window.visibility;
-            if (policy.ready && !policy.suspended && !policy.applying && policy.previousVisibility === Window.FullScreen && (current === Window.Windowed || current === Window.Maximized))
+            if (!policy.hostMode && policy.ready && !policy.suspended && !policy.applying && policy.previousVisibility === Window.FullScreen && (current === Window.Windowed || current === Window.Maximized))
                 policy.override = 0;
             policy.previousVisibility = current;
         }

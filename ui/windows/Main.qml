@@ -105,7 +105,9 @@ ApplicationWindow {
         }
         const pickerOpen = settingsPage.openPicker !== null;
         const stepFocus = dialog ? dialog.tabNavigation : LauncherNavigation.tabMode &&
-            !(pickerOpen || header.focusWithin || (win.route === "pcs" && pcList.activeFocus) || categoryRail.activeFocus || settingsRows.activeFocus || browser.shelfFocused || gameSearch.activeFocus);
+            !(pickerOpen || header.focusWithin || notice.focusWithin || pcsPage.activeFocus ||
+              categoryRail.activeFocus || settingsRows.activeFocus || browser.shelfFocused ||
+              gameSearch.activeFocus || PopupFocus.contains(emptyScroll, activeFocusItem));
         return ({confirm: Qt.Key_Return, back: Qt.Key_Escape, options: Qt.Key_Menu,
                  done: Qt.Key_Hangup, l: Qt.Key_PageUp, r: Qt.Key_PageDown,
                  up: stepFocus && !pickerOpen ? Qt.Key_Backtab : Qt.Key_Up,
@@ -308,10 +310,13 @@ ApplicationWindow {
     readonly property var categories: [qsTr("Video"), qsTr("Audio"), qsTr("Input & Controllers"), qsTr("Host"), qsTr("Interface"), qsTr("Diagnostics"), qsTr("Advanced"), qsTr("About"), qsTr("Plugins")]
     readonly property bool modalOpen: cli.active || visibleModalCount > 0 || segue.visible || address.visible || pairing.visible || details.visible || quitDialog.visible || quitHostSession.visible || settingsPage.openPicker !== null || modeRows.customEditorOpen || bitrateEditor.visible || pcActions.visible || hostDetails.visible || sleepPc.visible || renamePc.visible || deletePc.visible || calibrationWizard.visible
     property bool reducedMotion: backend.reducedMotion()
+    property alias hostWindowMode: windowMode.hostMode
+    readonly property string controllerWindowMode: windowMode.resolvedMode(true)
     LauncherWindowMode {
         id: windowMode
         window: win
         preferences: win.launcherPreferences
+        onModeRequested: mode => backend.windowModeRequested(mode)
         modes: win.launcherLayout ? win.launcherLayout.modes : null
         suspended: win.sessionHidden || win.task === "stream"
     }
@@ -323,6 +328,7 @@ ApplicationWindow {
     onGamepadConnectedChanged: if (gamepadConnected) windowMode.controllerConnected()
     function scan() {
         if (!hosted && !scanning) {
+            if (findPcs.activeFocus) pcsPage.focusContent();
             scanning = true;
             discovery.scan();
         }
@@ -591,7 +597,9 @@ ApplicationWindow {
         sectionButtons.itemAt(sectionOrder.indexOf(route === "settings" ? 2 : route === "pcs" ? 0 : 1)).forceActiveFocus();
     }
     function footerConfirm() {
-        if (fullscreen.activeFocus) toggleFullscreen();
+        if (notice.focusWithin) notice.confirm();
+        else if (findPcs.activeFocus) scan();
+        else if (fullscreen.activeFocus) toggleFullscreen();
         else if (header.focusWithin) {
             for (let i = 0; i < sectionButtons.count; ++i) {
                 const button = sectionButtons.itemAt(i);
@@ -1132,6 +1140,7 @@ ApplicationWindow {
         spacing: 0
         Washi {
             id: header
+            Keys.onUpPressed: notice.focusDismiss()
             readonly property bool focusWithin: PopupFocus.contains(sectionBar, win.activeFocusItem) || fullscreen.activeFocus
             readonly property bool hasLibrary: win.hosted || !!win.hostName || win.route === "library"
             readonly property bool narrow: width < Style.px(gameSearch.visible ? 1290 : 1010, win)
@@ -1142,8 +1151,8 @@ ApplicationWindow {
             function step(index, delta, reason = Qt.OtherFocusReason) {
                 let next = index + delta;
                 if (win.sectionOrder[next] === 1 && !hasLibrary) next += delta;
-                if (next === sectionButtons.count) fullscreen.forceActiveFocus(reason);
-                else if (next >= 0) sectionButtons.itemAt(next).forceActiveFocus(reason);
+                if (next < 0 || next === sectionButtons.count) fullscreen.forceActiveFocus(reason);
+                else sectionButtons.itemAt(next).forceActiveFocus(reason);
             }
             RowLayout {
                 anchors.fill: parent
@@ -1214,15 +1223,18 @@ ApplicationWindow {
                 FullscreenButton {
                     id: fullscreen
                     objectName: "launcherFullscreen"
+                    fullscreen: windowMode.fullscreen
                     onClicked: win.toggleFullscreen()
                     Keys.onLeftPressed: header.step(sectionButtons.count, -1)
-                    Keys.onDownPressed: win.focusPage()
+                    Keys.onRightPressed: header.step(-1, 1)
+                    Keys.onDownPressed: if (findPcs.visible && findPcs.enabled) findPcs.forceActiveFocus(); else win.focusPage()
                 }
             }
         }
         FocusScope {
             id: pcsPage
             objectName: "pcsPage"
+            Keys.onDownPressed: notice.focusDismiss()
             visible: win.route === "pcs"
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -1417,7 +1429,10 @@ ApplicationWindow {
                 iconName: "refresh"
                 text: win.scanning ? qsTr("Searching…") : qsTr("Find PCs")
                 enabled: !win.scanning
-                focusPolicy: Qt.NoFocus
+                focusPolicy: Qt.TabFocus
+                Keys.onLeftPressed: pcsPage.focusContent()
+                Keys.onUpPressed: fullscreen.forceActiveFocus()
+                Keys.onDownPressed: if (pcsPage.empty && notice.visible) notice.focusDismiss(); else pcsPage.focusContent()
                 ToolTip.text: qsTr("Search this network for PCs (F5)")
                 ToolTip.visible: hovered
                 ToolTip.delay: 400
@@ -1516,6 +1531,7 @@ ApplicationWindow {
                     Keys.onEnterPressed: event => { if (!event.isAutoRepeat) pcsPage.primaryAction() }
                     Keys.onMenuPressed: pcsPage.optionsAction()
                     Keys.onLeftPressed: win.stepPc(pcs.count, -1)
+                    Keys.onRightPressed: if (findPcs.enabled) findPcs.forceActiveFocus()
                     Keys.onUpPressed: win.focusNavigation()
                     onActiveFocusChanged: if (activeFocus && visible && !win.modalOpen && !pcsPage.selectingEndpoint) {
                         pcsPage.addingPc = true;
@@ -1583,6 +1599,7 @@ ApplicationWindow {
                 onPlayRequested: id => win.play(id)
                 onDetailsRequested: id => win.showDetails(id)
                 onSelectionChanged: (view, pointer) => win.remember(view, pointer)
+                onFocusNotice: notice.focusDismiss()
                 onFocusSearch: if (gameSearch.visible) gameSearch.forceActiveFocus(); else win.focusNavigation()
                 onClearSearch: libraryPage.clearSearch()
             }
@@ -1644,7 +1661,7 @@ ApplicationWindow {
                         objectName: "emptyLibraryChoosePc"
                         text: win.hosted ? qsTr("Exit Tsuki") : qsTr("Choose PC"); onClicked: win.navigate("pcs")
                         Keys.onUpPressed: if (recover.visible) recover.forceActiveFocus(); else win.focusNavigation()
-                        Keys.onDownPressed: if (emptySleep.visible) emptySleep.forceActiveFocus()
+                        Keys.onDownPressed: if (emptySleep.visible) emptySleep.forceActiveFocus(); else notice.focusDismiss()
                         onActiveFocusChanged: if (activeFocus) emptyScroll.reveal(choose)
                     }
                     ConsoleButton {
@@ -1653,6 +1670,7 @@ ApplicationWindow {
                         visible: !!win.hostName && win.pcInfo.sleep === true
                         text: qsTr("Sleep PC"); onClicked: sleepPc.open()
                         KeyNavigation.up: choose
+                        Keys.onDownPressed: notice.focusDismiss()
                         onActiveFocusChanged: if (activeFocus) emptyScroll.reveal(emptySleep)
                     }
                 }
@@ -1903,7 +1921,7 @@ ApplicationWindow {
                     Keys.onEnterPressed: win.enterRows()
                     Keys.onRightPressed: win.enterRows()
                     Keys.onUpPressed: if (index === 0) win.focusNavigation(); else win.stepCategory(-1)
-                    Keys.onDownPressed: win.stepCategory(1)
+                    Keys.onDownPressed: if (index === categoryRail.count - 1) notice.focusDismiss(); else win.stepCategory(1)
                 }
             }
             Washi {
@@ -2237,7 +2255,7 @@ ApplicationWindow {
                                 backend.setReducedMotion(reduced);
                             }
                             onModeChosen: mode => windowMode.choose(mode)
-                            fullscreen: win.visibility === Window.FullScreen
+                            fullscreen: windowMode.fullscreen
                             onToggleFullscreen: win.toggleFullscreen()
                         }
                         ConsoleCheckBox {
@@ -2515,6 +2533,9 @@ ApplicationWindow {
             }
         }
         LauncherNotice {
+            id: notice
+            Keys.onUpPressed: win.focusPage()
+            Keys.onDownPressed: win.focusNavigation()
             visible: !cli.active && !!message && (!win.task || ["probe", "test-network", "sleep"].includes(win.task)) && !pairing.visible
             busy: !!win.task
             message: win.note || (!win.task && win.route !== "settings" && aboutRows.moduleNotice !== win.dismissedModuleNotice
@@ -2537,10 +2558,13 @@ ApplicationWindow {
                 spacing: Style.px(win.width < 750 ? 12 : 28, win)
                 visible: !win.modalOpen && !win.task
                 readonly property bool pad: LauncherNavigation.inputMethod === "controller"
+                readonly property bool pageActions: !header.focusWithin && !notice.focusWithin && !findPcs.activeFocus
                 LauncherHint {
                     objectName: "footerConfirm"
                     keyLabel: win.controllerLabel("confirm"); gamepad: parent.pad
-                    text: header.focusWithin ? qsTr("Select") : win.route === "pcs" ? pcsPage.primaryVerb :
+                    text: notice.focusWithin ? notice.actionText : findPcs.activeFocus ? findPcs.text :
+                          fullscreen.activeFocus ? fullscreen.text : header.focusWithin ? qsTr("Select") :
+                          win.route === "pcs" ? pcsPage.primaryVerb :
                           win.route === "library" ? libraryPage.primaryVerb :
                           (settingsRows.activeFocus && settingsPage.activeRow && !settingsPage.activeRow.settingsAction ? qsTr("Change") : qsTr("Select"))
                     onClicked: win.footerConfirm()
@@ -2552,7 +2576,7 @@ ApplicationWindow {
                 }
                 LauncherHint {
                     objectName: "footerOptions"
-                    visible: !header.focusWithin && (win.route === "pcs" ? pcsPage.optionsAvailable && pcsPage.host.endpoint !== win.demoKey :
+                    visible: parent.pageActions && (win.route === "pcs" ? pcsPage.optionsAvailable && pcsPage.host.endpoint !== win.demoKey :
                         win.route === "library" ? libraryPage.optionsAvailable : win.category !== 8 && settingsRows.activeFocus && !!settingsPage.activeRow && !!settingsPage.activeRow.settingsHelp)
                     keyLabel: win.controllerLabel("options"); gamepad: parent.pad
                     text: win.route === "pcs" ? qsTr("Options") : win.route === "library" ? qsTr("Details") : qsTr("Help")
@@ -2564,7 +2588,7 @@ ApplicationWindow {
                 }
                 LauncherHint {
                     objectName: "footerScan"
-                    visible: !header.focusWithin && win.route === "pcs"
+                    visible: parent.pageActions && win.route === "pcs"
                     keyLabel: parent.pad ? win.controllerLabel("done") : "F5"
                     gamepad: parent.pad
                     text: win.scanning ? qsTr("Searching…") : qsTr("Find PCs")
@@ -2573,7 +2597,7 @@ ApplicationWindow {
                 }
                 LauncherHint {
                     objectName: "footerQuitHost"
-                    visible: win.route === "library" && !!win.quitAppId && !gameSearch.activeFocus
+                    visible: parent.pageActions && win.route === "library" && !!win.quitAppId && !gameSearch.activeFocus
                     keyLabel: parent.pad ? win.controllerLabel("done") : qsTr("Del")
                     gamepad: parent.pad
                     text: qsTr("Quit host game…")
@@ -2581,14 +2605,14 @@ ApplicationWindow {
                 }
                 LauncherHint {
                     objectName: "footerRows"
-                    visible: !header.focusWithin && win.route === "library" && libraryPage.hasMultipleShelves &&
+                    visible: parent.pageActions && win.route === "library" && libraryPage.hasMultipleShelves &&
                         (!win.quitAppId || win.width >= 800)
                     keyLabel: "↑↓"; text: qsTr("Rows"); actionable: false
                     enabled: false
                 }
                 Item { Layout.fillWidth: true }
                 ConsoleText {
-                    visible: !header.focusWithin && win.route === "settings" && settingsRows.activeFocus && win.width >= 800
+                    visible: parent.pageActions && win.route === "settings" && settingsRows.activeFocus && win.width >= 800
                     role: "caption"; text: qsTr("◀  Categories")
                 }
                 ConsoleText {
@@ -2951,7 +2975,7 @@ ApplicationWindow {
             ConsoleBackdrop { anchors.fill: parent; artwork: segue.cover; reducedMotion: win.reducedMotion; opacity: 0.22 }
             GameActionView {
                 anchors.fill: parent
-                largeLayout: win.visibility === Window.FullScreen
+                largeLayout: windowMode.fullscreen
                 reducedMotion: win.reducedMotion
                 appName: segue.appName
                 artwork: segue.cover

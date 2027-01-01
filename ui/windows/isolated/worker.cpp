@@ -173,14 +173,30 @@ int runWorker(int argc, char **argv) {
         }
         const bool full = window->visibility() == QWindow::FullScreen;
         const bool maximized = window->visibility() == QWindow::Maximized;
+        QJsonObject ready{{"kind", "ready"}, {"full", full}, {"maximized", maximized}};
+        const auto controllerMode = window->property("controllerWindowMode").toString();
+        const bool hosted = preferences->uiProviderId() == "core.launcher-ui" &&
+            LauncherDefaults::validMode(controllerMode) &&
+            window->setProperty("hostWindowMode", full ? "fullscreen" : maximized ? "maximized" : "windowed");
+        if (hosted) ready.insert("controllerMode", controllerMode);
         // The visible host implements fullscreen. Keep the offscreen window
         // resizable instead of letting Qt fix it to its synthetic screen.
         if (full || maximized) window->showNormal();
-        send({{"kind", "ready"}, {"full", full}, {"maximized", maximized}});
+        send(ready);
+        if (hosted) {
+          QObject::connect(&bridge, &WorkerBridge::windowModeRequested, window, [window](const QString &mode) {
+            if (LauncherDefaults::validMode(mode))
+              send({{"kind", "windowMode"}, {"mode", mode},
+                    {"controllerMode", window->property("controllerWindowMode").toString()}});
+          });
+          return;
+        }
         QObject::connect(preferences, &LauncherPreferences::displayModeChanged, window, [preferences] {
           send({{"kind", "windowMode"}, {"mode", preferences->displayMode()}});
         });
       });
+    } else if (kind == "presented" && window) {
+      window->setProperty("hostWindowMode", m["mode"].toString());
     } else if (kind == "displayRates" && preferences) {
       preferences->setSceneRates(m["rates"].toArray().toVariantList());
     } else if (kind == "rpc") {

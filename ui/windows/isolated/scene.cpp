@@ -14,6 +14,7 @@
 #include <QTimer>
 #include <QtEndian>
 #include <cstring>
+#include <utility>
 
 namespace Isolated {
 struct SceneWindow::Impl {
@@ -29,7 +30,8 @@ struct SceneWindow::Impl {
   int messages = 0;
   const bool smoke;
   bool ready = false, broken = false, started = false, full = false, maximized = false;
-  bool streaming = false, connected = false;
+  bool streaming = false, connected = false, stock = false, reportMode = false;
+  QString controllerMode;
   HostBridge bridge;
 
   Impl(SceneWindow &w, Client &c, StreamingQt::Discovery &d, bool test)
@@ -116,6 +118,12 @@ struct SceneWindow::Impl {
       // disturb a trusted modal prompt or the viewer.
       if (action.isValid() && action.elapsed() < 1000 && window.isActive() && !streaming) {
         action.invalidate();
+        // A preference change before the first connection can also change
+        // the pending mode. Never re-arm it after attachment or F11.
+        if (!controllerMode.isEmpty()) {
+          const auto next = m.value("controllerMode").toString();
+          controllerMode = LauncherDefaults::validMode(next) ? next : QString{};
+        }
         if (kind == "fullscreen") full = !full;
         else {
           full = mode == "fullscreen";
@@ -130,6 +138,11 @@ struct SceneWindow::Impl {
       ready = true;
       full = m.value("full").toBool();
       maximized = m.value("maximized").toBool();
+      // Only the stock provider can declare a second startup mode, before
+      // any device notification. No scene receives a synthetic gesture.
+      const auto mode = m.value("controllerMode").toString();
+      reportMode = stock && LauncherDefaults::validMode(mode);
+      if (reportMode) controllerMode = mode;
       requestFrame();
     } else if (kind == "same" && outstanding.isValid() && !image.isNull()) {
       outstanding = {};
@@ -205,7 +218,8 @@ bool SceneWindow::open(const QDir &core, const QString &id) {
     updateRates();
   });
   connect(qGuiApp, &QGuiApplication::screenRemoved, this, updateRates);
-  if (id == "core.launcher-ui") {
+  s.stock = id == "core.launcher-ui";
+  if (s.stock) {
     const auto layout = StreamingQt::requestLauncherLayout(launcherBackendPath());
     if (!layout.isEmpty()) init.insert("layout", QJsonObject::fromVariantMap(layout));
     setTitle(tr("Tsuki · Sandboxed launcher · F10 for built-in settings and updates"));
@@ -224,12 +238,23 @@ void SceneWindow::present() {
   if (scene->full) showFullScreen();
   else if (scene->maximized) showMaximized();
   else showNormal();
+  if (scene->reportMode)
+    scene->send({{"kind", "presented"}, {"mode", scene->full ? "fullscreen" : scene->maximized ? "maximized" : "windowed"}});
   requestActivate();
 }
 bool SceneWindow::failed() const { return scene->broken; }
 bool SceneWindow::sessionOwnsInput() const { return scene->streaming; }
 bool SceneWindow::gamepadConnected() const { return scene->connected; }
 void SceneWindow::setGamepadConnected(bool connected) {
+  if (connected && !scene->controllerMode.isEmpty() && isActive() && isVisible() && !scene->streaming) {
+    const auto mode = std::exchange(scene->controllerMode, {});
+    const bool full = mode == "fullscreen", maximized = mode == "maximized";
+    if (full != scene->full || maximized != scene->maximized) {
+      scene->full = full;
+      scene->maximized = maximized;
+      present();
+    }
+  }
   scene->connected = connected;
   scene->send({{"kind", "gamepad"}, {"value", connected}});
 }
@@ -251,6 +276,7 @@ bool SceneWindow::event(QEvent *event) {
     auto *key = static_cast<QKeyEvent *>(event);
     if (key->key() == Qt::Key_F11) {
       if (key->type() == QEvent::KeyPress && !key->isAutoRepeat()) {
+        scene->controllerMode.clear();
         scene->full = !scene->full;
         present();
       }
