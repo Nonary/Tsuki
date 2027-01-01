@@ -15,6 +15,10 @@ ColumnLayout {
     property var activeRevisions: ({})
     property bool grayscale: false
     property bool faceSwap: false
+    property string category: ""
+    readonly property var categories: tab === "available" ?
+        Array.from(new Set(source.map(r => r.category).filter(Boolean))).sort() : []
+    readonly property bool refining: !!query || filtered || !!category
     property string tab: "installed"
     property bool filtered: false
     property var inbox: null
@@ -38,7 +42,7 @@ ColumnLayout {
     readonly property var source: tab !== "core" && manager && manager[tab] || []
     // Provider selection belongs to the package. Its settings belong to the user.
     readonly property var coreSource: Array.from(manager && manager.providers || [])
-        .filter(p => tab === "core" || (tab === "installed" && p.packaged === true))
+        .filter(p => tab === "core" || (tab === "installed" && (p.packaged === true || (manager.settingsPages || []).some(page => page.id === p.id))))
     readonly property var coreMatches: coreSource.filter(p => !filtered &&
         [p.name, p.id, p.version, p.contract].join(" ").toLowerCase().includes(query))
     // What several plugins want to control and only one can. A question that is
@@ -62,8 +66,9 @@ ColumnLayout {
     readonly property var matching: {
         const out = [];
         for (const r of source) {
+            if (category && r.category !== category) continue;
             if (filtered && (tab === "installed" ? !r.updateAvailable : tab === "available" && (r.compatible === false || contextIssue(r)))) continue;
-            if (query && ![r.name, r.publisher, r.category, r.description, r.repoName].join(" ").toLowerCase().includes(query)) continue;
+            if (query && ![r.name, r.id, r.publisher, r.category, r.description, r.repoName].join(" ").toLowerCase().includes(query)) continue;
             out.push(r);
         }
         return out;
@@ -115,9 +120,25 @@ ColumnLayout {
         if (faceSwap && r.conflictingPreference === "faceSwap") return r.enabled ? qsTr("This mapping claims exclusive access. Turn off the face-button swap or disable the mapping.") : qsTr("This mapping claims exclusive access. Turn off the face-button swap to enable it.");
         return "";
     }
+    function openBrowser() {
+        recoverFocus = false;
+        inbox = null;
+        browser.open();
+    }
+    function setSection(name) {
+        if (tab !== name) {
+            recoverFocus = false;
+            filtered = false; category = ""; pageIndex = 0; search.clear();
+            tab = name;
+            reconcile();
+        }
+    }
     function changeTab(name) {
-        if (tab !== name) { recoverFocus = false; filtered = false; pageIndex = 0; search.clear(); tab = name; reconcile(); }
+        setSection(name);
         tabButton().forceActiveFocus();
+    }
+    function canEnable(record) {
+        return record.compatible !== false && !contextIssue(record) && record.packageStatus !== "damaged";
     }
     function visitInstalled(key) {
         changeTab("installed");
@@ -141,7 +162,7 @@ ColumnLayout {
     function liveStops(group) { return group.filter(i => i && i.visible && i.enabled); }
     function neighbor(group, item, delta) { const stops = liveStops(group); return stops[stops.indexOf(item) + delta] || null; }
     readonly property var groups: {
-        const g = [[installedTab, availableTab, coreTab, repoTab], [search, filter, localButton, add],
+        const g = [[expandBrowser], [installedTab, availableTab, coreTab, repoTab], [automaticUpdates], [search, filter, localButton, add],
                    [scanFiles, nextFile, installFile], [guestToggle], [pluginGpu], [retryState, viewInstalled]];
         // itemAdded/Removed can follow countChanged. The revision makes this
         // binding observe the ready delegate, including its sibling actions.
@@ -287,6 +308,22 @@ ColumnLayout {
             approved = false;
         }
     }
+    PluginBrowser {
+        id: browser
+        page: root
+        editor: editors
+        searchField: search
+        onListRequested: local => {
+            root.category = "";
+            if (local) {
+                root.setSection("available");
+                root.scanInbox();
+            }
+            // Return to a real control after the modal focus guard unwinds.
+            returnFocus = local ? scanFiles : root.tabButton();
+            close();
+        }
+    }
     PluginEditors {
         consent: review
         id: editors; manager: root.manager
@@ -299,6 +336,10 @@ ColumnLayout {
         onReturning: key => {
             const showConfirmation = !!newlyInstalled && key === newlyInstalled;
             newlyInstalled = "";
+            if (browser.visible) {
+                browser.editorClosed(manager.action === "trust" && manager.ok, showConfirmation ? key : "");
+                return;
+            }
             if (showConfirmation && manager.action === "install-release") Qt.callLater(root.visitInstalled, key);
             else Qt.callLater(root.restoreEditorFocus, showConfirmation);
         }
@@ -307,9 +348,18 @@ ColumnLayout {
     spacing: Math.round(8 * density)
     ColumnLayout {
         Layout.fillWidth: true; Layout.leftMargin: 6; Layout.topMargin: 6; spacing: 2
-        Text {
-            text: qsTr("Plugins"); color: TsukiTheme.accent; font.family: TsukiTheme.displayFace
-            font.pixelSize: Math.round((root.desktop ? 27 : 30) * root.density); renderType: Text.NativeRendering
+        RowLayout {
+            Layout.fillWidth: true
+            Text {
+                Layout.fillWidth: true
+                text: qsTr("Plugins"); color: TsukiTheme.accent; font.family: TsukiTheme.displayFace
+                font.pixelSize: Math.round((root.desktop ? 27 : 30) * root.density); renderType: Text.NativeRendering
+            }
+            PluginAction {
+                id: expandBrowser; objectName: "pluginFullScreen"; page: root
+                text: qsTr("Open browser"); iconName: "monitor"
+                onClicked: root.openBrowser()
+            }
         }
         Text {
             Layout.fillWidth: true
@@ -355,6 +405,18 @@ ColumnLayout {
                 onClicked: root.changeTab("repositories")
             }
         }
+    }
+    ConsoleCheckBox {
+        id: automaticUpdates
+        objectName: "automaticPluginUpdates"
+        Keys.onPressed: event => { event.accepted = root.handleKey(automaticUpdates, event); }
+        visible: root.tab === "installed" && !!root.preferences && !root.preferences.restrictedScene
+        settingsNavigation: root.settingsNavigation
+        Layout.fillWidth: true
+        text: qsTr("Automatically update installed plugins")
+        description: qsTr("Check trusted sources every six hours. Updates apply to new streams. Local files stay manual.")
+        checked: !!root.preferences && root.preferences.automaticPluginUpdates === true
+        onToggled: root.preferences.automaticPluginUpdates = checked
     }
     RowLayout {
         Layout.fillWidth: true; Layout.topMargin: 3; Layout.bottomMargin: 2; spacing: 7

@@ -4,21 +4,43 @@ Licensed under the [GNU General Public License, version 3 only](LICENSE.md).
 
 Tsuki is a game streaming client for desktops and handhelds. It’s the successor to the Moonlight VRR fork, built on a new codebase. A Qt Quick launcher connects to a Rust backend for pairing, playback and input.
 
+## Universal setup for Windows and Linux x64
+
+| Platform | Evergreen installer |
+| --- | --- |
+| Windows | [TsukiSetup.exe](https://github.com/Nonary/Tsuki/releases/latest/download/TsukiSetup.exe) |
+| Linux | [TsukiSetup.run](https://github.com/Nonary/Tsuki/releases/latest/download/TsukiSetup.run) |
+
+Reuse the same installer to check for newer versions. **Stable** includes final releases. **Pre-Release** also includes betas. Choose **Use bundled version** for offline setup.
+
 ## Install on Windows x64
 
-Download **TsukiSetup.exe** from [Tsuki Releases](https://github.com/Nonary/Tsuki/releases). Starting with 1.0.6, setup looks for a newer verified installer on your chosen **Stable** or **Pre-Release** channel. Use the bundled version for offline setup.
+Open **TsukiSetup.exe** and choose how to install Tsuki.
 
 - **All users** installs Tsuki for everyone on this PC. Change the folder or desktop shortcut before installing. Expand **Advanced** to manage private-network firewall rules and optional installer updates.
 - **Portable** unpacks Tsuki into an empty folder. Open **UI\Tsuki.exe**. Move the whole folder, including **data** and **portable.dat**, to keep your settings. Pairings stay with the Windows user on each device. Portable leaves Windows shortcuts and firewall rules alone.
 
+Core modules and eligible installed plugins update automatically by default while Tsuki is open, without an administrator prompt. **All users** can reuse public downloads in `%ProgramData%\Tsuki-Downloads`. Each account verifies the files and keeps its own active versions and settings. **Portable** keeps updates and settings in the package’s **data** folder and skips the shared cache.
+
 Open Tsuki and select the PC running [Amaterasu](https://github.com/Nonary/Amaterasu/releases).
 
 - **Settings → About → Core module updates** lets you change the channel or stop automatic module updates. Changing the channel also updates the installer preference for All users if automatic installer updates are enabled. If prompted, select **Manage Tsuki and module updates** to open the built-in launcher.
-- **Settings → Plugins**: choose **Install or manage plugins** if shown. Browse **Available** or [review a signed ZIP or GitHub release](docs/plugins.md#install-a-release). New plugins start disabled.
+- **Settings → Plugins**: choose **Install or manage plugins** if shown. Browse **Available** or [review a signed ZIP or GitHub release](docs/plugins.md#install-a-release). New plugins start disabled. Change automatic plugin updates in **Installed**.
 - **Settings → Advanced → Tsuki update channel** controls application notices separately. Open **About** to download a newer installer. This is separate from automatic installer upgrades.
-- **Start → Tsuki updates** lets All users installations opt into automatic Windows installer upgrades after a clean exit. Choose **Pre-Release** to receive betas, **Stable** to skip them, or **Off** (default). Only [immutable releases with verified digests](sdk/modules/updates/windows/README.md) are eligible. Approve Windows elevation if prompted.
+- New **All users** installations enable automatic installer upgrades after a clean exit for the installing account by default. Use **Start → Tsuki updates** to choose **Pre-Release** for betas, **Stable** for final releases, or **Off** to disable upgrades. Only [immutable releases with verified digests](sdk/modules/updates/windows/README.md) are eligible. Approve Windows elevation if prompted.
 
 **Upgrading from Windows Beta 1–3?** Close Tsuki and run [TsukiSetup.exe from Beta 4 or later](https://github.com/Nonary/Tsuki/releases) once. Earlier installer helpers cannot complete the automatic upgrade. You do not need to uninstall or reset your module choices.
+
+## Install on Linux x64
+
+From the download directory, run the following as your desktop user. On SteamOS, switch to Desktop Mode first.
+
+```sh
+chmod +x TsukiSetup.run
+./TsukiSetup.run
+```
+
+Setup bundles its own runtime and requires unprivileged user namespaces. Run `./TsukiSetup.run --check` for an offline compatibility test. Run setup again to upgrade, repair or remove the app. See the [Linux setup guide](packaging/linux/setup/README.md) for requirements.
 
 ## About Tsuki
 

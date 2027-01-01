@@ -38,7 +38,9 @@ namespace StreamSetup {
         readonly ScrollViewer scroll;
         readonly ProgressBar bar;
         bool contrast = SystemParameters.HighContrast;
+        bool lakeMoving;
         Page page;
+        bool completed => page == Page.Result && Outcome?.Status == Status.Success;
         Step current;
         CancellationTokenSource cancellation;
         bool busy => cancellation != null;
@@ -135,14 +137,17 @@ namespace StreamSetup {
                 int dark = 0;
                 DwmSetWindowAttribute(new WindowInteropHelper(this).Handle,20,ref dark,sizeof(int));
             };
-            Ui<Canvas>("Fireflies").SizeChanged += (s,e) => Fireflies();
+            StateChanged += (s,e) => Adapt(root.RenderSize);
             root.SizeChanged += (s,e) => Adapt(e.NewSize);
             Loaded += (s,e) => {
                 SystemParameters.StaticPropertyChanged += SystemChanged;
-                Fireflies();
+                Adapt(root.RenderSize);
                 FocusPage();
             };
-            Closed += (s,e) => SystemParameters.StaticPropertyChanged -= SystemChanged;
+            Closed += (s,e) => {
+                SystemParameters.StaticPropertyChanged -= SystemChanged;
+                SetLakeMotion(false);
+            };
             StartPage();
         }
 
@@ -154,7 +159,6 @@ namespace StreamSetup {
             ShowPart("Landscape",!contrast);
             bar.Tag = SystemParameters.ClientAreaAnimation && !contrast ? "Animate" : "Still";
             Adapt(root.RenderSize);
-            Fireflies();
         }
 
         void ApplyPalette() {
@@ -210,7 +214,8 @@ namespace StreamSetup {
             Text("Name").FontSize = wide ? (smallBrand ? 36 : 43) : compact ? 21 : 26;
             ShowPart("Tag",wide);
             ShowPart("Mark",!contrast);
-            ShowPart("Fireflies",wide && !contrast);
+            SetLakeMotion(wide && IsLoaded && WindowState != WindowState.Minimized &&
+                          SystemParameters.ClientAreaAnimation && !contrast);
             ShowPart("Stages",!shortWindow);
             // Position the setup form from the step row, independent of its content height.
             bool form = page == Page.Start || page == Page.Channel;
@@ -274,24 +279,29 @@ namespace StreamSetup {
             ShowPart("Footnote",note);
             ShowPart("SmallNote",slim && (page == Page.Start || page == Page.Remove || page == Page.Result));
             Text("SmallNote").Margin = new Thickness(0,4,0,0);
-            ShowPart("ResultIcon",page == Page.Result && !compact);
+            ShowPart("InlineCheck",shortWindow && completed);
+            ShowPart("ResultIcon",page == Page.Result && !completed && !compact);
         }
 
-        void Fireflies() {
-            var canvas = Ui<Canvas>("Fireflies");
-            canvas.Children.Clear();
-            if (contrast || !SystemParameters.ClientAreaAnimation || !IsLoaded) return;
-            var random = new Random(18);
-            for (int i = 0; i < 16; ++i) {
-                var light = new System.Windows.Shapes.Ellipse {
-                    Fill = Brushes.LightCyan, Width = 2 + i % 3, Height = 2 + i % 3
-                };
-                canvas.Children.Add(light);
-                Canvas.SetLeft(light,random.NextDouble() * canvas.ActualWidth);
-                Canvas.SetTop(light,(.72 + random.NextDouble() * .27) * canvas.ActualHeight);
-                light.BeginAnimation(OpacityProperty,new DoubleAnimation(.02,.85,TimeSpan.FromSeconds(2 + i % 4)) {
-                    AutoReverse = true, BeginTime = TimeSpan.FromSeconds(-i), RepeatBehavior = RepeatBehavior.Forever });
+        void SetLakeMotion(bool enabled) {
+            if (!enabled && !lakeMoving) return;
+            var sail = (TranslateTransform)Ui<Canvas>("Sailboat").RenderTransform;
+            // Travel between steps, independently of reported installation progress.
+            double destination = page == Page.Channel || page == Page.Discovery ? -30 : completed ? 110 : 8;
+            if (lakeMoving != enabled) {
+                var motion = (Storyboard)root.Resources["LakeMotion"];
+                if (enabled) motion.Begin(root,true);
+                else motion.Remove(root);
+                lakeMoving = enabled;
+                sail.BeginAnimation(TranslateTransform.XProperty,null);
+                sail.X = enabled ? destination : 0;
+                return;
             }
+            if ((double)sail.GetAnimationBaseValue(TranslateTransform.XProperty) == destination) return;
+            double previous = sail.X;
+            sail.X = destination;
+            sail.BeginAnimation(TranslateTransform.XProperty,new DoubleAnimation(previous,destination,TimeSpan.FromSeconds(2.4)) {
+                EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }, FillBehavior = FillBehavior.Stop });
         }
 
         void Stage(int index) {
@@ -300,8 +310,9 @@ namespace StreamSetup {
                 badge.SetResourceReference(Border.BackgroundProperty,i == index ? "Accent" : i < index ? "Tint" : "Surface");
                 badge.SetResourceReference(Border.BorderBrushProperty,i <= index ? "Accent" : "Line");
                 Text("Number"+i).SetResourceReference(ForegroundProperty,i == index ? "Ink" : i < index ? "Accent" : "Muted");
-                ShowPart("Number"+i,i >= index);
-                ShowPart("Done"+i,i < index);
+                bool done = i < index || (i == 3 && completed);
+                ShowPart("Number"+i,!done);
+                ShowPart("Done"+i,done);
                 Text("Label"+i).SetResourceReference(ForegroundProperty,i == index ? "Accent" : "Muted");
             }
         }
@@ -409,7 +420,7 @@ namespace StreamSetup {
             primary.Tag = next == Page.Channel || next == Page.Start ? "Forward" : null;
             heading.Text = title;
             description.Text = message;
-            foreach (string name in new[] {"Channels","SetupOptions","Progress","Notice","Details","Links","ResultIcon"})
+            foreach (string name in new[] {"Channels","SetupOptions","Progress","Notice","Details","Links","ResultIcon","InlineCheck"})
                 ShowPart(name,false);
             ShowPart("Primary",ok != null);
             ShowPart("Secondary",alt != null);
@@ -530,8 +541,9 @@ namespace StreamSetup {
                 portable.IsChecked = plan.Portable;
                 desktop.IsChecked = plan.Desktop;
                 network.IsChecked = plan.Lan;
-                initialAutomatic = !plan.Portable && ReleaseChannel.Automatic;
-                automatic.IsChecked = plan.AutomaticUpdates ?? initialAutomatic;
+                var saved = !plan.Portable ? ReleaseChannel.Automatic : null;
+                initialAutomatic = plan.AutomaticChange(saved) ?? saved ?? false;
+                automatic.IsChecked = initialAutomatic;
                 loading = false;
                 UpdateOptions();
             }
@@ -543,7 +555,7 @@ namespace StreamSetup {
                 if (arguments != null) plan.Channel = Selected;
                 return;
             }
-            plan.AutomaticUpdates = automatic.IsChecked == initialAutomatic ? null : automatic.IsChecked;
+            if (automatic.IsChecked != initialAutomatic) plan.AutomaticUpdates = automatic.IsChecked;
             plan.Desktop = desktop.IsChecked == true;
             plan.Lan = network.IsChecked == true;
         }
@@ -644,16 +656,15 @@ namespace StreamSetup {
                 (result.Succeeded ? "_Finish" : plan.Portable ? "_Back to setup" : "_Try again");
             Reset(Page.Result,title,body,ok,launch || !result.Succeeded ? "_Close" : null,
                 result.Succeeded ? (result.RestartRequired ? "Restart pending" : Product.Version) : "Code " + result.ExitCode);
-            ShowPart("ResultIcon",true);
             string symbol;
             switch (result.Status) {
-                case Status.Success: symbol = "M4 10L8 14L16 6"; break;
+                case Status.Success: symbol = null; break;
                 case Status.RestartRequired: symbol = "M15 6A6.5 6.5 0 1 0 16 12M15 2V7H10"; break;
                 case Status.RolledBack: symbol = "M8 4L3 9L8 14M3 9H12Q17 9 17 14V16"; break;
                 case Status.Cancelled: symbol = "M5 10H15"; break;
                 default: symbol = "M10 4V11 M10 15V16"; break;
             }
-            Ui<System.Windows.Shapes.Path>("StatusMark").Data = Geometry.Parse(symbol);
+            Ui<System.Windows.Shapes.Path>("StatusMark").Data = symbol == null ? null : Geometry.Parse(symbol);
             Ui<Border>("ResultIcon").SetResourceReference(Border.BackgroundProperty,
                 result.Status == Status.Attention ? "Warning" : result.Status == Status.Failed ? "Danger" : "Accent");
             notice.Text = result.Notice;

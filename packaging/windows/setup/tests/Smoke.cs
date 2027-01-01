@@ -12,6 +12,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Media.Animation;
 
 namespace StreamSetup {
     internal static class Smoke {
@@ -170,6 +171,10 @@ namespace StreamSetup {
                 File.WriteAllText(Path.Combine(folder,Product.Name+"-"+scenario+".json"),output);
                 window.Complete(sample);
                 Render(scenario);
+                bool success = sample.Status == Status.Success;
+                Require((Get<FrameworkElement>("Done3").Visibility == Visibility.Visible) == success &&
+                        (Get<Border>("ResultIcon").Visibility == Visibility.Visible) != success,
+                        "Incorrect finish indicator for " + scenario);
                 Console.WriteLine(scenario + " => " + code + ", " + sample.State + ", " + sample.OptionalComponent);
             }
             var bad = Sample("repair-error");
@@ -212,7 +217,7 @@ namespace StreamSetup {
                 existing.Lan = false;
                 existing.Desktop = true;
                 var update = Plan.For(existing);
-                Require(update.Action == Operation.Upgrade && !update.Lan && update.Desktop && update.Block == null, "Preserve update selections");
+                Require(update.Action == Operation.Upgrade && update.AutomaticChange(null) == null && !update.Lan && update.Desktop && update.Block == null, "Preserve update selections");
             }
             foreach (var newer in new[]{new Version(release.Major,release.Minor,release.Build+1),
                      new Version(release.Major,release.Minor+1,0),new Version(release.Major+1,0,0),new Version(255,255,65535)}) {
@@ -231,10 +236,21 @@ namespace StreamSetup {
                 catch (ArgumentException) { checks++; }
             }
             Require(Plan.For(null).Lan && !Plan.For(null).Portable, "First install choices");
+            var fresh = Program.Parse(new[]{"/quiet"},()=>null,out report);
+            Require(fresh.AutomaticChange(null) == true, "Fresh setup enables automatic installer updates");
+            Require(fresh.AutomaticChange(false) == null && fresh.AutomaticChange(true) == null,
+                    "Fresh setup respects saved update preferences");
+            var manual = Program.Parse(new[]{"/noautoupdates"},()=>null,out report);
+            Require(manual.AutomaticChange(null) == false && manual.AutomaticChange(true) == false &&
+                    Evergreen.WithOptions(new string[0],manual).Contains("/noautoupdates"), "Preserve explicit update opt-out");
+            Require(Program.Parse(new[]{"/autoupdates"},()=>null,out report).AutomaticChange(false) == true,
+                    "Explicit opt-in overrides a saved Off");
             var personal = Existing();
             personal.Lan = false;
             personal.Desktop = true;
             var retainedPlan = Program.Parse(new[]{"/quiet","/repair"},()=>personal,out report);
+            Require(retainedPlan.AutomaticChange(null) == null && retainedPlan.AutomaticChange(false) == null,
+                    "Repair preserves existing installer update settings");
             Require(!retainedPlan.Lan && retainedPlan.Desktop, "Repair keeps selections");
             var progress = new List<Step>();
             var session = new InstallerSession(progress.Add,CancellationToken.None);
@@ -305,6 +321,8 @@ namespace StreamSetup {
                 Require(Get<CheckBox>("Network").IsChecked == true, "Private network default");
                 Require(Get<Button>("Primary").IsEnabled,"Valid options");
                 Get<System.Windows.Controls.Primitives.ToggleButton>("ShowAdvanced").IsChecked = true;
+                Require(Get<CheckBox>("Automatic").IsChecked == (ReleaseChannel.Automatic ?? true),
+                        "Advanced must show the saved preference or the fresh install default");
                 Render("options");
                 Require(Math.Abs(Bounds(Get<TextBlock>("Heading")).Top-headingTop) <= 1 &&
                         Math.Abs(Bounds(Get<Grid>("Modes")).Top-modesTop) <= 1, "Advanced moved the setup heading or mode cards");
@@ -329,7 +347,15 @@ namespace StreamSetup {
                 Require(!Get<Button>("Secondary").IsEnabled,"Can cancel rollback");
                 window.Complete(Result.Resolve(Operation.Install,0));
                 Render("finish");
+                Require(Get<FrameworkElement>("Done3").Visibility == Visibility.Visible &&
+                        Get<TextBlock>("Number3").Visibility == Visibility.Collapsed &&
+                        Get<Border>("InlineCheck").Visibility == Visibility.Collapsed, "Expected one check in Finish");
                 Render("finish-small",420,316,2);
+                var check = Bounds(Get<Border>("InlineCheck"));
+                var title = Bounds(Get<TextBlock>("Heading"));
+                Require(Get<Grid>("Stages").Visibility == Visibility.Collapsed && check.Width > 0 &&
+                        check.Right < title.Left && Math.Abs((check.Top+check.Bottom-title.Top-title.Bottom)/2) <= 1.5,
+                        "Compact check must sit beside the heading");
                 var removed = Result.Resolve(Operation.Uninstall,0);
                 window.Complete(removed);
                 Require(Get<Button>("OpenFolder").Visibility == Visibility.Collapsed,"Launch after removal");
@@ -355,6 +381,15 @@ namespace StreamSetup {
                 blocked.Maintenance = true;
                 Open(blocked);
                 Render("blocked");
+
+                // Detached views start still. Seek the storyboard explicitly to check the XAML targets.
+                var lake = (Storyboard)view.Resources["LakeMotion"];
+                var swell = (TranslateTransform)view.FindName("Swell");
+                Require(!swell.HasAnimatedProperties, "Unexpected motion in static layout");
+                lake.Begin(view,true);
+                lake.SeekAlignedToLastTick(view,TimeSpan.FromSeconds(1.7),TimeSeekOrigin.BeginTime);
+                Require(swell.Y > 1 && Get<Canvas>("Meteor").Opacity > 0, "Lake animation did not advance");
+                lake.Remove(view);
                 Console.WriteLine(Product.Name + ": "+ checks + " UI, CLI and result checks passed");
                 return 0;
             } catch (Exception error) { Console.WriteLine(error); return 1; }

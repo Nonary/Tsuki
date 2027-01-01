@@ -3,11 +3,22 @@ extern crate streaming_abi as _;
 use serde_json::json;
 use std::process::ExitCode;
 use streaming_sdk::Endpoint;
+#[cfg(any(windows, test))]
+mod downloads;
+
 const APP_ID: &str = "tsuki";
 
 fn register_updates() -> Result<(), Box<dyn std::error::Error>> {
     let channels: serde_json::Value =
         serde_json::from_str(include_str!("../../updates/channels.json"))?;
+    #[cfg(windows)]
+    let channels = {
+        let mut pins = channels;
+        if let Some(cache) = downloads::shared() {
+            pins["download_cache"] = json!(cache);
+        }
+        pins
+    };
     let mut updates = Endpoint::open("updates", b"{}")?;
     updates.call_json::<bool>(
         "register_client",

@@ -1,6 +1,6 @@
 # Tsuki Setup
 
-Builds the x64 Windows installer for the Tsuki streaming client. The output is **TsukiSetup.exe**. The launcher, backend, setup and MSI share release version 1.0.6. Version 1.0.0 was the first release. Newer and conflicting same-version builds remain protected.
+Builds the x64 Windows installer for the Tsuki streaming client. The output is **TsukiSetup.exe**. The launcher, backend, setup and MSI share release version 1.0.8. Version 1.0.0 was the first release. Newer and conflicting same-version builds remain protected.
 
 | Setting | Value |
 | --- | --- |
@@ -11,15 +11,15 @@ Builds the x64 Windows installer for the Tsuki streaming client. The output is *
 | Machine options | HKLM\SOFTWARE\Tsuki\Setup |
 | Pairing profile | %LOCALAPPDATA%\tsuki |
 
-**All users** creates a Start menu entry and defaults to a desktop shortcut. Advanced starts collapsed. It offers private-profile, local-subnet TCP and UDP rules for discovery (on by default) and automatic installer upgrades after a clean exit (off by default). The MSI stores the chosen folder for updates, repair and recovery. Neither mode installs a service, driver or sign-in task.
+**All users** creates a Start menu entry and defaults to a desktop shortcut. Advanced starts collapsed. It offers private-profile, local-subnet TCP and UDP rules for discovery (on by default) and automatic installer upgrades after a clean exit (on by default for the installing account). The MSI stores the chosen folder for updates, repair and recovery. Neither mode installs a service, driver or sign-in task.
 
 **Portable** reads the MSI as a file archive. It checks the embedded payload and each unpacked file, omits the machine installer helper and creates portable.dat. Open UI\Tsuki.exe. Keep the entire directory together. The launcher, plugin and module settings live in data. Pairings remain in the Windows profile. To replace a portable build, unpack into a fresh folder. With Tsuki closed, move your previous data folder into the new copy in place of its initial settings.
 
 ## Prepare the checked stage
 
-Build in a separate clean staging copy. The package named tsuki in client/Cargo.toml and its entry in Cargo.lock must both have version 1.0.6. Keep the package name, pairing profile and integration paths. The backend and Qt About screen take their version from that package. Set the matching Windows resource at qmake time from the ui\windows\out directory.
+Build in a separate clean staging copy. The package named tsuki in client/Cargo.toml and its entry in Cargo.lock must both have version 1.0.8. Keep the package name, pairing profile and integration paths. The backend and Qt About screen take their version from that package. Set the matching Windows resource at qmake time from the ui\windows\out directory.
 
-    qmake ..\ui.pro VERSION=1.0.6
+    qmake ..\ui.pro VERSION=1.0.8
     nmake /nologo
 
 For SDL2-compat, include the matching x64 SDL3.dll beside SDL2.dll at the package root. The backend loads this dependency dynamically. The Qt launcher keeps its own copy under UI.

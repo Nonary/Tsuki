@@ -72,7 +72,7 @@ TestCase {
         const pulse = app.routePadButton("standard", button);
         if (pulse) keyClick(pulse);
     }
-    function openPlugins(state, width, height) {
+    function openBrowser(state, width, height) {
         app.width = width || 1280; app.height = height || 720;
         app.gamepadConnected = true;
         manager.initial = state;
@@ -90,6 +90,22 @@ TestCase {
         compare(manager.calls.length, 1);
         compare(manager.calls[0].action, "state");
         compare(services.backend.requests, 0);
+        const browser = item("pluginBrowser");
+        tryCompare(browser, "opened", true);
+        focused("pluginBrowserControls");
+        return browser;
+    }
+    // The compact view remains available for dense inventories and local
+    // permissions. Reach it through the same menu as a user.
+    function openPlugins(state, width, height) {
+        const browser = openBrowser(state, width, height);
+        pad("north");
+        const index = browser.commands.findIndex(command => command.key === "list");
+        verify(index >= 0);
+        for (let i = 0; i < index; ++i) pad("down");
+        pad("south");
+        tryCompare(browser, "visible", false);
+        focused("pluginTabInstalled");
         return item("pluginSettings");
     }
     // Set focus on a named hit target to scroll long test data into view, then
@@ -117,6 +133,19 @@ TestCase {
         tryCompare(manager, "action", action);
         compare(manager.busy, true);
         compare(manager.calls[manager.calls.length - 1].args, args);
+    }
+    function test_plugin_updates_are_on_by_default_and_can_be_disabled() {
+        openPlugins(snapshot(), 800, 600);
+        const toggle = item("automaticPluginUpdates");
+        verify(toggle.checked);
+        click("automaticPluginUpdates");
+        tryCompare(services.prefs, "automaticPluginUpdates", false);
+        click("pluginTabAvailable");
+        verify(!toggle.visible);
+        click("pluginTabInstalled");
+        verify(toggle.visible && !toggle.checked);
+        click("automaticPluginUpdates");
+        tryCompare(services.prefs, "automaticPluginUpdates", true);
     }
     function test_local_filter_import_requires_a_selected_pair_and_starts_disabled() {
         manager.localFiltersAllowed = true;
@@ -543,6 +572,61 @@ TestCase {
         expectRequest("update", [a.id]);
         manager.finish({ok: true, state: snapshot([row({status: "disabled", version: "1.1.0"})])});
         tryVerify(() => { const update = lookup("pluginUpdate_" + a.id); return !update || !update.visible; });
+    }
+    function test_browser_editable_linked_providers_are_installed() {
+        const state = snapshot();
+        const seat = {id:"core.multiseat", name:"Multiseat (Multiuser)", contract:"multiseat/1", packaged:false};
+        const padSource = {id:"core.dualsense-guard", name:"DualSense Stick Guard", contract:"controller-source/1", packaged:false};
+        state.providers = [seat, padSource, {id:"core.transport", name:"Transport", packaged:false}];
+        const page = (p, key, label, value) => Object.assign({}, p, {
+            revision:"ab".repeat(32), overridden:[], config:{[key]:value},
+            settings:[{key, label, kind:"boolean", default:value}]});
+        state.settings = {contract:"plugin-settings/1", pages:[
+            page(seat, "enabled", "Enable Multiseat", true),
+            page(padSource, "enabled", "Filter left-stick reversals", true)]};
+        const browser = openBrowser(state, 1280, 800);
+        compare(browser.items.length, 2);
+        compare(browser.current.title, seat.name);
+        pad("south"); focused("pluginEnabled"); pad("east"); focused("pluginBrowserControls");
+        pad("down"); compare(browser.current.title, padSource.name);
+        pad("south"); focused("pluginEnabled"); pad("south");
+        pad("down"); focused("pluginSave"); pad("south");
+        expectRequest("save-settings", [padSource.id, state.settings.pages[1].revision, JSON.stringify({enabled:false})]);
+    }
+    function test_browser_pad_install_enable_configure_and_return() {
+        const plugin = row({installable:true});
+        const browser = openBrowser(snapshot([], [plugin]), 960, 540);
+        pad("r"); compare(browser.current.title, plugin.name);
+        compare(browser.primary, "Install");
+        pad("south"); approveReview(plugin.id); expectRequest("install", [official, plugin.id]);
+        pad("south"); compare(manager.calls.length, 2);
+        manager.finish({ok:true, state:snapshot([plugin])});
+        tryCompare(browser, "primary", "Enable");
+        compare(browser.current.title, plugin.name);
+        pad("south"); expectRequest("enable", [plugin.id]);
+        manager.finish({ok:true, state:snapshot([row({enabled:true})])});
+        tryCompare(browser, "primary", "Disable");
+        pad("west"); focused("pluginStrength");
+        pad("right"); pad("east");
+        focused("pluginBrowserControls");
+        compare(browser.current.title, plugin.name);
+        compare(manager.calls.length, 3);
+        pad("east"); tryCompare(browser, "visible", false);
+        tryCompare(item("settingsCategoryList").currentItem, "activeFocus", true);
+        compare(app.route, "settings");
+    }
+    function test_browser_search_and_controller_back() {
+        const browser = openBrowser(snapshot([], [row(), row({id:"test.other",name:"Night sky"})]));
+        pad("r"); pad("north"); pad("south");
+        const keyboard = item("consoleKeyboard");
+        tryCompare(keyboard,"opened",true);
+        keyboard.draftText = "Night"; pad("up"); focused("keyboardDraft"); pad("south");
+        focused("pluginBrowserControls");
+        tryCompare(browser.current, "title", "Night sky");
+        compare(browser.items.length, 1);
+        pad("east"); compare(browser.items.length, 2);
+        pad("north"); verify(browser.menu); pad("east"); verify(!browser.menu);
+        verify(browser.opened); compare(manager.calls.length, 1);
     }
     function test_core_settings_use_the_provider_schema_and_restore_focus() {
         const state = snapshot();

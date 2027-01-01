@@ -1,3 +1,4 @@
+#include "../pluginupdates.h"
 #include "../installerpreferences.h"
 #include <QTemporaryDir>
 #include <QtTest>
@@ -83,12 +84,37 @@ private slots:
     QVERIFY(TsukiSetup::configurePortable(moved, data));
     QVERIFY(QSettings().fileName().startsWith(moved + "/data/"));
     QVERIFY(!QSettings().value("launcher/v1/discover", true).toBool());
+
+    int refreshed = 0;
+    PluginUpdates plugins(QCoreApplication::applicationFilePath(), [&] { ++refreshed; });
+    plugins.start();
+    QTRY_COMPARE(refreshed, 1);
+    QSettings prefs;
+    QVERIFY(prefs.value(PluginUpdates::checkedKey).toLongLong() > 0);
+    plugins.check();
+    QTest::qWait(100);
+    QCOMPARE(refreshed, 1);
+    prefs.setValue(PluginUpdates::enabledKey, false);
+    prefs.remove(PluginUpdates::checkedKey);
+    prefs.sync();
+    plugins.check();
+    QTest::qWait(100);
+    QCOMPARE(refreshed, 1);
+    QVERIFY(!prefs.contains(PluginUpdates::checkedKey));
+    prefs.setValue(PluginUpdates::enabledKey, true);
+    prefs.sync();
+    plugins.check();
+    QTRY_COMPARE(refreshed, 2);
   }
 };
 
 int main(int argc, char **argv) {
   QCoreApplication app(argc, argv);
   const auto args = app.arguments();
+  if (args.mid(1) == QStringList{"plugins", "auto-update"}) {
+    puts(R"({"updated":1})");
+    return 0;
+  }
   if (args.value(1) == "modules" && args.value(2) == "updater") {
     QSettings prefs(qEnvironmentVariable("TSUKI_TEST_PROFILE"), QSettings::IniFormat);
     if (prefs.value("current") == "error") return 1;

@@ -192,7 +192,7 @@ private slots:
     QVERIFY(page(manager, id)["overridden"].toList().isEmpty());
     w->close();
 
-    QCOMPARE(w->color(), QColor("#0b0d10"));
+    QCOMPARE(w->color(), QColor("#0b1120"));
 
     // Closing the repair editor must not silently lose a switch change.
     const QString repair = "core.video-repair.fsr3";

@@ -166,7 +166,11 @@ int main(int argc, char **argv) {
   if (!initializePluginRuntime(smoke || internalTest)) return 1;
   LauncherApplication a(argc, argv);
   a.setApplicationDisplayName("Tsuki");
-  a.setWindowIcon(QIcon(":/streaming-settings/assets/tsuki.svg"));
+  a.setWindowIcon(QIcon(":/streaming-settings/assets/tsuki.png"));
+#ifdef Q_OS_LINUX
+  // Wayland looks up the taskbar icon using the installed desktop file ID.
+  a.setDesktopFileName(QStringLiteral("io.github.Nonary.Tsuki"));
+#endif
   const auto commandLine = a.arguments().mid(1);
 
   Discovery discovery(launcherBackendPath());
@@ -290,7 +294,12 @@ int main(int argc, char **argv) {
     Q_CLEANUP_RESOURCE(ui);
   }
   CoreUpdates coreUpdates(launcherBackendPath());
+  PluginUpdates pluginUpdates(launcherBackendPath(), [&] {
+    auto *manager = c.plugins();
+    if (manager->loaded() && !manager->busy()) manager->run("state");
+  });
   const auto startUpdates = [&] {
+    if (!smoke && !internalTest) pluginUpdates.start();
 #ifdef Q_OS_WIN
     if (!installRoot.isEmpty() || !portableData.isEmpty()) return TsukiSetup::start(coreUpdates, setupPreferences);
 #endif
@@ -429,6 +438,8 @@ int main(int argc, char **argv) {
   c.setLauncherDefaults(defaults);
   auto *preferences = new LauncherPreferences(e, smoke ? QString{} : ui.id, defaults);
   preferences->setParent(&e);
+  QObject::connect(preferences, &LauncherPreferences::automaticPluginUpdatesChanged,
+                   &pluginUpdates, &PluginUpdates::check);
   QVariantMap initial{{"launcherPreferences", QVariant::fromValue(preferences)},
                       {"launcherUpdates", QVariant::fromValue(&updates)},
                       {"cliRequest", cli.properties}};

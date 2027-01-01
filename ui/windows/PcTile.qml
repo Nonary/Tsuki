@@ -39,7 +39,8 @@ ConsoleButton {
                 id: caption
                 width: parent.width
                 y: parent.height - height
-                text: tile.text; role: "heading"; font.weight: Font.Normal
+                text: tile.text; role: "heading"; font.weight: Font.DemiBold
+                color: tile.selected ? TsukiTheme.selectedInk : TsukiTheme.text
                 font.pixelSize: Style.typePx(22, tile.Window.window)
                 textFormat: Text.PlainText; elide: Text.ElideRight
             }
@@ -57,7 +58,7 @@ ConsoleButton {
                 ConsoleText {
                     id: detail
                     role: "caption"
-                    color: TsukiTheme.caption
+                    color: tile.selected ? TsukiTheme.selectedCaption : TsukiTheme.caption
                     text: tile.statusText
                     width: parent.width - dot.width - parent.spacing
                     elide: Text.ElideRight

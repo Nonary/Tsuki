@@ -152,6 +152,19 @@ namespace StreamSetup {
         internal string Destination, Channel;
         internal bool Bundled;
         internal bool? AutomaticUpdates;
+
+        // Only initialize the installing account on a fresh install. A null change
+        // leaves the helper's preference and last-check timestamp alone.
+        internal bool? AutomaticChange(bool? saved) =>
+            AutomaticUpdates ?? (Installed == null && !saved.HasValue ? (bool?)true : null);
+
+        internal void SaveUpdatePreferences() {
+            if (Portable) return;
+            if (Channel != null) ReleaseChannel.Queue(Channel);
+            var change = AutomaticChange(ReleaseChannel.Automatic);
+            if (change.HasValue) ReleaseChannel.SetAutomatic(change.Value,Evergreen.InitialChannel(this));
+        }
+
         internal string Block;
         internal int BlockCode = 1638;
         internal string SourceHash = Product.Hash;
@@ -430,9 +443,7 @@ namespace StreamSetup {
                     if (result.Succeeded) {
                         cached = false;
                         try {
-                            if (plan.Channel != null) ReleaseChannel.Queue(plan.Channel);
-                            if (plan.AutomaticUpdates.HasValue)
-                                ReleaseChannel.SetAutomatic(plan.AutomaticUpdates.Value,plan.Channel ?? Evergreen.InitialChannel(plan));
+                            plan.SaveUpdatePreferences();
                         } catch (Exception error) {
                             if (!result.RestartRequired) result.Status = Status.Attention;
                             result.Notice = Result.Join(result.Notice,"Review update preferences in Tsuki. " + error.Message);

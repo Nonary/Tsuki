@@ -93,6 +93,19 @@ impl Cli {
         c
     }
 
+    fn update_command(&self, args: &[&str]) -> Value {
+        let out = self
+            .command()
+            .env_remove("STREAMING_MODULES")
+            .env_remove("STREAMING_MODULAR_CLIENT")
+            .env("STREAMING_CORE_SANDBOX", "on")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    }
+
     fn manage(&self, args: &[&str], ok: bool) -> Value {
         let out = self
             .command()
@@ -699,6 +712,11 @@ fn portable_backend_and_enabled_package_move_together() {
     // Different cwd AND different per-user roots; neither may explain the result.
     let mut c = Cli::fresh();
     c.exe = moved.join(name);
+    assert_eq!(c.update_command(&["plugins", "auto-update"])["updated"], 0);
+    assert_eq!(
+        c.update_command(&["modules", "updater", "status"])["mode"],
+        "install"
+    );
     let after_move = c.state();
     let row = item(&after_move, "installed", FILTER);
     assert_eq!(row["enabled"], true);
@@ -945,4 +963,53 @@ fn release_zip_is_reviewed_installed_disabled_and_verified_offline() {
         item(&enabled, "installed", FILTER)["packageStatus"],
         "verified"
     );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn portable_automatic_updates_follow_the_folder_and_preserve_settings() {
+    const ID: &str = "studio.dusk-contrast";
+    let workspace = package_dir();
+    let root = workspace.path().join("First");
+    let moved = workspace.path().join("Second");
+    fs::create_dir(&root).unwrap();
+    stage_backend(&root.join("tsuki"));
+    fs::write(root.join("portable.dat"), "").unwrap();
+    let server = local_repository::Repository::start();
+    let mut c = Cli::fresh();
+    c.exe = root.join("tsuki");
+    c.ca = Some(server.root.path().join("ca.pem"));
+    let status = ["modules", "updater", "status"];
+    let auto = ["plugins", "auto-update"];
+    assert_eq!(c.update_command(&status)["mode"], "install");
+    c.update_command(&["modules", "updater", "policy", "off"]);
+    let preview = c.manage(&["preview", &server.url], true);
+    let source = &preview["preview"];
+    let address = source["address"].as_str().unwrap();
+    let key = source["fingerprint"].as_str().unwrap();
+    c.state_after(&["trust", address, key]);
+    c.state_after(&["install", address, ID]);
+    c.state_after(&["configure", ID, r#"{"strength":49}"#]);
+    c.state_after(&["enable", ID]);
+    fs::write(server.root.path().join("current"), "2").unwrap();
+    fs::write(server.root.path().join("bad-signature"), "").unwrap();
+    assert_eq!(c.update_command(&auto)["updated"], 0);
+    assert_eq!(item(&c.state(), "installed", ID)["version"], "1.0.0");
+    fs::remove_file(server.root.path().join("bad-signature")).unwrap();
+    assert_eq!(c.update_command(&auto)["updated"], 1);
+    assert!(!c.data_root().join("tsuki").exists());
+    drop(c);
+    drop(server);
+    fs::rename(root, &moved).unwrap();
+    let mut c = Cli::fresh();
+    c.exe = moved.join("tsuki");
+    assert_eq!(c.update_command(&auto)["updated"], 0);
+    assert_eq!(c.update_command(&status)["mode"], "off");
+    let state = c.state();
+    let plugin = item(&state, "installed", ID);
+    assert_eq!(plugin["version"], "1.1.0");
+    assert_eq!(plugin["config"]["strength"], 49);
+    assert_eq!(plugin["enabled"], true);
+    assert_eq!(plugin["packageStatus"], "verified");
+    assert!(!c.data_root().join("tsuki").exists());
 }

@@ -21,6 +21,23 @@ TestCase {
     }
     property var services
     readonly property var shell: services ? services.window : null
+    function test_pluginPadNavigation() {
+        shell.openBuiltInSettings("plugins");
+        const browser = control("pluginBrowser");
+        tryCompare(browser, "opened", true);
+        browser.listRequested(false);
+        tryCompare(control("pluginTabInstalled"), "activeFocus", true);
+        keyClick(shell.routePadButton("standard", "down"));
+        tryCompare(control("automaticPluginUpdates"), "activeFocus", true);
+        keyClick(shell.routePadButton("standard", "up"));
+        tryCompare(control("pluginTabInstalled"), "activeFocus", true);
+        for (const tab of ["Available", "Core", "Repositories", "Installed"]) {
+            shell.routePadButton("standard", "r");
+            tryCompare(control("pluginTab" + tab), "activeFocus", true);
+        }
+        shell.routePadButton("standard", "l");
+        tryCompare(control("pluginTabRepositories"), "activeFocus", true);
+    }
     function init() {
         LauncherNavigation.inputMethod = "keyboard";
         services = createTemporaryObject(fixture, this);
@@ -610,6 +627,24 @@ TestCase {
         const origin = shell.activeFocusItem;
         keyPress(key);
         if (origin === shell.activeFocusItem) keyRelease(key);
+    }
+    function test_controller_fullscreen_from_header_with_saved_mode() {
+        services.prefs.displayMode = "fullscreen";
+        shell.hide();
+        shell.showLauncher();
+        compare(shell.visibility, Window.FullScreen);
+        shell.requestActivate();
+        tryCompare(shell, "active", true);
+        shell.gamepadConnected = true;
+        shell.focusNavigation();
+        pressPad("up");
+        const button = control("launcherFullscreen");
+        tryCompare(button, "activeFocus", true);
+        pressPad("south");
+        tryCompare(shell, "visibility", Window.Windowed);
+        pressPad("south");
+        tryCompare(shell, "visibility", Window.FullScreen);
+        compare(services.prefs.displayMode, "fullscreen");
     }
     function test_controller_connect_and_header_exit() {
         tryCompare(control("addPcTile"), "activeFocus", true);

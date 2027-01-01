@@ -1,6 +1,7 @@
 #pragma once
 
 #include "backendpath.h"
+#include "pluginupdates.h"
 #include "launcherdefaults.h"
 #include "displayrates.h"
 
@@ -48,6 +49,7 @@ class LauncherPreferences final : public QObject {
   Q_PROPERTY(bool testMode READ testMode WRITE setTestMode NOTIFY testModeChanged)
   Q_PROPERTY(bool sandboxCorePlugins READ sandboxCorePlugins WRITE setSandboxCorePlugins NOTIFY sandboxCorePluginsChanged)
   Q_PROPERTY(bool activeCoreSandbox READ activeCoreSandbox CONSTANT)
+  Q_PROPERTY(bool automaticPluginUpdates READ automaticPluginUpdates WRITE setAutomaticPluginUpdates NOTIFY automaticPluginUpdatesChanged)
   Q_PROPERTY(bool pluginGuestAdmin READ pluginGuestAdmin WRITE setPluginGuestAdmin NOTIFY pluginGuestAdminChanged)
   Q_PROPERTY(QStringList pluginGpus READ pluginGpus CONSTANT)
   Q_PROPERTY(QString pluginGpu READ pluginGpu WRITE setPluginGpu NOTIFY pluginGpuChanged)
@@ -226,6 +228,16 @@ public:
     permissions.sync();
     emit pluginGpuChanged();
   }
+  bool automaticPluginUpdates() const {
+    return !isolated && settings.value(PluginUpdates::enabledKey, true).toBool();
+  }
+  void setAutomaticPluginUpdates(bool value) {
+    if (isolated || value == automaticPluginUpdates()) return;
+    settings.setValue(PluginUpdates::enabledKey, value);
+    if (value) settings.remove(PluginUpdates::checkedKey);
+    settings.sync();
+    emit automaticPluginUpdatesChanged();
+  }
   bool pluginGuestAdmin() const { return !isolated && savedPluginGuestAdmin(permissions); }
   void setPluginGuestAdmin(bool value) {
     if (isolated || value == pluginGuestAdmin()) return;
@@ -273,6 +285,7 @@ signals:
   void pluginGpuChanged();
   void drawGpuChanged();
   void drawResourcesChanged();
+  void automaticPluginUpdatesChanged();
   void pluginGuestAdminChanged();
   void displayModeChanged();
   void controllerFullscreenChanged();

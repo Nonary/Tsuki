@@ -17,7 +17,7 @@
     <file>ConsoleText.qml</file>
     <file>LauncherNavigation.qml</file>
     <file>qmldir</file>
-    <file>assets/tsuki.svg</file>
+    <file>assets/tsuki.png</file>
     <file>RowWash.qml</file>
     <file>Washi.qml</file>
     <file>InkLine.qml</file>

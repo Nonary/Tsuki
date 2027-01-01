@@ -199,6 +199,7 @@ Item {
         property bool sandboxCorePlugins: true
         property bool restrictedScene: false
         property bool activeCoreSandbox: true
+        property bool automaticPluginUpdates: true
         property bool pluginGuestAdmin: false
         property string pluginGpu: ""
         property string drawGpu: ""

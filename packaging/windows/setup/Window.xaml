@@ -4,6 +4,32 @@
       TextElement.FontFamily="Segoe UI, Arial" TextElement.FontSize="15" UseLayoutRounding="True"
       TextOptions.TextFormattingMode="Ideal" SnapsToDevicePixels="True">
     <Grid.Resources>
+        <!-- All ambient motion shares one clock and the landscape's coordinate space. -->
+        <Storyboard x:Key="LakeMotion">
+            <DoubleAnimation Storyboard.TargetName="Swell" Storyboard.TargetProperty="Y"
+                             From="-2" To="2" Duration="0:0:1.8" AutoReverse="True" RepeatBehavior="Forever" AccelerationRatio=".5" DecelerationRatio=".5"/>
+            <DoubleAnimation Storyboard.TargetName="Roll" Storyboard.TargetProperty="Angle"
+                             From="-3" To="3" Duration="0:0:2.3" AutoReverse="True" RepeatBehavior="Forever" AccelerationRatio=".5" DecelerationRatio=".5"/>
+            <DoubleAnimation Storyboard.TargetName="Ripple" Storyboard.TargetProperty="X"
+                             From="-6" To="6" Duration="0:0:2.6" AutoReverse="True" RepeatBehavior="Forever" AccelerationRatio=".5" DecelerationRatio=".5"/>
+            <DoubleAnimation Storyboard.TargetName="Glints" Storyboard.TargetProperty="Opacity"
+                             From=".4" To="1" Duration="0:0:1.55" AutoReverse="True" RepeatBehavior="Forever"/>
+            <DoubleAnimation Storyboard.TargetName="Shimmer" Storyboard.TargetProperty="X"
+                             From="5" To="-5" Duration="0:0:1.9" AutoReverse="True" RepeatBehavior="Forever" AccelerationRatio=".5" DecelerationRatio=".5"/>
+            <DoubleAnimation Storyboard.TargetName="Haze" Storyboard.TargetProperty="X"
+                             From="-15" To="16" Duration="0:0:9" AutoReverse="True" RepeatBehavior="Forever" AccelerationRatio=".5" DecelerationRatio=".5"/>
+            <DoubleAnimation Storyboard.TargetName="Stars" Storyboard.TargetProperty="Opacity"
+                             From=".22" To="1" Duration="0:0:1.7" AutoReverse="True" RepeatBehavior="Forever"/>
+            <ParallelTimeline BeginTime="0:0:0.8" Duration="0:0:8" RepeatBehavior="Forever">
+                <DoubleAnimation Storyboard.TargetName="Streak" Storyboard.TargetProperty="X" From="0" To="-132" Duration="0:0:1.2"/>
+                <DoubleAnimation Storyboard.TargetName="Streak" Storyboard.TargetProperty="Y" From="0" To="76" Duration="0:0:1.2"/>
+                <DoubleAnimationUsingKeyFrames Storyboard.TargetName="Meteor" Storyboard.TargetProperty="Opacity">
+                    <LinearDoubleKeyFrame KeyTime="0:0:0" Value="0"/>
+                    <LinearDoubleKeyFrame KeyTime="0:0:0.28" Value="1"/>
+                    <LinearDoubleKeyFrame KeyTime="0:0:1.2" Value="0"/>
+                </DoubleAnimationUsingKeyFrames>
+            </ParallelTimeline>
+        </Storyboard>
         <LinearGradientBrush x:Key="FadeLeft" StartPoint="0,0" EndPoint="1,0">
             <GradientStop Color="Transparent" Offset="0"/>
             <GradientStop Color="White" Offset="0.42"/>
@@ -259,7 +285,19 @@
                     </LinearGradientBrush>
                 </Canvas.Background>
                 <Path Stroke="#99DEFF" StrokeThickness="1.8" Data="M34 69h2 M23 173h2 M54 227h2 M105 141h1 M75 90h1 M106 56h2 M331 40h1 M365 113h2 M388 92h1 M405 214h2 M316 194h1 M334 266h2 M403 307h2 M51 267h2 M80 302h1 M135 230h2 M275 233h1 M355 212h2 M116 23h1 M234 18h1 M414 17h1 M395 161h1 M322 132h1"/>
-                <Path Fill="#CBF3FF" Data="M99 201l1 6 5 1 -5 1 -1 6 -1 -6 -5 -1 5 -1Z M344 68l1 5 4 1 -4 1 -1 5 -1 -5 -4 -1 4 -1Z M370 246l1 4 4 1 -4 1 -1 4 -1 -4 -4 -1 4 -1Z"/>
+                <Path x:Name="Stars" Fill="#CBF3FF" Data="M99 201l1 6 5 1 -5 1 -1 6 -1 -6 -5 -1 5 -1Z M344 68l1 5 4 1 -4 1 -1 5 -1 -5 -4 -1 4 -1Z M370 246l1 4 4 1 -4 1 -1 4 -1 -4 -4 -1 4 -1Z"/>
+                <Canvas x:Name="Meteor" Opacity="0">
+                    <Canvas.RenderTransform><TranslateTransform x:Name="Streak"/></Canvas.RenderTransform>
+                    <Path Data="M408 40L475 0L407 42Z">
+                        <Path.Fill>
+                            <LinearGradientBrush StartPoint="0,1" EndPoint="1,0">
+                                <GradientStop Color="#EBFFFF" Offset="0"/>
+                                <GradientStop Color="#00B7EFFF" Offset="1"/>
+                            </LinearGradientBrush>
+                        </Path.Fill>
+                    </Path>
+                    <Ellipse Width="4" Height="4" Canvas.Left="406" Canvas.Top="39" Fill="#EDFFFF"/>
+                </Canvas>
                 <Ellipse Width="330" Height="330" Canvas.Left="81" Canvas.Top="148">
                     <Ellipse.Fill>
                         <RadialGradientBrush>
@@ -270,7 +308,9 @@
                     </Ellipse.Fill>
                 </Ellipse>
                 <Ellipse Width="124" Height="124" Canvas.Left="184" Canvas.Top="251" Fill="#FFFCDF"/>
-                <Path Fill="#67D4E9F6" Data="M0 285L102 291L47 293L151 300L0 299Z M331 326L440 317V332L282 335L366 328Z M238 352L358 345L314 351L398 352Z"/>
+                <Path Fill="#67D4E9F6" Data="M-20 285L102 291L47 293L151 300L-20 299Z M331 326L460 317V332L282 335L366 328Z M238 352L358 345L314 351L398 352Z">
+                    <Path.RenderTransform><TranslateTransform x:Name="Haze"/></Path.RenderTransform>
+                </Path>
                 <Path Fill="#4A7CA8" Data="M0 338L58 370L82 365L114 352L134 349L150 355L232 387L265 375L303 357L326 358L360 349L377 353L440 324V449H0Z"/>
                 <Path Fill="#235689" Data="M0 359Q98 348 151 308L169 307Q210 350 301 376L368 397H0Z"/>
                 <Path Fill="#D6F4FE" Data="M79 344Q121 330 151 308L169 307Q195 333 234 350L197 339L206 350L171 329L175 339L155 323L139 335L141 326L109 344L121 332Z"/>
@@ -287,10 +327,26 @@
                     </Rectangle.Fill>
                 </Rectangle>
                 <Path Stroke="#CEF3FF" Opacity=".58" StrokeThickness="1.5" Data="M12 419h95 M86 425h58 M160 430h49 M364 423h39 M344 442h88 M40 447h101 M127 456h52 M293 450h63 M315 475h81 M119 498h43 M185 458h19 M281 522h29 M286 537h44 M129 516h76 M160 530h29 M188 572h36 M156 558h23"/>
-                <Path Stroke="#FFFACF" StrokeThickness="2.8" Data="M231 408h31 M215 412h52 M227 416h22m6 0h12 M240 421h22 M219 427h25m5 0h24 M234 434h28 M212 440h17m9 0h33 M226 447h25 M241 455h36 M222 468h12m7 0h21 M213 480h31 M251 481h29 M234 493h27 M224 504h11m13 0h14 M216 521h34 M244 542h15 M214 553h29"/>
-                <Path Fill="#0B2448" Data="M159 468L215 468L207 475H167Z M188 467V420H190V467Z"/>
-                <Path Fill="#FCF4D0" Data="M185 424V464H160Q177 452 185 424Z M192 437L209 464H192Z"/>
-                <Path Stroke="#122F57" StrokeThickness="2" Data="M166 478h32 M177 482h27 M183 487h8"/>
+                <Path Stroke="#FFFACF" StrokeThickness="2.8" Data="M231 408h31 M227 416h22m6 0h12 M219 427h25m5 0h24 M212 440h17m9 0h33 M241 455h36 M213 480h31 M234 493h27 M216 521h34 M214 553h29">
+                    <Path.RenderTransform><TranslateTransform x:Name="Ripple"/></Path.RenderTransform>
+                </Path>
+                <Path x:Name="Glints" Stroke="#FFFACF" StrokeThickness="2.8" Data="M215 412h52 M240 421h22 M234 434h28 M226 447h25 M222 468h12m7 0h21 M251 481h29 M224 504h11m13 0h14 M244 542h15">
+                    <Path.RenderTransform><TranslateTransform x:Name="Shimmer"/></Path.RenderTransform>
+                </Path>
+                <Canvas x:Name="Sailboat">
+                    <Canvas.RenderTransform><TranslateTransform/></Canvas.RenderTransform>
+                    <Path Stroke="#122F57" StrokeThickness="2" Data="M166 478h32 M177 482h27 M183 487h8"/>
+                    <Canvas>
+                        <Canvas.RenderTransform>
+                            <TransformGroup>
+                                <RotateTransform x:Name="Roll" CenterX="188" CenterY="469"/>
+                                <TranslateTransform x:Name="Swell"/>
+                            </TransformGroup>
+                        </Canvas.RenderTransform>
+                        <Path Fill="#0B2448" Data="M159 468L215 468L207 475H167Z M188 467V420H190V467Z"/>
+                        <Path Fill="#FCF4D0" Data="M185 424V464H160Q177 452 185 424Z M192 437L209 464H192Z"/>
+                    </Canvas>
+                </Canvas>
                 <Path Fill="#0B2040" Data="M0 392L38 402L74 418L121 431L0 433Z M440 388L393 411L310 420H440Z"/>
                 <Canvas TextElement.Foreground="#071831">
                     <Path Fill="#071831" Data="M0 433L68 497L100 508L130 541L192 590L255 618L321 575L376 506L440 458V640H0Z"/>
@@ -305,7 +361,6 @@
                 </Canvas>
             </Canvas>
         </Viewbox>
-        <Canvas x:Name="Fireflies" IsHitTestVisible="False" ClipToBounds="True"/>
         <StackPanel x:Name="Brand" HorizontalAlignment="Center" VerticalAlignment="Top">
             <Image x:Name="Mark" Width="62" Height="62" RenderOptions.BitmapScalingMode="HighQuality" Margin="0,0,0,10"/>
             <StackPanel VerticalAlignment="Center">
@@ -334,7 +389,7 @@
             </StackPanel>
             <Border Grid.Column="3" Background="{DynamicResource Line}" Height="1" Margin="16,0"/>
             <StackPanel x:Name="Stage3" Grid.Column="4" Orientation="Horizontal">
-                <Border x:Name="Badge3" Style="{StaticResource Stage}"><Grid><TextBlock VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,1,0,0" x:Name="Number3" Text="3"/><Path x:Name="Done3" Style="{StaticResource Symbol}" Data="M0 5L4 9L12 0" Visibility="Collapsed"/></Grid></Border>
+                <Border x:Name="Badge3" Style="{StaticResource Stage}"><Grid><TextBlock VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,1,0,0" x:Name="Number3" Text="3"/><Path x:Name="Done3" Style="{StaticResource Symbol}" Stroke="{DynamicResource Ink}" Data="M0 5L4 9L12 0" Visibility="Collapsed"/></Grid></Border>
                 <TextBlock x:Name="Label3" Text="Finish" VerticalAlignment="Center"/>
             </StackPanel>
         </Grid>
@@ -360,7 +415,14 @@
                               StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
                     </Canvas></Viewbox>
                 </Border>
-                <TextBlock x:Name="Heading" FontFamily="Georgia, Times New Roman" FontSize="34" AutomationProperties.LiveSetting="Polite"/>
+                <DockPanel>
+                    <!-- Keep the check beside the heading when the step row is hidden. -->
+                    <Border x:Name="InlineCheck" Style="{StaticResource Stage}" Background="{DynamicResource Accent}"
+                            BorderThickness="0" Margin="0,0,8,2" VerticalAlignment="Center" Visibility="Collapsed" IsHitTestVisible="False">
+                        <Path Style="{StaticResource Symbol}" Stroke="{DynamicResource Ink}" Data="M0 5L4 9L12 0"/>
+                    </Border>
+                    <TextBlock x:Name="Heading" VerticalAlignment="Center" FontFamily="Georgia, Times New Roman" FontSize="34" AutomationProperties.LiveSetting="Polite"/>
+                </DockPanel>
                 <TextBlock x:Name="Description" Margin="0,10,0,0" Foreground="{DynamicResource Muted}" LineHeight="22"/>
                 <StackPanel x:Name="Channels" Visibility="Collapsed" Margin="0,26,0,0">
                     <TextBlock x:Name="ReleaseError" Foreground="{DynamicResource Danger}" Margin="0,0,0,12"

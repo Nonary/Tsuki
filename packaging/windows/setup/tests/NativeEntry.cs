@@ -44,6 +44,9 @@ class NativeEntry {
                 if (new RadioButtonAutomationPeer(Get<RadioButton>("Stable")).GetName() != "Stable" ||
                     new RadioButtonAutomationPeer(Get<RadioButton>("Preview")).GetName() != "Pre-Release")
                     throw new Exception("Missing accessible release names.");
+                var mark = Get<Image>("Mark").Source;
+                if (mark == null || window.Icon != mark)
+                    throw new Exception("The setup window and artwork must share the Tsuki icon.");
                 Capture("release");
                 Get<RadioButton>("Preview").IsChecked = true;
                 Click("Bundled");

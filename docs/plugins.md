@@ -11,11 +11,17 @@ Open **Settings → Plugins**. You don’t need to select a PC or pair a host.
 
 Press **Ctrl+Shift+P** to open the host's plugin settings window from a Qt launcher. If the scene is missing, run the [plugin settings command](cli.md#plugin-settings) for your platform. You can add an ID such as `core.grayscale` to focus a page. Use **Defaults** and then **Save** to follow the provider's defaults again. Changes apply on the next use. A running game keeps its current settings.
 
+## Automatic updates
+
+**Settings → Plugins → Installed → Automatically update installed plugins** is on by default. Tsuki checks at launch if a check is due, then every six hours while the launcher is open. Updates preserve the enabled state and settings and apply to new streams. You can run one check with `tsuki plugins auto-update`.
+
+Tsuki checks installed plugins from trusted HTTPS repositories and GitHub releases on their selected channels. The bundled collection follows the catalog shipped with Tsuki. A failed check or invalid signature leaves the installed plugin available offline. A change to a third-party signing key, publisher or requested access needs review. Local ZIPs and standalone native filters stay manual. Core modules have their own update policy under **Settings → About**.
+
 ## Install a release
 
 Open **Available → ZIP or GitHub**. Choose a publisher’s release ZIP or paste a public repository URL such as `https://github.com/owner/repo`. Choose **Stable** or **Pre-Release**, then **Review source**. Stable skips previews in a signed catalog. Pre-Release accepts the highest signed version for each plugin ID, including preview versions. For GitHub, Tsuki checks the newest published release in that channel among the latest 100 entries. It skips drafts and stays on your chosen channel. The release must contain signed catalog assets or a plugin ZIP. If several ZIPs are present, Tsuki looks for a single one with “Tsuki” in its name.
 
-Check the publisher and access summary before installing. A fixed table changes picture brightness or remaps controller buttons without running plugin code. If access details are unavailable, verify the requested operations before proceeding. Compare the signing fingerprint with the one the publisher supplies independently. For a collection, use **Next plugin** to choose an item, then **Trust and install**. Enable it in **Installed** when ready. Other items from the same ZIP appear in **Available** and work offline. Open the same source again to install a newer release. Updates keep settings and the enabled state.
+Check the publisher and access summary before installing. A fixed table changes picture brightness or remaps controller buttons without running plugin code. If access details are unavailable, verify the requested operations before proceeding. Compare the signing fingerprint with the one the publisher supplies independently. For a collection, use **Next plugin** to choose an item, then **Trust and install**. Enable it in **Installed** when ready. Other items from the same ZIP appear in **Available** and work offline. For a local ZIP, open the newer archive to update manually. Updates keep settings and the enabled state.
 
 Use a [signed Tsuki collection](../examples/plugins/README.md). The ZIP size limit is 4 MiB. GitHub’s source archives and loose native libraries cannot be installed this way. Keep using the same source for updates. A local ZIP uses the publisher fingerprint as its identity, and GitHub uses the repository address.
 

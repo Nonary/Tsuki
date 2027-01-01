@@ -155,6 +155,21 @@ try {
     } else {
         $launcher = [Diagnostics.FileVersionInfo]::GetVersionInfo("$Output\payload\UI\Tsuki.exe")
         if ($launcher.ProductName -ne 'Tsuki' -or $launcher.FileVersion -ne "$($spec.Version).0") { throw 'Tsuki app version mismatch' }
+        # Verify the finished wrapper and MSI, including the icon Windows caches for shortcuts.
+        $setupRoot = Split-Path -Parent $PSScriptRoot
+        $mark = [Reflection.Assembly]::ReflectionOnlyLoadFrom($exe).GetManifestResourceStream('Mark.png')
+        if (!$mark) { throw 'Missing setup mark' }
+        try {
+            if ((Get-FileHash -InputStream $mark).Hash -ne (Get-FileHash "$setupRoot\mark.png").Hash) {
+                throw 'Stale setup mark'
+            }
+        } finally { $mark.Dispose() }
+        if ((Get-FileHash 'unpack\Icon\Product.ico').Hash -ne (Get-FileHash "$setupRoot\brand.ico").Hash -or
+            $wxs.SelectNodes('//*[local-name()="Shortcut" and @Icon="Product.ico"]').Count -ne 3 -or
+            !$wxs.SelectSingleNode('//*[local-name()="Property" and @Id="ARPPRODUCTICON" and @Value="Product.ico"]')) {
+            throw 'Wrong Tsuki shortcut or Installed Apps icon'
+        }
+        "Checked the setup mark, three shortcut icons and Installed Apps icon."
         "Tsuki app version $($launcher.FileVersion)"
     }
     "Checked $($map.Count) cabinet hashes, shortcut and firewall tables, registry ownership and no explicit ServiceControl rows."

@@ -1,6 +1,8 @@
 # Tsuki launcher
 
-Tsuki uses a single minimal dark interface with [Inter](assets/Inter-OFL.txt) and a crescent moon icon. [View desktop and handheld screenshots](../../docs/ui-captures/README.md).
+Tsuki uses a single minimal dark interface with [Inter](assets/Inter-OFL.txt) and the Midnight Indigo 月 icon. [View desktop and handheld screenshots](../../docs/ui-captures/README.md).
+
+The source artwork is [tsuki-ink.png](assets/tsuki-ink.png). From the repository root, run `python3 scripts/build-tsuki-icons.py` with ImageMagick 7 to generate the launcher, desktop and installer icons. Use `--check` to verify the generated assets.
 
 * **PCs** shows the selected host’s status and next action. Press **F5** or **Y** on a default Xbox layout to look for hosts. **Add PC** checks an address and optional port. Use **Options** for other host actions.
 * **Library** shows the selected title, host, stream settings and **Play** or **Resume**. Press **Ctrl+F** to filter a multi-game library by words in the title. Press **Esc** to clear the filter and return to the previous selection. **Menu** or **X** opens details.

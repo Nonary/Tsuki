@@ -11,8 +11,12 @@ ApplicationWindow {
     id: win
     function showLauncher() {
         if (hosted) windowMode.override = 1;
-        visibility = hosted ? Window.FullScreen : Window.Windowed
-        Qt.callLater(windowMode.start)
+        // Give the compositor the requested state on the first surface commit.
+        // An initial windowed configure can otherwise undo a queued fullscreen.
+        const mode = windowMode.resolvedMode(gamepadConnected);
+        visibility = mode === "fullscreen" ? Window.FullScreen :
+                     mode === "maximized" ? Window.Maximized : Window.Windowed;
+        windowMode.start();
     }
     width: 1280
     height: 720
@@ -37,7 +41,9 @@ ApplicationWindow {
     readonly property bool compactDesktop: !gamepadConnected
     readonly property bool desktopPreferences: !gamepadConnected ||
         (LauncherNavigation.inputMethod !== "controller" && LauncherNavigation.inputMethod !== "touch")
-    background: Washi { }
+    background: NightBackdrop {
+        subdued: win.route === "settings" || (win.route === "pcs" && !pcsPage.empty)
+    }
     FontLoader { source: "assets/Inter.ttf" }
     font.family: TsukiTheme.face
     font.pixelSize: Style.typeSize("body", win)
@@ -85,7 +91,17 @@ ApplicationWindow {
                 return 0;
         }
         if (!modalOpen && !task) {
+            if (action === "confirm" && fullscreen.activeFocus) {
+                toggleFullscreen();
+                return 0;
+            }
             if (settingsRows.activeFocus) {
+                if (pluginRows.visible && !settingsPage.openPicker && (action === "l" || action === "r")) {
+                    const tabs = ["installed", "available", "core", "repositories"];
+                    const next = tabs.indexOf(pluginRows.tab) + (action === "l" ? -1 : 1);
+                    pluginRows.changeTab(tabs[(next + tabs.length) % tabs.length]);
+                    return 0;
+                }
                 if ((action === "up" || action === "down") && category !== 8) {
                     stepRow(action === "down" ? 1 : -1);
                     return 0;
@@ -514,6 +530,9 @@ ApplicationWindow {
         navigate("settings");
         category = section === "plugins" ? 8 : 7;
         stepCategory(0);
+        if (section === "plugins") Qt.callLater(function() {
+            if (pluginRows.visible && !modalOpen && !task) pluginRows.openBrowser();
+        });
     }
     function navigate(to) {
         if (task || modalOpen)
@@ -1138,7 +1157,7 @@ ApplicationWindow {
         visible: !cli.active
         anchors.fill: parent
         spacing: 0
-        Washi {
+        Item {
             id: header
             Keys.onUpPressed: notice.focusDismiss()
             readonly property bool focusWithin: PopupFocus.contains(sectionBar, win.activeFocusItem) || fullscreen.activeFocus
@@ -1160,14 +1179,14 @@ ApplicationWindow {
                 anchors.rightMargin: anchors.leftMargin
                 spacing: Style.px(12, win)
                 LauncherMark {
-                    size: Style.px(28, win)
+                    size: Style.px(32, win)
                 }
                 ConsoleText {
                     visible: (!gameSearch.visible || win.width >= 760)
                     text: "Tsuki"
                     font.family: TsukiTheme.displayFace
-                    font.pixelSize: Style.typePx(22, win)
-                    font.weight: Font.Normal
+                    font.pixelSize: Style.typePx(30, win)
+                    font.weight: Font.DemiBold
                     Layout.rightMargin: Style.px(header.narrow ? 16 : 42, win)
                 }
                 Row {
@@ -1186,12 +1205,25 @@ ApplicationWindow {
                             leftPadding: Style.px(header.narrow ? 15 : 22, win)
                             rightPadding: leftPadding
                             iconName: ""
+                            id: sectionTab
                             textOnly: true
+                            font.weight: Font.DemiBold
+                            background: Rectangle {
+                                color: "transparent"
+                                radius: TsukiTheme.radius
+                                border.width: sectionTab.focusVisible ? 2 : 0
+                                border.color: TsukiTheme.focus
+                                SectionUnderline {
+                                    visible: sectionTab.selected || (sectionTab.hovered && sectionTab.enabled)
+                                    height: Style.px(4, win)
+                                }
+                            }
                             enabled: modelData !== 1 || header.hasLibrary
                             selected: win.route === ["pcs", "library", "settings"][modelData]
                             Accessible.selected: selected
                             Accessible.description: modelData === 1 && !header.hasLibrary ? qsTr("Open a PC to view its games.") : ""
                             onClicked: win.navigate(["pcs", "home", "settings"][modelData])
+                            Keys.onUpPressed: fullscreen.forceActiveFocus()
                             Keys.onDownPressed: win.focusPage()
                             Keys.onLeftPressed: header.step(index, -1)
                             Keys.onRightPressed: header.step(index, 1)
@@ -1315,7 +1347,7 @@ ApplicationWindow {
             }
             Column {
                 id: hero
-                x: pcsPage.empty ? Math.round((parent.width - width) / 2) : pcsPage.margin
+                x: pcsPage.margin
                 y: !pcsPage.empty ?
                     (pcsPage.railY + pcsPage.cardHeight) + Style.px(pcsPage.shortView ? 12 : 24, win) :
                     Math.max(0, Math.round(pcsPage.empty ?
@@ -1353,7 +1385,7 @@ ApplicationWindow {
                     width: parent.width; role: "display"
                     font.pixelSize: Math.min(Style.typePx(40, win), Math.round(win.width / 16))
                     font.family: TsukiTheme.displayFace
-                    font.weight: Font.Normal
+                    font.weight: Font.DemiBold
                     text: pcsPage.optionsAvailable ? pcsPage.host.label : qsTr("Add a PC")
                     textFormat: Text.PlainText; elide: Text.ElideRight
                     Accessible.role: Accessible.Heading
@@ -1509,13 +1541,13 @@ ApplicationWindow {
                             verticalItemAlignment: Grid.AlignVCenter
                             MaterialIcon {
                                 name: "add"; size: Style.px(pcsPage.empty ? 26 : 40, win)
-                                color: pcsPage.empty ? addPcTile.ink : TsukiTheme.text
+                                color: addPcTile.ink
                             }
                             ConsoleText {
                                 text: addPcTile.text
                                 font.family: TsukiTheme.headingFace; font.pixelSize: Style.typePx(20, win)
                                 font.weight: Font.Normal
-                                color: pcsPage.empty ? addPcTile.ink : TsukiTheme.text
+                                color: addPcTile.ink
                             }
                         }
                     }
@@ -1799,15 +1831,13 @@ ApplicationWindow {
                 enabled: settingsPage.visible && settingsPage.desktopPreferences && !win.modalOpen && !win.task
                 onActivated: { settingsFilter.forceActiveFocus(); settingsFilter.selectAll(); }
             }
-            Washi {
+            Item {
                 id: desktopPanel
                 objectName: "desktopSettingsPanel"
                 visible: settingsPage.desktopPreferences
                 anchors.fill: parent
                 anchors.leftMargin: 24; anchors.rightMargin: 24
                 anchors.topMargin: 14; anchors.bottomMargin: 16
-                color: TsukiTheme.surface
-                InkFrame { anchors.fill: parent }
             }
             Item {
                 id: settingsToolbar
@@ -1815,7 +1845,6 @@ ApplicationWindow {
                 visible: settingsPage.desktopPreferences
                 x: desktopPanel.x + 1; y: desktopPanel.y + 1
                 width: desktopPanel.width - 2; height: settingsPage.foldPluginRail ? 50 : 74
-                Rectangle { anchors.fill: parent; color: TsukiTheme.toolbar }
                 RowLayout {
                     anchors.fill: parent; anchors.leftMargin: 24; anchors.rightMargin: 20
                     spacing: 14
@@ -1867,21 +1896,13 @@ ApplicationWindow {
                         onClicked: win.navigate(win.previous)
                     }
                 }
-                InkLine { anchors.bottom: parent.bottom; width: parent.width; seam: true; height: 6 }
             }
-            Rectangle {
+            Item {
                 id: sectionPane
                 objectName: "settingsSectionPane"
                 x: desktopPanel.x + 1; y: settingsToolbar.y + settingsToolbar.height
                 width: Math.min(252, Math.max(165, settingsPage.width * 0.25)); height: desktopPanel.y + desktopPanel.height - y - 1
                 visible: settingsPage.desktopPreferences && !settingsPage.foldPluginRail
-                color: TsukiTheme.sidebar
-            }
-            Rectangle {
-                visible: !settingsPage.desktopPreferences && categoryRail.visible
-                width: categoryRail.x + categoryRail.width + Style.px(16, win)
-                height: parent.height
-                color: TsukiTheme.sidebar
             }
             ListView {
                 id: categoryRail
@@ -1903,6 +1924,16 @@ ApplicationWindow {
                     rightPadding: leftPadding
                     font.pixelSize: settingsPage.desktopPreferences ? 15 : Style.typePx(20, win)
                     selected: win.category === modelData
+                    id: categoryButton
+                    ink: selected ? TsukiTheme.selectedInk : TsukiTheme.text
+                    font.weight: selected ? Font.DemiBold : Font.Medium
+                    background: Rectangle {
+                        radius: TsukiTheme.radius
+                        color: categoryButton.selected ? TsukiTheme.selectedCard :
+                               categoryButton.hovered ? TsukiTheme.cardHover : TsukiTheme.card
+                        border.width: categoryButton.focusVisible ? 2 : 0
+                        border.color: categoryButton.selected ? TsukiTheme.selectedCaption : TsukiTheme.focus
+                    }
                     onActiveFocusChanged: if (activeFocus) win.category = modelData
                     onClicked: {
                         settingsFilter.clear(); win.category = modelData;
@@ -1926,12 +1957,12 @@ ApplicationWindow {
             }
             Washi {
                 visible: !settingsPage.foldPluginRail
-                color: TsukiTheme.panel
+                color: Qt.alpha(TsukiTheme.surface, 0.83)
+                radius: TsukiTheme.radius
                 x: settingsPage.desktopPreferences ? sectionPane.x + sectionPane.width : categoryRail.x + categoryRail.width + Style.px(16, win)
                 y: settingsPage.desktopPreferences ? sectionPane.y : 0
                 width: (settingsPage.desktopPreferences ? desktopPanel.x + desktopPanel.width : parent.width) - x
                 height: settingsPage.desktopPreferences ? sectionPane.height : parent.height
-                InkFrame { anchors.fill: parent; weight: 6; sunken: true }
             }
             FocusScope {
                 id: settingsRows
@@ -2618,7 +2649,7 @@ ApplicationWindow {
                 ConsoleText {
                     visible: win.width >= 1100
                     role: "caption"
-                    text: qsTr("%1  Sections").arg(win.controllerLabel("sections"))
+                    text: (pluginRows.visible && settingsRows.activeFocus ? qsTr("%1  Plugin tabs") : qsTr("%1  Sections")).arg(win.controllerLabel("sections"))
                 }
             }
         }
@@ -2658,6 +2689,10 @@ ApplicationWindow {
             categoryRail.currentItem.forceActiveFocus();
     }
     function enterRows() {
+        if (pluginRows.visible && LauncherNavigation.inputMethod === "controller") {
+            pluginRows.openBrowser();
+            return;
+        }
         if (category === 8) settingsPage.pluginPaneEntered = true;
         let rows = rowList(), i = rows.indexOf(lastRow[category]);
         if (rows.length)
