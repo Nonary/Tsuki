@@ -180,6 +180,9 @@ at 4K; bounded ingress is not a promise that all bitrate/mode combinations
 will work. Active VRR requests borderless without replacing the saved mode.
 The submitted-frame graph does not measure physical scanout.
 
+On Linux, streams launched from the Tsuki window open on the display where
+the launcher is shown.
+
 Audio uses a bounded, disposable Opus multistream / SDL output for stereo,
 5.1 or 7.1. Host speaker policy and inactive-window local mute are independent.
 Keyboard, mouse and gamepad input use the active connection. Cancel during

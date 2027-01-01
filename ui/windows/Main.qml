@@ -653,6 +653,8 @@ ApplicationWindow {
         let args = [id, plan.replace || (resume ? "--resume" : "--launch"),
             "--mode=" + modeRows.streamWidth + "x" + modeRows.streamHeight + "x" + modeRows.fps,
             "--bitrate=" + rate.value, ...videoArgs];
+        if (Qt.platform.os === "linux" && win.screen && win.screen.name)
+            args.push("--display-name=" + win.screen.name);
         if (Qt.platform.os === "linux" && repairSettings.available)
             args.push("--repair-tolerance-us=" + repairSettings.toleranceUs);
         if (plan.append) args.push(plan.append);
