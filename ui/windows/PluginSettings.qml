@@ -1,4 +1,5 @@
 import QtQuick
+import Streaming.Ui 1.0 as Ui
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Templates as T
@@ -14,6 +15,10 @@ ColumnLayout {
     property var activeRevisions: ({})
     property bool grayscale: false
     property bool faceSwap: false
+    property string category: ""
+    readonly property var categories: tab === "available" ?
+        Array.from(new Set(source.map(r => r.category).filter(Boolean))).sort() : []
+    readonly property bool refining: !!query || filtered || !!category
     property string tab: "installed"
     property bool filtered: false
     property var inbox: null
@@ -37,7 +42,7 @@ ColumnLayout {
     readonly property var source: tab !== "core" && manager && manager[tab] || []
     // Provider selection belongs to the package. Its settings belong to the user.
     readonly property var coreSource: Array.from(manager && manager.providers || [])
-        .filter(p => tab === "core" || (tab === "installed" && p.packaged === true))
+        .filter(p => tab === "core" || (tab === "installed" && (p.packaged === true || (manager.settingsPages || []).some(page => page.id === p.id))))
     readonly property var coreMatches: coreSource.filter(p => !filtered &&
         [p.name, p.id, p.version, p.contract].join(" ").toLowerCase().includes(query))
     // What several plugins want to control and only one can. A question that is
@@ -61,8 +66,9 @@ ColumnLayout {
     readonly property var matching: {
         const out = [];
         for (const r of source) {
+            if (category && r.category !== category) continue;
             if (filtered && (tab === "installed" ? !r.updateAvailable : tab === "available" && (r.compatible === false || contextIssue(r)))) continue;
-            if (query && ![r.name, r.publisher, r.category, r.description, r.repoName].join(" ").toLowerCase().includes(query)) continue;
+            if (query && ![r.name, r.id, r.publisher, r.category, r.description, r.repoName].join(" ").toLowerCase().includes(query)) continue;
             out.push(r);
         }
         return out;
@@ -110,13 +116,29 @@ ColumnLayout {
         if (visible && manager && typeof manager.run === "function" && !ready && !busy) manager.run("state", []);
     }
     function contextIssue(r) {
-        if (grayscale && r.conflictingPreference === "grayscale") return r.enabled ? qsTr("Turn off Grayscale in Video or disable this filter before streaming.") : qsTr("Turn off Grayscale in Video to enable this filter.");
-        if (faceSwap && r.conflictingPreference === "faceSwap") return r.enabled ? qsTr("Turn off the face-button swap in Input or disable this mapping before streaming.") : qsTr("Turn off the face-button swap in Input to enable this mapping.");
+        if (grayscale && r.conflictingPreference === "grayscale") return r.enabled ? qsTr("This filter claims exclusive access. Turn off Grayscale or disable the filter.") : qsTr("This filter claims exclusive access. Turn off Grayscale to enable it.");
+        if (faceSwap && r.conflictingPreference === "faceSwap") return r.enabled ? qsTr("This mapping claims exclusive access. Turn off the face-button swap or disable the mapping.") : qsTr("This mapping claims exclusive access. Turn off the face-button swap to enable it.");
         return "";
     }
+    function openBrowser() {
+        recoverFocus = false;
+        inbox = null;
+        browser.open();
+    }
+    function setSection(name) {
+        if (tab !== name) {
+            recoverFocus = false;
+            filtered = false; category = ""; pageIndex = 0; search.clear();
+            tab = name;
+            reconcile();
+        }
+    }
     function changeTab(name) {
-        if (tab !== name) { recoverFocus = false; filtered = false; pageIndex = 0; search.clear(); tab = name; reconcile(); }
+        setSection(name);
         tabButton().forceActiveFocus();
+    }
+    function canEnable(record) {
+        return record.compatible !== false && !contextIssue(record) && record.packageStatus !== "damaged";
     }
     function visitInstalled(key) {
         changeTab("installed");
@@ -140,15 +162,24 @@ ColumnLayout {
     function liveStops(group) { return group.filter(i => i && i.visible && i.enabled); }
     function neighbor(group, item, delta) { const stops = liveStops(group); return stops[stops.indexOf(item) + delta] || null; }
     readonly property var groups: {
-        const g = [[installedTab, availableTab, coreTab, repoTab], [search, filter, localButton, add],
+        const g = [[expandBrowser], [installedTab, availableTab, coreTab, repoTab], [automaticUpdates], [search, filter, localButton, add],
                    [scanFiles, nextFile, installFile], [guestToggle], [pluginGpu], [retryState, viewInstalled]];
         // itemAdded/Removed can follow countChanged. The revision makes this
         // binding observe the ready delegate, including its sibling actions.
-        const revision = entries.revision + coreEntries.revision + choiceEntries.revision;
+        const revision = entries.revision + coreEntries.revision + choiceEntries.revision + gpuEntries.revision + shaderEntries.revision;
         if (choicePanel.visible) for (let i = 0; i < choiceEntries.count; ++i) {
             const choice = choiceEntries.itemAt(i);
             if (choice) for (const o of choice.picks) g.push([o.focusStop]);
         }
+        for (let i = 0; i < gpuEntries.count; ++i) {
+            const row = gpuEntries.itemAt(i);
+            if (row) g.push([row.editor]);
+        }
+        for (let i = 0; i < shaderEntries.count; ++i) {
+            const row = shaderEntries.itemAt(i);
+            if (row) g.push([row.editor]);
+        }
+        g.push([forgetShaders.editor], [forgetMissingGpu]);
         for (let i = 0; i < coreEntries.count; ++i) {
             const row = coreEntries.itemAt(i);
             if (row && (tab === "core" || row.editable)) g.push([row.focusStop]);
@@ -181,7 +212,7 @@ ColumnLayout {
         return ["channel", "update", "enable", "disable", "configure", "save-settings"].includes(a) && row.id === manager.target;
     }
     readonly property bool needsReload: !!manager && !busy && !manager.ok &&
-            ["timeout", "invalid_response", "backend_unavailable", "reload_required", "stale_settings"].includes(manager.code)
+            ["timeout", "invalid_response", "backend_unavailable", "reload_required", "review_required", "stale_settings"].includes(manager.code)
     function feedbackText() {
         if (!manager) return "";
         if (busy) {
@@ -251,7 +282,50 @@ ColumnLayout {
         else if (browse.visible) browse.forceActiveFocus();
         else tabButton().forceActiveFocus();
     }
+    readonly property alias consent: review
+    Ui.PluginReview {
+        id: review
+        onRequested: question.open()
+    }
+    NavigableDialog {
+        id: question
+        objectName: "pluginReview"
+        title: review.title
+        width: Math.min(620, overlayItem ? overlayItem.width - 32 : 620)
+        standardButtons: Dialog.Cancel | Dialog.Ok
+        contentItem: ScrollView {
+            implicitHeight: Math.min(copy.implicitHeight, Math.max(100, (question.overlayItem?.height || 540) - 240))
+            contentWidth: availableWidth
+            clip: true
+            PluginCopy { id: copy; width: parent.width; text: review.message }
+        }
+        // Let NavigableDialog restore focus before the operation parks it.
+        property bool approved: false
+        onAccepted: approved = true
+        onClosed: {
+            if (approved) Qt.callLater(review.accept);
+            else review.cancel();
+            approved = false;
+        }
+    }
+    PluginBrowser {
+        id: browser
+        page: root
+        editor: editors
+        searchField: search
+        onListRequested: local => {
+            root.category = "";
+            if (local) {
+                root.setSection("available");
+                root.scanInbox();
+            }
+            // Return to a real control after the modal focus guard unwinds.
+            returnFocus = local ? scanFiles : root.tabButton();
+            close();
+        }
+    }
     PluginEditors {
+        consent: review
         id: editors; manager: root.manager
         property string newlyInstalled: ""
         // Install requests from details have the same row-local identity as a
@@ -262,6 +336,10 @@ ColumnLayout {
         onReturning: key => {
             const showConfirmation = !!newlyInstalled && key === newlyInstalled;
             newlyInstalled = "";
+            if (browser.visible) {
+                browser.editorClosed(manager.action === "trust" && manager.ok, showConfirmation ? key : "");
+                return;
+            }
             if (showConfirmation && manager.action === "install-release") Qt.callLater(root.visitInstalled, key);
             else Qt.callLater(root.restoreEditorFocus, showConfirmation);
         }
@@ -270,18 +348,29 @@ ColumnLayout {
     spacing: Math.round(8 * density)
     ColumnLayout {
         Layout.fillWidth: true; Layout.leftMargin: 6; Layout.topMargin: 6; spacing: 2
-        Text {
-            text: qsTr("Plugins"); color: TsukiTheme.accent; font.family: TsukiTheme.displayFace
-            font.pixelSize: Math.round((root.desktop ? 27 : 30) * root.density); renderType: Text.NativeRendering
+        RowLayout {
+            Layout.fillWidth: true
+            Text {
+                Layout.fillWidth: true
+                text: qsTr("Plugins"); color: TsukiTheme.accent; font.family: TsukiTheme.displayFace
+                font.pixelSize: Math.round((root.desktop ? 27 : 30) * root.density); renderType: Text.NativeRendering
+            }
+            PluginAction {
+                id: expandBrowser; objectName: "pluginFullScreen"; page: root
+                text: qsTr("Open browser"); iconName: "monitor"
+                onClicked: root.openBrowser()
+            }
         }
         Text {
             Layout.fillWidth: true
             text: {
                 if (root.tab !== "core") return qsTr("Discover and manage extensions for your stream.");
                 if (!root.preferences.activeCoreSandbox) return qsTr("Core plugins run natively with full client access.");
+                if (Qt.platform.os === "osx")
+                    return qsTr("Signed media and offscreen launcher workers run in App Sandbox.")
                 if (Qt.platform.os !== "linux" && Qt.platform.os !== "windows")
                     return qsTr("External core plugins are blocked because isolated workers are unavailable on this platform.");
-                return qsTr("Core plugins share one sandbox. Change this in Diagnostics.");
+                return qsTr("External core plugins run in isolated workers. Change this in Diagnostics.");
             }
             font.family: TsukiTheme.face; font.pixelSize: root.bodySize; color: TsukiTheme.muted; wrapMode: Text.Wrap; renderType: Text.NativeRendering
         }
@@ -316,6 +405,18 @@ ColumnLayout {
                 onClicked: root.changeTab("repositories")
             }
         }
+    }
+    ConsoleCheckBox {
+        id: automaticUpdates
+        objectName: "automaticPluginUpdates"
+        Keys.onPressed: event => { event.accepted = root.handleKey(automaticUpdates, event); }
+        visible: root.tab === "installed" && !!root.preferences && !root.preferences.restrictedScene
+        settingsNavigation: root.settingsNavigation
+        Layout.fillWidth: true
+        text: qsTr("Automatically update installed plugins")
+        description: qsTr("Check trusted sources every six hours. Updates apply to new streams. Local files stay manual.")
+        checked: !!root.preferences && root.preferences.automaticPluginUpdates === true
+        onToggled: root.preferences.automaticPluginUpdates = checked
     }
     RowLayout {
         Layout.fillWidth: true; Layout.topMargin: 3; Layout.bottomMargin: 2; spacing: 7
@@ -394,7 +495,9 @@ ColumnLayout {
         id: localPane
         PluginCopy {
             text: root.inbox && root.inbox.path
-                ? (Qt.platform.os === "windows"
+                ? (Qt.platform.os === "osx"
+                    ? qsTr("Copy a signed App Sandbox .worker and its matching .json into %1, then rescan. New filters start disabled.")
+                    : Qt.platform.os === "windows"
                     ? qsTr("Copy a .worker executable and its matching .json into %1, then rescan. Unsigned filters start disabled. Only isolated workers are supported.")
                     : qsTr("Copy a .worker or .so file and its matching .json into %1, then rescan. Unsigned filters start disabled.")).arg(root.inbox.path)
                 : qsTr("The local filter folder is unavailable.")
@@ -421,11 +524,18 @@ ColumnLayout {
                 text: qsTr("Install filter"); prominent: true; visible: localPane.files.length > 0
                 previousInGroup: nextFile.visible ? nextFile : scanFiles
                 enabled: !root.busy && !root.needsReload
-                onClicked: root.manager.run("install-native", [localPane.files[root.inboxIndex]])
+                onClicked: {
+                    const name = localPane.files[root.inboxIndex];
+                    review.local(name, (root.inbox.workers || []).includes(name),
+                                 root.preferences.pluginGuestAdmin, root.preferences.pluginGpu,
+                                 (action, args) => root.manager.run(action, args));
+                }
             }
         }
         PluginCopy {
-            text: Qt.platform.os === "windows"
+            text: Qt.platform.os === "osx"
+                ? qsTr("Each signed worker receives the decoded picture and frame timing in its own App Sandbox.")
+                : Qt.platform.os === "windows"
                 ? qsTr("Each executable runs in its own AppContainer. It receives the decoded picture and frame timing.")
                 : qsTr("Each filter runs in its own sandbox. Only .so libraries use the permissions below. Restart Tsuki after changing guest access.")
         }
@@ -526,7 +636,7 @@ ColumnLayout {
                     Layout.fillWidth: true; wrapMode: Text.Wrap; color: TsukiTheme.muted; textFormat: Text.PlainText
                     text: !choice.modelData.needed ? qsTr("Only one of these plugins can control this.") :
                         choice.modelData.active.length ? qsTr("Only one of these plugins can control this. %1 runs until you pick.").arg(root.pluginNames(choice.modelData.active)) :
-                        qsTr("Only one of these plugins can control this. None of them runs until you pick.")
+                        qsTr("None of them runs. Ask the authors to resolve the conflict or choose one to run.")
                 }
                 Repeater {
                     id: options; model: choice.modelData.options
@@ -563,6 +673,120 @@ ColumnLayout {
                 }
             }
         }
+    }
+    readonly property var drawLibraries: Array.from(manager && manager.providers || [])
+        .filter(p => p.drawGpuEligible && p.id.startsWith("core.video-draw."))
+    function drawBinding(provider) {
+        return provider.id + (provider.drawGpuLibrary ? "@" + provider.drawGpuLibrary : "")
+    }
+    readonly property var drawGrants: (preferences.drawGpu || "").split(",").filter(e => e.length)
+    readonly property bool showDrawGpu: (Qt.platform.os === "linux" || Qt.platform.os === "windows" || Qt.platform.os === "osx") &&
+        tab === "core" && ready && !!preferences.activeCoreSandbox
+    Repeater {
+        id: gpuEntries
+        model: root.drawLibraries
+        property int revision: 0
+        onItemAdded: ++revision
+        onItemRemoved: ++revision
+        ConsoleSettingRow {
+            id: grant
+            required property var modelData
+            readonly property string owner: modelData.id
+            settingsNavigation: root.settingsNavigation
+            Layout.fillWidth: true
+            editorFocusStop: true
+            visible: root.showDrawGpu && (device.options.length > 0 || !!device.saved)
+            labelItem: ConsoleText {
+                textFormat: Text.PlainText
+                text: qsTr("GPU for custom shaders") + "\n" + grant.owner
+                      + (grant.modelData.drawGpuLibrary ? "\n" + qsTr("Library %1").arg(grant.modelData.drawGpuLibrary) : "")
+            }
+            description: qsTr("Give this library and its companion callbacks GPU driver access on the next stream. Choose only libraries you trust. The choice applies to updates.")
+            editor: AutoResizingComboBox {
+                id: device
+                objectName: "drawGpu_" + grant.owner
+                readonly property string prefix: root.drawBinding(grant.modelData) + "="
+                readonly property string saved: root.drawGrants.find(e => e.startsWith(prefix)) || ""
+                readonly property var options: (Qt.platform.os === "windows" || Qt.platform.os === "osx")
+                    ? [{ key: prefix + "hardware", label: qsTr("Hardware adapter") }]
+                    : Array.from(root.preferences.pluginGpus || []).map(pci => ({
+                        key: prefix + pci, label: root.preferences.pluginGpuLabel(pci)
+                    }))
+                readonly property int match: options.findIndex(e => e.key === saved)
+                model: [qsTr("Software only")].concat(options.map(e => e.label),
+                    saved && match < 0 ? [qsTr("Unavailable (%1)").arg(saved.slice(prefix.length))] : [])
+                function savedIndex() { return !saved ? 0 : match < 0 ? options.length + 1 : match + 1; }
+                currentIndex: savedIndex()
+                onActivated: index => {
+                    if (index >= 0 && index <= options.length) {
+                        // A changed library is a new consent decision for this binding.
+                        const next = root.drawGrants.filter(e => !e.startsWith(grant.owner + "=")
+                                                               && !e.startsWith(grant.owner + "@"));
+                        if (index) next.push(options[index - 1].key);
+                        root.preferences.drawGpu = next.join(",");
+                    }
+                    currentIndex = Qt.binding(savedIndex);
+                }
+                onModelChanged: Qt.callLater(recalculateWidth)
+            }
+        }
+    }
+    ShaderResources { id: shaders; preferences: root.preferences }
+    Repeater {
+        id: shaderEntries
+        model: root.drawLibraries.filter(p => p.drawShaderResources && !p.drawGpuLibrary)
+        property int revision: 0
+        onItemAdded: ++revision
+        onItemRemoved: ++revision
+        ConsoleSettingRow {
+            id: effect
+            required property var modelData
+            settingsNavigation: root.settingsNavigation
+            Layout.fillWidth: true
+            editorFocusStop: true
+            visible: root.showDrawGpu && !root.preferences.restrictedScene &&
+                     root.drawGrants.some(e => e.startsWith(modelData.id + "="))
+            labelItem: ConsoleText {
+                textFormat: Text.PlainText
+                text: qsTr("Optional shader files") + "\n" + effect.modelData.id
+            }
+            description: qsTr("Share a local shader library only with this version of the effect.")
+            editor: PluginAction {
+                page: root
+                objectName: "chooseShaders_" + effect.modelData.id
+                text: qsTr("Choose files")
+                function openSettingsEditor() { clicked(); }
+                onClicked: shaders.choose(effect.modelData.id)
+            }
+        }
+    }
+    ConsoleSettingRow {
+        id: forgetShaders
+        settingsNavigation: root.settingsNavigation
+        Layout.fillWidth: true
+        editorFocusStop: true
+        visible: root.showDrawGpu && !root.preferences.restrictedScene && !!root.preferences.drawResourceOwner
+        labelItem: ConsoleText {
+            textFormat: Text.PlainText
+            text: qsTr("Saved shader selection") + "\n" + (root.preferences.drawResourceOwner || "")
+        }
+        description: qsTr("Stop sharing the files on the next stream. The original files stay on your device.")
+        editor: PluginAction {
+            page: root
+            objectName: "forgetShaders"
+            text: qsTr("Forget files")
+            function openSettingsEditor() { clicked(); }
+            onClicked: shaders.forget()
+        }
+    }
+    PluginAction {
+        id: forgetMissingGpu
+        page: root
+        objectName: "forgetMissingGpu"
+        readonly property var installed: root.drawGrants.filter(e => root.drawLibraries.some(p => e.startsWith(root.drawBinding(p) + "=")))
+        visible: root.showDrawGpu && installed.length < root.drawGrants.length
+        text: qsTr("Remove GPU access for missing libraries")
+        onClicked: root.preferences.drawGpu = installed.join(",")
     }
     // Only settings are editable here. Package providers never get repository
     // install, enable, update, or uninstall actions.

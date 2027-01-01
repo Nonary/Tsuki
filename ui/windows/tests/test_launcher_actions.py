@@ -43,8 +43,9 @@ Window {
             launcherPreferences.sandboxCorePlugins = false;
             launcherPreferences.pluginGuestAdmin = true;
             launcherPreferences.pluginGpu = "0000:01:00.0";
+            launcherPreferences.drawGpu = "core.video-draw.demo=0000:01:00.0";
             if (!launcherPreferences.sandboxCorePlugins || !launcherPreferences.activeCoreSandbox ||
-                launcherPreferences.pluginGuestAdmin || launcherPreferences.pluginGpu ||
+                launcherPreferences.pluginGuestAdmin || launcherPreferences.pluginGpu || launcherPreferences.drawGpu ||
                 launcherPreferences.pluginGpus.length) Qt.exit(16);
             launcherPreferences.controllerFullscreen = false;
             launcherPreferences.displayMode = "maximized";
@@ -80,9 +81,7 @@ Window {
             if (stage === 1 && !manager.ok && manager.code === "declined" && manager.message) {
                 stage = 2;
                 manager.showSettings();
-            } else if (stage === 3 && !manager.ok && manager.code === "declined") {
-                stage = 3;
-            } else if (stage === 4 && manager.ok && !manager.message && page?.config.compact) {
+            } else if (stage === 3 && manager.ok && !manager.message && page?.config.compact) {
                 stage = 5;
             }
         }
@@ -111,7 +110,7 @@ Window {
         target: backend.actions
         function onFinished(action, ok, value) {
             if (action !== "saveStream" || awaiting || ok) return;
-            awaiting = backend.actions.saveStream("192.0.2.4", "", {video: {kbps: 34500}});
+            awaiting = backend.actions.forgetPc("192.0.2.4");
             if (awaiting) crash.start();
         }
     }
@@ -223,7 +222,8 @@ def main():
     net.add_argument("--stream-backend", type=Path, help="Use a real Tsuki companion and independent headless SDK providers for stream handoff")
     net.add_argument("--routes", action="store_true", help="Compare additional public operations with a simulated PC and measurements")
     net.add_argument("--lifecycle", action="store_true", help="Exercise discovery, pairing, cancellation, library restore and viewer lifecycle in a private network")
-    net.add_argument("--hotplug", action="store_true", help="Compare trusted controller changes and stale approval handling in both launch modes")
+    net.add_argument("--window-mode", action="store_true", help="Check controller fullscreen in the stock launcher")
+    net.add_argument("--hotplug", action="store_true", help="Compare trusted controller changes and prompt-free refresh in both launch modes")
     args = parser.parse_args()
     wake = args.private_wake or args.lifecycle
     if (wake or args.private_connectivity) and os.environ.get("PRIVATE_LAUNCHER_NETWORK") != "1":
@@ -243,6 +243,9 @@ def main():
         print("Using real offline connectivity test", args.private_connectivity.resolve(), flush=True)
     scene = Path(__file__).resolve().parents[3] / "examples/providers/controller-launcher"
     rcc = Path(subprocess.check_output(["qmake6", "-query", "QT_HOST_LIBEXECS"], text=True).strip()) / "rcc"
+    if args.window_mode:
+        exercise_window_mode(args, rcc)
+        return
     if args.routes or args.lifecycle:
         exercise_routes(args, rcc)
         return
@@ -261,6 +264,30 @@ def main():
     exercise(args, scene, rcc)
     if args.gamepad_ui:
         exercise(args, scene, rcc, gamepad=True)
+
+
+def exercise_window_mode(args, rcc):
+    ui = Path(__file__).resolve().parents[1]
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        core = root / "core-plugins"
+        core.mkdir()
+        launcher = root / "launcher"
+        shutil.copy2(args.executable, launcher)
+        shutil.copy2(ui / "core-ui/launcher-ui.json", core)
+        subprocess.run([rcc, "--binary", ui / "ui.qrc", "-o", core / "core.launcher-ui.rcc"], check=True)
+        # No layout helper. Exercise the bundled fallback with the same scene
+        # and fresh preferences in each process.
+        for mode in ("worker", "linked"):
+            for phase in ("controller-fullscreen", "controller-windowed"):
+                home = root / mode
+                home.mkdir(exist_ok=True)
+                env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / phase),
+                           XDG_DATA_HOME=str(home / "data"), XDG_CACHE_HOME=str(home / "cache"),
+                           QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software",
+                           QT_QUICK_CONTROLS_STYLE="Basic", TEST_SCENE=mode, TEST_PHASE=phase)
+                subprocess.run([launcher], env=env, cwd=root, timeout=25, check=True)
+                print("PASS", mode, phase, flush=True)
 
 
 def exercise_routes(args, rcc):
@@ -405,10 +432,10 @@ def exercise(args, scene, rcc, gamepad=False, provider=None):
                 requests = root / "requests"
                 assert requests.read_text().splitlines() == [
                     "ui-controllers-v1 A+,B+", "ui-controllers-v1 A+,C+", "ui-controllers-v1 empty",
-                    "ui-controllers-v1 A+,C+", "ui-controllers-v1 A+,C+", "ui-controllers-set-v1 A+,C+"]
+                    "ui-controllers-v1 A+,C+", "ui-controllers-v1 A+,C+", "ui-controllers-v1 A+,C+", "ui-controllers-set-v1 A+,C+"]
                 requests.unlink()
                 (root / "layout").unlink()
-                print("PASS", mode, "controller change, empty list, decline, two manual refreshes and one approved edit", flush=True)
+                print("PASS", mode, "controller change, empty list, two manual refreshes and one edit", flush=True)
                 continue
             if mode == "worker" and not gamepad:
                 # Use a distinct launcher binding for this activation, then
@@ -439,7 +466,7 @@ def exercise(args, scene, rcc, gamepad=False, provider=None):
             print("PASS same launcher and independent native provider binaries across modes and process restarts")
             return
         assert len(set(results)) == 1, "Launch arguments changed across modes or restarts"
-        print("PASS approved controller order, visibility, network command, stream settings and game override across restarts")
+        print("PASS prompt-free controller order and visibility, approved network command, persistent stream settings and game override")
 
 
 if __name__ == "__main__":

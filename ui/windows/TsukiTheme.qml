@@ -7,32 +7,38 @@ import "ConsoleStyle.js" as Style
 Ui.Theme {
     id: skin
 
-    canvas:     "#0b0d10"
-    surface:    "#14171c"
-    raised:     "#2a2f38"
-    hover:      "#333944"
-    line:       "#505a68"
-    text:       "#f2f4f7"
-    muted:      "#b4bac4"
-    caption:    "#969da9"
-    disabled:   "#858c98"
-    accent:     "#ffffff"
-    accentText: "#0b0d10"
+    canvas:     "#0b1120"
+    surface:    "#131e32"
+    raised:     "#23324b"
+    hover:      "#354565"
+    line:       "#526887"
+    text:       "#edf6ff"
+    muted:      "#b3c4de"
+    caption:    "#a2b7d4"
+    disabled:   "#879bb7"
+    accent:     "#aceaff"
+    accentText: "#102137"
     focus: accent
     success:    "#4cc38a"
     warning:    "#efb75c"
     error:      "#ff838e"
-    readonly property color panel:     "#1b1f26"
-    readonly property color selection: "#222831"
+    readonly property color panel:     "#182439"
+    readonly property color selection: "#293c57"
     readonly property color outline:   "#24ffffff"
     readonly property color rule:      outline
-    readonly property color field:     "#101318"
-    readonly property color sidebar:   "#21262e"
+    readonly property color field:     "#0e182a"
+    readonly property color sidebar:   "#111c30"
     readonly property color toolbar:   panel
+    readonly property color pressed: "#3f5878"
+    readonly property color card: "#db182439"
+    readonly property color cardHover: selection
+    readonly property color selectedCard: "#dbf5ff"
+    readonly property color selectedInk: "#0b1b30"
+    readonly property color selectedCaption: "#355571"
     face: "Inter"
     headingFace: face
     readonly property string displayFace: face
-    radius: 5
+    radius: 10
     textRenderType: Text.NativeRendering
     function typeSize(role, window) {
         return role === "key" ? Style.typePx(17, window) : Style.typeSize(role, window)

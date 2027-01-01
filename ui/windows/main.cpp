@@ -7,7 +7,11 @@
 #include "LauncherApplication.h"
 #include "launcherpreferences.h"
 #include "launcherupdates.h"
-#include "coreupdates.h"
+#ifdef Q_OS_WIN
+#include "installerpreferences.h"
+#endif
+#include "../../sdk/client/qt/coreupdates.h"
+using StreamingQt::CoreUpdates;
 #include <qt/launcherscene.h>
 #include "pluginsettingshost.h"
 #include <qt/pluginsandbox.h>
@@ -23,10 +27,14 @@
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QWindow>
+#include <functional>
 #include <memory>
 #include "launcherbroker.h"
-#if defined(Q_OS_LINUX) || defined(TSUKI_ISOLATED_WINDOWS_LAUNCHER)
+#include "launchercontrollers.h"
+#include "viewerhost.h"
+#if defined(Q_OS_LINUX) || defined(Q_OS_MACOS) || defined(TSUKI_ISOLATED_WINDOWS_LAUNCHER)
 #include "isolated/scene.h"
+#include "isolated/launchertools.h"
 #endif
 
 using StreamingQt::Artwork;
@@ -37,7 +45,8 @@ using StreamingQt::LauncherPlugins;
 #define TSUKI_UPDATE_REPO "Nonary/Tsuki"
 #endif
 
-static int runLauncher(LauncherApplication &a, Client &c, const QString &backend = {}, bool smoke = false) {
+static int runLauncher(LauncherApplication &a, Client &c, const QString &backend = {}, bool smoke = false,
+                       std::function<void()> openTools = {}) {
   StreamingQt::LauncherInput::PadDevices devices(coreSandboxActive() ? QString{} : backend);
   StreamingQt::LauncherInput::PadRouter router;
   StreamingQt::LauncherInput::ControllerTopology topology;
@@ -58,6 +67,10 @@ static int runLauncher(LauncherApplication &a, Client &c, const QString &backend
       qWarning("Using bundled launcher input mapping");
   }
   QTimer pad;
+  Isolated::LauncherControllers inspection(a.launcher, devices, [&] {
+    if (a.property("controllerPolicyChanged").toBool()) return QVector<StreamingQt::LauncherInput::Sample>{};
+    return order.filter(devices.samples());
+  });
 
   QObject::connect(&pad, &QTimer::timeout, [&] {
     auto *focus = a.focusWindow();
@@ -65,12 +78,15 @@ static int runLauncher(LauncherApplication &a, Client &c, const QString &backend
     if (focus && focus->transientParent() == a.launcher &&
         focus->objectName() == "isolatedLauncherConfirmation")
       window = focus;
-    if (focus && qobject_cast<Isolated::Confirmation *>(focus) &&
-        focus->objectName() == "viewerConfirmation") window = focus;
-    const bool enabled = window && a.focusWindow() == window && window->isActive() &&
+    // Only a native viewer window can acquire the controller during
+    // playback. A scene-provided object name never authorizes input.
+    const bool viewerWindow = focus && !inspection.owns(focus) &&
+        ((qobject_cast<Isolated::Confirmation *>(focus) && focus->objectName() == "viewerConfirmation") ||
+         qobject_cast<Isolated::StreamControls *>(focus));
+    if (viewerWindow || inspection.owns(focus)) window = focus;
+    const bool enabled = window && focus == window && window->isActive() &&
                          window->isVisible() && a.launcher &&
-                         (window->objectName() == "viewerConfirmation" ||
-                          !a.launcher->property("sessionOwnsInput").toBool());
+                         (viewerWindow || !a.launcher->property("sessionOwnsInput").toBool());
     if (!enabled)
       devices.suspend();
     if (a.property("controllerPolicyChanged").toBool()) {
@@ -83,12 +99,23 @@ static int runLauncher(LauncherApplication &a, Client &c, const QString &backend
       if (topology.changed(raw)) c.controllerTopologyChanged();
       samples = order.filter(raw);
     }
+    if (enabled && openTools && window == a.launcher &&
+        devices.localShortcut(samples) == StreamingQt::LauncherInput::LocalShortcut::Tools) {
+      router.update(nullptr, {}, false);
+      openTools();
+      return;
+    }
+    if (inspection.update(focus, samples, enabled)) {
+      router.update(nullptr, {}, false);
+      return;
+    }
     // Suspending polling (e.g. during playback) isn't a disconnect.
     if (enabled && window->property("gamepadConnected").toBool() != !samples.isEmpty())
       window->setProperty("gamepadConnected", !samples.isEmpty());
     router.update(window, samples, enabled, devices.action());
   });
   QObject::connect(&c, &Client::streamConnected, &pad, [&] {
+    inspection.dismiss();
     devices.releaseForPlayback();
     router.update(a.launcher, {}, false);
   });
@@ -105,7 +132,7 @@ int main(int argc, char **argv) {
     qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
   QCoreApplication::setOrganizationName("Tsuki");
   QCoreApplication::setApplicationName("Tsuki");
-#if defined(Q_OS_LINUX) || defined(TSUKI_ISOLATED_WINDOWS_LAUNCHER)
+#if defined(Q_OS_LINUX) || defined(Q_OS_MACOS) || defined(TSUKI_ISOLATED_WINDOWS_LAUNCHER)
   if (argc >= 2 && QByteArray(argv[1]) == "--isolated-scene") {
     Q_CLEANUP_RESOURCE(ui);
     return Isolated::runWorker(argc, argv);
@@ -129,26 +156,30 @@ int main(int argc, char **argv) {
   // Create the optional local filter namespace before Qt starts threads.
   const bool internalTest = (argc == 3 && QByteArray(argv[1]) == "--test-artwork") ||
                             (argc == 2 && QByteArray(argv[1]) == "--test-settings");
+#ifdef Q_OS_WIN
+  QString portableData;
+  if (!smoke && !internalTest && !TsukiSetup::configureLauncher(portableData)) {
+    qCritical("Tsuki needs a writable data folder next to portable.dat.");
+    return 1;
+  }
+#endif
   if (!initializePluginRuntime(smoke || internalTest)) return 1;
   LauncherApplication a(argc, argv);
   a.setApplicationDisplayName("Tsuki");
-  a.setWindowIcon(QIcon(":/streaming-settings/assets/tsuki.svg"));
+  a.setWindowIcon(QIcon(":/streaming-settings/assets/tsuki.png"));
+#ifdef Q_OS_LINUX
+  // Wayland looks up the taskbar icon using the installed desktop file ID.
+  a.setDesktopFileName(QStringLiteral("io.github.Nonary.Tsuki"));
+#endif
   const auto commandLine = a.arguments().mid(1);
 
   Discovery discovery(launcherBackendPath());
-  Client c;
-#if defined(Q_OS_LINUX) || defined(TSUKI_ISOLATED_WINDOWS_LAUNCHER)
+  // The built-in launcher also owns viewer consent. This trusted prompt
+  // does not depend on a separate process for third-party QML scenes.
   Isolated::Confirmation streamPrompt(nullptr);
-  c.installViewerHost({
-      [&streamPrompt](const QString &text, StreamingQt::ViewerHost::Decision reply) {
-        streamPrompt.askViewer(text, std::move(reply));
-      },
-      [&streamPrompt] { streamPrompt.dismiss(); },
-      [&c](const QString &endpoint, const QString &app, const QJsonObject &patch) {
-        const auto settings = StreamingQt::StreamSettings::merged(c.gamePatch(endpoint, app), patch);
-        return c.saveStreamPatch(endpoint, settings, app);
-      }, true});
-#endif
+  Isolated::StreamControls streamControls;
+  Client c;
+  Isolated::installViewer(c, streamPrompt, streamControls);
   if (smoke)
     c.setAutoDiscovery(false);
   if (commandLine.size() == 2 && commandLine.first() == "--test-artwork") {
@@ -216,17 +247,18 @@ int main(int argc, char **argv) {
   auto args = commandLine;
   if (smoke)
     args.clear();
-#if defined(Q_OS_LINUX) || defined(TSUKI_ISOLATED_WINDOWS_LAUNCHER)
+#if defined(Q_OS_LINUX) || defined(Q_OS_MACOS) || defined(TSUKI_ISOLATED_WINDOWS_LAUNCHER)
   if (args.value(0) == "--library-view") {
     if (!c.configureLibraryView(args.mid(1))) {
-      qCritical("Usage: --library-view REVIEW RECEIPT ENDPOINT HOST_ID_HEX APP_ID [APP_ID ...]");
+      qCritical("Usage: --library-view REVIEW RECEIPT [and REVIEW RECEIPT]... ENDPOINT HOST_ID_HEX APP_ID [APP_ID ...]");
       return 2;
     }
     args.clear();
   }
 #endif
   bool builtIn = recoverySmoke || args == QStringList{"--bundled-launcher"};
-  if (builtIn) args.clear();
+  const bool isolatedLauncher = args == QStringList{"--isolated-launcher"};
+  if (builtIn || isolatedLauncher) args.clear();
   const auto cli = CliRequest::parse(args);
   if (!cli.valid) {
     qCritical("Usage: %s [--plugin-settings [ID] | pair [IP[:PORT]|--search] | "
@@ -241,19 +273,38 @@ int main(int argc, char **argv) {
 #ifdef Q_OS_WIN
   // Installed packages only. Never launch a helper selected by a scene or
   // look for one next to an arbitrary portable UI directory.
-  const auto installRoot = QDir(qEnvironmentVariable("ProgramFiles")).filePath("Tsuki");
+  QSettings machine(R"(HKEY_LOCAL_MACHINE\SOFTWARE\Tsuki\Setup)", QSettings::Registry64Format);
+  const auto installRoot = smoke || !portableData.isEmpty() ? QString{} : TsukiSetup::installedRoot(machine, QCoreApplication::applicationDirPath());
+  QSettings setupPreferences(portableData.isEmpty()
+                                 ? QStringLiteral("HKEY_CURRENT_USER\\Software\\Nonary\\Tsuki\\Installer")
+                                 : portableData + "/setup.ini",
+                             portableData.isEmpty() ? QSettings::NativeFormat : QSettings::IniFormat);
   const auto updater = QDir(installRoot).filePath("InstallerUpdates.exe");
-  if (!smoke && args.isEmpty() && !qEnvironmentVariableIsEmpty("ProgramFiles") &&
-      QDir(QCoreApplication::applicationDirPath()) == QDir(installRoot + "/UI") && QFileInfo::exists(updater))
+  if (!installRoot.isEmpty() && args.isEmpty() && QFileInfo::exists(updater))
     QProcess::startDetached(updater, {"/watch", QString::number(QCoreApplication::applicationPid())}, installRoot);
 #endif
+#ifdef Q_OS_MACOS
+  const auto uiDirectory = QDir(QCoreApplication::applicationDirPath() + "/../Resources/core-plugins");
+#else
   const auto uiDirectory = QDir(QCoreApplication::applicationDirPath() + "/core-plugins");
+#endif
   // The trusted display shell and a native, package-selected scene both
   // occupy qrc:/. Remove the former before registering a native replacement.
   if (!coreSandboxActive() && !builtIn) {
     Q_CLEANUP_RESOURCE(ui);
   }
   CoreUpdates coreUpdates(launcherBackendPath());
+  PluginUpdates pluginUpdates(launcherBackendPath(), [&] {
+    auto *manager = c.plugins();
+    if (manager->loaded() && !manager->busy()) manager->run("state");
+  });
+  const auto startUpdates = [&] {
+    if (!smoke && !internalTest) pluginUpdates.start();
+#ifdef Q_OS_WIN
+    if (!installRoot.isEmpty() || !portableData.isEmpty()) return TsukiSetup::start(coreUpdates, setupPreferences);
+#endif
+    coreUpdates.start();
+  };
   QNetworkAccessManager releaseNetwork;
   const auto cpu = QSysInfo::buildCpuArchitecture();
   const auto arch = cpu == "x86_64" ? QStringLiteral("x64")
@@ -263,14 +314,16 @@ int main(int argc, char **argv) {
   LauncherUpdates updates(releaseNetwork, QStringLiteral(TSUKI_UPDATE_REPO),
                           QStringLiteral(TSUKI_VERSION), arch);
   QString settingsSection;
-#if defined(Q_OS_LINUX) || defined(TSUKI_ISOLATED_WINDOWS_LAUNCHER)
+#if defined(Q_OS_LINUX) || defined(Q_OS_MACOS) || defined(TSUKI_ISOLATED_WINDOWS_LAUNCHER)
   if (coreSandboxActive() && args.isEmpty() && !builtIn) {
     const auto id = StreamingQt::launcherBindingId(uiDirectory);
     const bool stock = id == "core.launcher-ui";
+    // Normal Tsuki actions originate in compiled QML, not a downloaded scene.
+    // Keep the signed scene available by opt-in, with all broker prompts intact.
     QDir sceneDirectory = uiDirectory;
     QTemporaryDir snapshot;
     bool selected = false;
-    if (stock && snapshot.isValid()) {
+    if (stock && (isolatedLauncher || smoke) && snapshot.isValid()) {
       // A signed scene goes only to the offscreen sandbox. Linux snapshots
       // these bytes into a private mount. Windows reselects in the companion.
       QProcess verifier;
@@ -279,7 +332,7 @@ int main(int argc, char **argv) {
       verifier.start(launcherBackendPath(), {"plugins", "launcher-scene"});
       selected = verifier.waitForFinished(8000) && verifier.exitStatus() == QProcess::NormalExit &&
                  !verifier.exitCode() && QFileInfo(path).size() > 0;
-#ifdef Q_OS_LINUX
+#if defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
       sceneDirectory = QDir(snapshot.path());
 #endif
     }
@@ -289,11 +342,21 @@ int main(int argc, char **argv) {
       if (window.open(sceneDirectory, id)) {
         if (smoke) return 0;
         a.setLauncherWindow(&window);
+        c.setLauncherBinding(id);
         QQmlEngine editor;
         PluginSettingsHost settings(editor, *c.plugins());
+        Isolated::LauncherTools tools(editor, window, c, updates);
+        const auto openTools = [&] {
+          if (window.failed()) return;
+          if (auto *panel = tools.open()) a.settings = panel;
+        };
+        QShortcut localTools(QKeySequence(Qt::Key_F9), &window);
+        localTools.setAutoRepeat(false);
+        QObject::connect(&localTools, &QShortcut::activated, &window, openTools);
         QObject::connect(c.plugins(), &LauncherPlugins::settingsRequested, &editor,
                          [&](const QString &id) {
-                           if (window.isVisible() && !window.failed() && !window.sessionOwnsInput())
+                           if (window.isVisible() && !window.failed() && !window.sessionOwnsInput() &&
+                               !tools.visible())
                              a.settings = settings.open(&window, id);
                          }, Qt::QueuedConnection);
         QShortcut shortcut(QKeySequence("Ctrl+Shift+P"), &window);
@@ -313,14 +376,15 @@ int main(int argc, char **argv) {
           recover = true;
           a.exit(0);
         });
-        QObject::connect(&updates, &LauncherUpdates::changed, &window, [&] {
-          if (updates.state() == LauncherUpdates::Available)
-            window.setTitle(QObject::tr("Tsuki %1 available · F10 for updates").arg(updates.pendingVersion()));
+        QObject::connect(&updates, &LauncherUpdates::changed, &window, [&, title = window.title()] {
+          window.setTitle(updates.state() == LauncherUpdates::Available ?
+              QObject::tr("Tsuki %1 available · F9 for updates").arg(updates.pendingVersion()) : title);
         });
         window.present();
         updates.start();
-        coreUpdates.start();
-        const int result = runLauncher(a, c, launcherBackendPath(), smoke);
+        startUpdates();
+        const int result = runLauncher(a, c, launcherBackendPath(), smoke, openTools);
+        c.setLauncherBinding({});
         if (!recover && !window.failed()) return result;
       }
       // Recovery uses the compiled scene and its own navigation defaults.
@@ -363,6 +427,9 @@ int main(int argc, char **argv) {
   });
   QQmlApplicationEngine e;
   e.rootContext()->setContextProperty("coreUpdater", &coreUpdates);
+#ifdef Q_OS_WIN
+  e.rootContext()->setContextProperty("installedTsuki", !installRoot.isEmpty());
+#endif
   e.rootContext()->setContextProperty("artwork", &artwork);
   e.rootContext()->setContextProperty("discovery", &discovery);
   e.rootContext()->setContextProperty("backend", &c);
@@ -371,6 +438,8 @@ int main(int argc, char **argv) {
   c.setLauncherDefaults(defaults);
   auto *preferences = new LauncherPreferences(e, smoke ? QString{} : ui.id, defaults);
   preferences->setParent(&e);
+  QObject::connect(preferences, &LauncherPreferences::automaticPluginUpdatesChanged,
+                   &pluginUpdates, &PluginUpdates::check);
   QVariantMap initial{{"launcherPreferences", QVariant::fromValue(preferences)},
                       {"launcherUpdates", QVariant::fromValue(&updates)},
                       {"cliRequest", cli.properties}};
@@ -402,7 +471,7 @@ int main(int argc, char **argv) {
       a.exit(ran && result.toBool() ? 0 : 2);
     });
   if (!smoke) {
-    coreUpdates.start();
+    startUpdates();
     updates.start();
     if (!settingsSection.isEmpty())
       QMetaObject::invokeMethod(a.launcher, "openBuiltInSettings", Qt::QueuedConnection,

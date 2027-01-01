@@ -1163,6 +1163,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
+ "windows",
  "windows-sys 0.61.2",
 ]
 
@@ -1312,14 +1313,16 @@ dependencies = [
 
 [[package]]
 name = "tsuki"
-version = "1.0.5"
+version = "1.0.8"
 dependencies = [
+ "find-msvc-tools",
  "hex",
  "openssl",
  "serde_json",
  "streaming-abi",
  "streaming-sdk",
  "tempfile",
+ "windows-sys 0.61.2",
  "zip",
 ]
 

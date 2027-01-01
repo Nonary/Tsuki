@@ -7,9 +7,7 @@ using System.Threading;
 using System.Runtime.Serialization.Json;
 using System.Windows;
 
-// csc.exe does not supply the project-level framework attribute. Explicitly
-// enable modern WPF accessibility, focus and per-monitor scaling defaults.
-[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
+// The linked SDK installer helper supplies TargetFramework and release validation.
 
 namespace StreamSetup {
     public sealed class SetupReport {
@@ -21,7 +19,8 @@ namespace StreamSetup {
 
     internal static class Program {
         internal static string Help => Product.Name + "Setup.exe [/install | /repair | /uninstall] [/quiet | /qn]\n" +
-            "    [/desktop | /nodesktop] [/lan | /local]" + (Product.Host ? " [/drivers | /nodrivers]" : "") +
+            "    [/desktop | /nodesktop] [/lan | /local]" +
+            " [/portable | /allusers] [/dir path] [/autoupdates | /noautoupdates] [/channel Stable|Pre-Release] [/bundled]" +
             " [/report new.json]\n\n/verify checks the embedded MSI. /extract new.msi writes it without installing.\n" +
             "Run silent changes as administrator. No automatic reboot. Use /report to keep the full result.";
 
@@ -34,8 +33,10 @@ namespace StreamSetup {
         internal static Plan Parse(string[] args, Func<Installed> detect, out string report) {
             report = null;
             bool quiet = false;
-            bool? desktop = null, lan = null, drivers = null;
-            string destination = null;
+            bool? desktop = null, lan = null;
+            string destination = null, channel = null, folder = null;
+            bool? portable = null, automaticUpdates = null;
+            bool bundled = false;
             Operation? requested = null;
             var used = new HashSet<string>();
             foreach (var arg in args) if (Silent(arg)) quiet = true;
@@ -57,8 +58,15 @@ namespace StreamSetup {
                     case "/desktop": case "/nodesktop": desktop = arg == "/desktop"; group = "shortcut"; break;
                     case "/local": lan = false; group = "network"; break;
                     case "/lan": lan = true; group = "network"; break;
-                    case "/drivers" when Product.Host: case "/nodrivers" when Product.Host:
-                        drivers = arg == "/drivers"; group = "drivers"; break;
+                    case "/dir":
+                        folder = InstallFolder.Normalize(Value(args,ref i)); group = "folder"; break;
+                    case "/portable": case "/allusers":
+                        portable = arg == "/portable"; group = "portable"; break;
+                    case "/autoupdates": case "/noautoupdates":
+                        automaticUpdates = arg == "/autoupdates"; group = "updates"; break;
+                    case "/bundled": bundled = true; group = "source"; break;
+                    case "/channel":
+                        channel = ReleaseChannel.Parse(Value(args, ref i)); group = "channel"; break;
                     case "/report":
                         report = Path.GetFullPath(Value(args,ref i));
                         if (!report.EndsWith(".json",StringComparison.OrdinalIgnoreCase))
@@ -68,13 +76,25 @@ namespace StreamSetup {
                 }
                 if (!used.Add(group)) throw new ArgumentException("Choose only one " + group + " option.");
             }
+            if ((bundled || channel != null) && requested.HasValue && requested != Operation.Install)
+                throw new ArgumentException("Channel and source apply only to installation.");
             if (requested == Operation.Verify || requested == Operation.Extract || requested == Operation.Uninstall) {
-                if (desktop.HasValue || lan.HasValue || drivers.HasValue) throw new ArgumentException("Installation options do not apply to this action.");
+                if (folder != null || desktop.HasValue || lan.HasValue || portable.HasValue || automaticUpdates.HasValue) throw new ArgumentException("Installation options do not apply to this action.");
             }
             if (requested == Operation.Verify || requested == Operation.Extract)
                 return new Plan { Action = requested.Value, Quiet = true, Destination = destination };
-            var plan = Plan.For(detect());
+            if (bundled && channel == ReleaseChannel.Stable && Product.Version.Contains("-"))
+                throw new ArgumentException("A bundled beta requires Pre-Release.");
+            if (portable.HasValue && requested == Operation.Repair)
+                throw new ArgumentException("Repair applies only to an existing all-users installation.");
+            if (portable == true && (desktop.HasValue || lan.HasValue || automaticUpdates.HasValue))
+                throw new ArgumentException("Portable copies do not change shortcuts, firewall rules or installer preferences.");
+            var plan = Plan.For(portable == true && quiet ? null : detect());
+            plan.Portable = portable == true;
+            plan.Maintenance = requested == Operation.Repair || requested == Operation.Uninstall;
             plan.Quiet = quiet;
+            plan.Channel = channel;
+            plan.Bundled = bundled || requested == Operation.Repair;
             if (requested == Operation.Uninstall && plan.Action == Operation.Repair) plan.Action = Operation.Uninstall;
             if ((requested == Operation.Repair || requested == Operation.Uninstall) && requested != plan.Action) {
                 plan.Action = requested.Value;
@@ -83,7 +103,10 @@ namespace StreamSetup {
             }
             plan.Desktop = desktop ?? plan.Desktop;
             plan.Lan = lan ?? plan.Lan;
-            plan.Drivers = drivers ?? plan.Drivers;
+            if (!plan.Portable && folder != null && plan.Installed != null && !InstallFolder.Same(folder,plan.Root))
+                throw new ArgumentException("Uninstall Tsuki before moving it to a different folder.");
+            if (folder != null) plan.Root = folder;
+            plan.AutomaticUpdates = automaticUpdates;
             return plan;
         }
 
@@ -129,14 +152,34 @@ namespace StreamSetup {
                 }
                 string report;
                 var plan = Parse(args, Installed.Find, out report);
-                if (report != null) output = new FileStream(report, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                if (plan.Quiet && Evergreen.Eligible(plan)) {
+                    int? exit;
+                    try { exit = Evergreen.Start(plan, args, report); }
+                    catch (Exception error) {
+                        if (report != null) output = new FileStream(report, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                        var failed = Result.Resolve(plan.Action, 1603, error.Message);
+                        if (!silent) MessageBox.Show(error.Message, Product.Name + " Setup");
+                        return WriteResult(failed, output);
+                    }
+                    if (exit.HasValue) return exit.Value;
+                }
+                // A newer setup must be able to create its own report. Reserve
+                // the path here only once we know this process will install.
+                Action reserve = () => {
+                    if (report != null && output == null)
+                        output = new FileStream(report, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                };
                 Result result;
                 if (plan.Quiet) {
+                    reserve();
                     result = Engine.Execute(plan, s => { }, CancellationToken.None);
                 } else {
                     var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
-                    var window = new SetupWindow(plan);
+                    var window = new SetupWindow(plan, reserve);
+                    if (Evergreen.Eligible(plan)) window.ChooseChannel(args, report, Evergreen.InitialChannel(plan));
                     app.Run(window);
+                    if (window.Successor != null) return Evergreen.Finish(window.Successor);
+                    reserve();
                     result = window.Outcome ?? Result.Resolve(plan.Action,1602);
                 }
                 return WriteResult(result,output);

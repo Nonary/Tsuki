@@ -29,7 +29,7 @@ Return NULL from `open` if `base.size` is too short or `backend` is not one you 
 picture → effect → view and place → layers → HUD → Present
 ```
 
-The host draws its HUD and calls Present. Time spent on frame callbacks can delay presentation. After 30 measurements in a row over a quarter of a frame interval, counting CPU and GPU time, the host logs one warning that names the plugin. A plan has no frame callback. Its cost is part of the viewer's sampling pass.
+The host draws its HUD and calls Present. Time spent on frame callbacks can delay presentation. After 30 measurements in a row over a quarter of a frame interval, the host logs one warning that names the plugin. An isolated callback can wait for GPU work, so the host uses the longer of callback duration and GPU interval to avoid counting that wait twice. A plan has no frame callback. Its cost is part of the viewer's sampling pass.
 
 A plugin that reports an error is off for the rest of the session. The others never notice. A failed effect gives the original picture back.
 
@@ -60,7 +60,15 @@ This works on Windows DXGI, Linux desktop OpenGL 3.3 with 8-bit IYUV and Linux P
 
 To combine effects in one sampling pass, each [cooperating provider](../sdk/client/examples/draw/README.md#combine-independent-sampling-plans) declares `"effectPlan":true` and `"claims":{"picture.effect":"stackable"}`. The viewer uses the maximum of each setting across active plans. Reducing one provider’s debanding cannot weaken another’s request. A stopped or revoked worker loses its own contribution. A mix of plans and frame callbacks requires a choice.
 
-For a custom `effect` callback, read `STREAMING_IMAGE_PICTURE` and write the whole target. `STREAMING_DRAW_PREVIOUS` also lends the previous stream picture, before any plugin changed it. An effect costs a full-size picture copy, as does a layer that asks for the picture below it with `STREAMING_DRAW_PICTURE`. Isolated custom callbacks use software Mesa or D3D11 WARP and transfer the image between processes. Direct GPU handles and arbitrary shader injection into the presenter are unavailable to sandboxed plugins.
+For a custom `effect` callback, read `STREAMING_IMAGE_PICTURE` and write the whole target. `STREAMING_DRAW_PREVIOUS` also lends the previous stream picture, before any plugin changed it. An effect costs a full-size picture copy, as does a layer that asks for the picture below it with `STREAMING_DRAW_PICTURE`. Isolated callbacks default to software Mesa or D3D11 WARP. In Core plugins, **GPU for custom shaders** lets you choose a device for each trusted draw library independently. The choice applies to the next stream and includes companion callbacks in the same worker. When another library supplies the draw callback, the launcher lists both IDs. Permission follows updates to the same pair. A change of library needs a new choice. A controller in a separate worker keeps its own permissions. Select **Software only** for a library to revoke its access. Removing access for missing libraries preserves choices for the installed ones.
+
+On compatible Linux desktop GL, Linux Vulkan and Windows D3D11 devices the SDK shares two dedicated textures for a single current picture. Each accelerated overlay has a separate retained output. Look for `shared GPU textures` and `shared overlay texture` in the log. Linux Vulkan uses GPU blits to convert the row order for 8-bit and 10-bit pictures and for overlay repaints. Workers keep private contexts and never receive the viewer's device, decoder surface, swap chain or another overlay's output. Layers that request the picture still receive that input separately. A paired video filter consumes planar frames. Without compatible devices the SDK uses bounded pixel transfers and clips overlay updates to their visible area.
+
+An approved standalone picture effect and its matching frame copy share a dedicated isolated worker. A package that also handles focused input or session hooks stays in the general worker. Check `STREAMING_OPEN_ISOLATED` and `STREAMING_DRAW_ACCELERATED` independently. The library filename is a staging detail. A device selection can still fall back to software. Look for `worker reports accelerated rendering` and the shared-texture messages in the same session.
+
+### Measure playback with overlays
+
+Run `tsuki video-fixture CLIP --mode=2560x1440x120 --profile=hevc --stats --presentation=borderless,1,1` with a loopable, length-prefixed HEVC clip. First verify the decoded and processed digests and visible image. Then add `--benchmark-seconds=60` to time the playback loop without the two full-frame digest passes or luma hash. The mode describes the input. Check the output resolution separately. On Linux, add `--wayland-feedback` for compositor timestamps and `--vaapi` to request VA-API. Compare submission counts with actual compositor callbacks. A paced presenter can return after a CPU deadline while still displaying on time. Check for discards and long presentation intervals. See the [SDK playback notes](../sdk/runtime/README.md).
 
 ## Take input
 

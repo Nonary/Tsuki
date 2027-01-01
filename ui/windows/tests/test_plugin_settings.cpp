@@ -25,7 +25,7 @@ class PluginSettingsTest : public QObject {
   }
 
 private slots:
-#if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
+#if defined(Q_OS_WIN) || defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
   void localInboxAcceptsOnlyUnambiguousPairs() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
@@ -45,7 +45,7 @@ private slots:
     }
     const auto offered = manager.localFilters();
     QCOMPARE(offered.value("workers").toStringList(), QStringList{"highlight"});
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
     QCOMPARE(offered.value("names").toStringList(), QStringList{"highlight"});
 #else
     QCOMPARE(offered.value("names").toStringList(), (QStringList{"highlight", "legacy"}));
@@ -95,6 +95,13 @@ private slots:
     QVERIFY2(manager.ok(), qPrintable(manager.message()));
     auto *w = qobject_cast<QQuickWindow *>(host.open(nullptr, id));
     QVERIFY(w);
+    // Escape must still dismiss the editor while the initial state is
+    // loading. Reopening before it finishes should start a fresh read.
+    QVERIFY(manager.busy());
+    QVERIFY(QMetaObject::invokeMethod(w, "cancel", Q_ARG(QVariant, QVariant(false))));
+    QVERIFY(!w->isVisible());
+    QVERIFY(!w->property("pending").toBool());
+    QCOMPARE(host.open(nullptr, id), w);
     QTRY_VERIFY(w->isActive() && !manager.busy());
     QVERIFY2(manager.ok(), qPrintable(manager.message()));
     auto focus = [&]() { return w->activeFocusItem() ? w->activeFocusItem()->objectName() : QString{}; };
@@ -185,7 +192,7 @@ private slots:
     QVERIFY(page(manager, id)["overridden"].toList().isEmpty());
     w->close();
 
-    QCOMPARE(w->color(), QColor("#0b0d10"));
+    QCOMPARE(w->color(), QColor("#0b1120"));
 
     // Closing the repair editor must not silently lose a switch change.
     const QString repair = "core.video-repair.fsr3";

@@ -9,12 +9,10 @@ test "$#" = 2 || { echo 'Supply a build with next/ and failure/, and Windows dot
 source_dir=$(realpath "$1")
 runtime=$(realpath "$2")
 test -f "$runtime"
-if test -f "$source_dir/AmaterasuSetup.exe"; then product=Amaterasu; else product=Tsuki; fi
-case "$product" in
-    Amaterasu) appdir='Amaterasu'; exe='Amaterasu.exe'; profile='Amaterasu';;
-    Tsuki) appdir='Tsuki'; exe='UI/Tsuki.exe'; profile='tsuki';;
-    *) exit 2;;
-esac
+product=Tsuki
+appdir=Tsuki
+exe='UI/Tsuki.exe'
+profile=tsuki
 run=$(mktemp -d "$PWD/check-$product-XXXXXX")
 echo "$run"
 package="$run/packages"
@@ -31,11 +29,11 @@ unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
 mkdir -p "$HOME/.local/share" "$HOME/.config" "$HOME/.cache" "$WINEPREFIX"
 wineboot -i >"$run/init.log" 2>&1
 drive="$WINEPREFIX/drive_c"
-app="$drive/Program Files/$appdir"
+app="$drive/Custom Apps/$appdir"
 settings="$drive/users/$USER/AppData/Local/$profile"
 mkdir -p "$settings"
 printf 'keep paired devices and user preferences\n' > "$settings/sentinel"
-if [ "$product" = Tsuki ]; then owned='test-device.pair'; else owned='state.sqlite'; fi
+owned='test-device.pair'
 printf 'fixture data only' > "$settings/$owned"
 cp "$settings/$owned" "$run/settings.before"
 
@@ -45,11 +43,7 @@ cli() {
     local setup="$src/$product"Setup
     test -s "$setup.exe"
     echo '{"runtimeOptions":{"tfm":"net8.0","framework":{"name":"Microsoft.WindowsDesktop.App","version":"8.0.21"}}}' > "$setup.runtimeconfig.json"
-    # Kernel/device setup belongs in a disposable Windows VM. Never call
-    # the physical driver action during a Wine transaction.
-    if [[ "$product" == Amaterasu && ( "$1" = /install || "$1" = /repair ) ]];then
-        set -- "$@" /nodrivers
-    fi
+    if [[ "$1" = /install ]]; then set -- "$@" /bundled; fi
     wine "$runtime" "$setup.exe" /quiet /report "C:\\$name.json" "$@" >"$run/$name.out" 2>&1 || rc=$?
     if ! test -s "$drive/$name.json"; then tail -6 "$run/$name.out";exit 1;fi
     python3 - "$drive/$name.json" "$wanted" "$rc" <<'PY'
@@ -72,7 +66,7 @@ import pathlib,sys
 users, appdir, exe = sys.argv[1:]
 links = list(pathlib.Path(users).rglob(appdir + '.lnk'))
 assert links, 'Missing Start menu shortcut'
-target = str(pathlib.PureWindowsPath('C:/Program Files', appdir, exe))
+target = str(pathlib.PureWindowsPath('C:/Custom Apps', appdir, exe))
 for link in links:
     data = link.read_bytes()
     assert ((target + chr(0)).encode('ascii') in data or
@@ -81,15 +75,27 @@ print('Verified',len(links),'shortcut(s) to',target)
 LINK
 }
 cli verify "$package" Success /verify
+# Portable reads the cabinet without registering the app or touching the desktop.
+portable="$drive/Portable Copy"
+cli portable "$package" Success /install /portable /dir 'C:\Portable Copy' /channel Pre-Release
+test -f "$portable/portable.dat"
+test ! -e "$portable/InstallerUpdates.exe"
+grep -q 'PendingChannel=Pre-Release' "$portable/data/setup.ini"
+(cd "$portable" && grep -v '  InstallerUpdates.exe$' "$package/files.sha256" | sha256sum --quiet -c -)
+test -z "$(find "$drive" -iname 'Tsuki.lnk' -print -quit)"
+echo keep > "$portable/data/portable-sentinel"
+cli occupied "$package" Failed /install /portable /dir 'C:\Portable Copy'
+grep -qx keep "$portable/data/portable-sentinel"
 cli absent "$package" Failed /uninstall
 grep -q '"ExitCode":1605' "$drive/absent.json"
 mkdir -p "$app"
 echo 'existing portable copy' > "$app/private-sentinel.txt"
-cli protected "$package" Failed /install /local
+cli protected "$package" Failed /install /local /dir 'C:\Custom Apps\Tsuki'
 grep -qx 'existing portable copy' "$app/private-sentinel.txt"
 mv "$app/private-sentinel.txt" "$run/preserved.txt"
 # Exercise the delivered release itself as the first installation.
-cli install "$package" Success /install /desktop /local
+cli install "$package" Success /install /allusers /desktop /local /dir 'C:\Custom Apps\Tsuki'
+test -z "$(find "$drive" -ipath '*/Startup/Tsuki.lnk' -print -quit)"
 verify "$package"
 mv "$app/$exe" "$run/original-launcher"
 cli repair "$package" Success /repair
@@ -150,7 +156,7 @@ echo "Uninstall clean and settings retained"
 # Wine lacks the Windows Firewall implementation. Preserve that specific
 # warning without misreporting a functioning application as a failed install.
 options=(/lan)
-cli network "$package" Attention /install "${options[@]}"
+cli network "$package" Attention /install /dir 'C:\Custom Apps\Tsuki' "${options[@]}"
 grep -q '"OptionalComponent":"Unavailable"' "$drive/network.json"
 grep -i -q 'firewall' "$drive/network.json"
 verify "$package"
@@ -161,4 +167,5 @@ cli remove "$package" Success /uninstall
 test -z "$(find "$setupbase" -name '*.msi' -print -quit)"
 test -z "$(find "$drive/users" -name "$appdir.lnk" -print -quit)"
 test ! -d "$app" || test -z "$(find "$app" -type f -print -quit)"
+grep -qx keep "$portable/data/portable-sentinel"
 echo "Network warning, local repair and second removal passed"

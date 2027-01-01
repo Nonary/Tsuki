@@ -40,7 +40,7 @@ TestCase {
     }
     function test_tsuki() {
         compare(prefs.uiProviderId, "core.launcher-ui")
-        compare(shell.color.toString(), "#0b0d10")
+        compare(shell.color.toString(), "#0b1120")
         shell.width = 960
         shell.height = 540
         verify(live.connectPad())

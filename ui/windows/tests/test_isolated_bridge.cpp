@@ -75,9 +75,6 @@ private slots:
     host.handle({{"op", "builtInSettings/1"}, {"plugins", "yes"}});
     QVERIFY(!confirmation());
     scene.openBuiltIn(true);
-    QTRY_VERIFY(confirmation());
-    QVERIFY(requests.isEmpty());
-    allow();
     QCOMPARE(requests, QList<bool>{true});
     host.revoke();
     scene.openBuiltIn(false);
@@ -99,9 +96,6 @@ private slots:
     host.handle({{"op", "showSettings/1"}, {"page", ""}, {"overrides", QJsonObject{}}});
     QVERIFY(!confirmation());
     manager->showSettings();
-    QTRY_VERIFY(confirmation());
-    QCOMPARE(opened.size(), 0);
-    allow();
     QCOMPARE(opened.size(), 1);
     QCOMPARE(opened.first().first().toString(), QString());
     host.revoke();
@@ -109,7 +103,7 @@ private slots:
     QVERIFY(!confirmation());
     QCOMPARE(opened.size(), 1);
   }
-  void approvedPcStatus() {
+  void validatedPcStatus() {
     QWindow window;
     Client c(path);
     c.rememberPc(ep, "Sample");
@@ -126,7 +120,7 @@ private slots:
     QVERIFY(!confirmation());
     replies.clear();
     host.handle(run("probe"));
-    allow();
+    QVERIFY(!confirmation());
     QTRY_COMPARE(last("done")["ok"], true);
     QCOMPARE(last("message")["text"], "Unverified PC response. Game running. Reports paired.");
     for (const auto &reply : std::as_const(replies)) {
@@ -181,7 +175,7 @@ private slots:
     auto library = run("ui-library-v3");
     library["ep"] = endpoint;
     host.handle(library);
-    allow();
+    QVERIFY(!confirmation());
     QTRY_COMPARE(last("done")["ok"], true);
     QVERIFY(c.currentGame(endpoint, game));
     window.requestActivate();
@@ -193,7 +187,7 @@ private slots:
     QVERIFY(!confirmation());
     launch["args"] = QJsonArray{game, "--launch"};
     host.handle(launch);
-    allow();
+    QVERIFY(!confirmation());
     QTRY_COMPARE(last("done")["ok"], true);
     QFile played(helper + ".played");
     QVERIFY(played.open(QFile::ReadOnly));
@@ -257,21 +251,17 @@ private slots:
     QCOMPARE(last("sceneSettings.reply/1")["seq"], 3);
     QCOMPARE(last("sceneSettings.reply/1")["ok"], false);
     QVERIFY(!confirmation());
-    host.handle(edit(4, 'a'));
-    QTRY_VERIFY(confirmation());
-    // A concurrent application editor changed the page while review was open.
     inventory('b');
     c.plugins()->run("state");
     QTRY_VERIFY(!c.plugins()->busy());
-    allow();
+    host.handle(edit(4, 'a'));
     QCOMPARE(last("sceneSettings.reply/1")["seq"], 4);
     QCOMPARE(last("sceneSettings.reply/1")["ok"], false);
     window.requestActivate();
     QTRY_VERIFY(window.isActive());
     QTest::qWait(520);
-    host.handle(edit(5, 'b'));
-    QTRY_VERIFY(confirmation());
     host.revoke();
+    host.handle(edit(5, 'b'));
     QVERIFY(!confirmation());
     QVERIFY(!QFileInfo::exists(helper + ".write"));
   }
@@ -351,7 +341,7 @@ private slots:
     window.requestActivate();
     QTRY_VERIFY(window.isActive());
     host.handle(run("pair"));
-    allow();
+    QVERIFY(!confirmation());
     QTRY_VERIFY(confirmation());
     for (const auto &reply : replies) QVERIFY(!QJsonDocument(reply).toJson().contains("1234"));
     QTest::keyClick(confirmation(), Qt::Key_Escape);
@@ -392,7 +382,7 @@ private slots:
     QVERIFY(c.metaObject()->indexOfProperty("controllerGeneration") < 0);
     c.controllerTopologyChanged(); // no list, no notification
     QVERIFY(api->requestControllers());
-    allow();
+    QVERIFY(!confirmation());
     QTRY_COMPARE(completed.size(), 1);
     QVERIFY(invalidated.isEmpty());
     const auto reply = completed.takeFirst();
@@ -404,6 +394,9 @@ private slots:
       rows << QVariantMap{{"id", row.toMap()["id"]}, {"visible", true}, {"telemetry", false}};
     window.requestActivate();
     QTRY_VERIFY(window.isActive());
+    auto sharing = rows.last().toMap();
+    sharing["telemetry"] = true;
+    rows.last() = sharing;
     QVERIFY(api->saveControllers(rows));
     QTRY_VERIFY(confirmation());
     auto *review = confirmation();
@@ -423,11 +416,11 @@ private slots:
     QTRY_COMPARE(completed.size(), 1);
     QVERIFY(!completed.takeFirst()[1].toBool());
     QVERIFY(!confirmation());
-    c.controllerTopologyChanged(); // still no new approval
+    c.controllerTopologyChanged(); // still no fresh list
     window.requestActivate();
     QTRY_VERIFY(window.isActive());
     QVERIFY(api->requestControllers());
-    allow();
+    QVERIFY(!confirmation());
     QTRY_COMPARE(completed.size(), 1);
     const auto refreshed = completed.takeFirst();
     QVERIFY(refreshed[1].toBool());
@@ -456,7 +449,7 @@ private slots:
     action("controllers", {{"caller", "privileged"}});
     QCOMPARE(reply()["ok"], false);
     action("controllers");
-    allow();
+    QVERIFY(!confirmation());
     QTRY_COMPARE(reply()["seq"].toInt(), seq);
     QVERIFY(reply()["ok"].toBool());
     const auto rows = reply()["value"].toObject()["controllers"].toArray();
@@ -509,6 +502,32 @@ private slots:
     QVERIFY(!confirmation());
   }
 
+  void wakeAvailability() {
+    QList<QJsonObject> requests;
+    Isolated::WorkerBridge scene([&](const auto &m) { requests << m; });
+    auto refresh = [&](QJsonValue flag) {
+      const QJsonObject row{{"mac", "02:12:34:56:78:9a"}, {"id", "private"}, {"canWake", flag}};
+      scene.receive({{"op", "init"}, {"savedPcs", QJsonObject{{ep, "PC"}}},
+                     {"info", QJsonObject{{ep, row}, {"192.0.2.199", row}}}});
+    };
+    refresh(true);
+    const auto view = scene.lastInfo(ep);
+    QCOMPARE(view.size(), 2);
+    QCOMPARE(view.value("mac").metaType().id(), int(QMetaType::Bool));
+    QVERIFY(view.value("mac").toBool() && view.value("canWake").toBool());
+    QVERIFY(scene.lastInfo("192.0.2.199").isEmpty());
+    for (auto value : QJsonArray{false, "true", 1, QJsonValue::Null}) {
+      refresh(value);
+      QVERIFY(!scene.lastInfo(ep).contains("mac"));
+      QVERIFY(!scene.wakePc(ep));
+    }
+    refresh(true);
+    scene.receive({{"op", "init"}});
+    QVERIFY(scene.lastInfo(ep).isEmpty());
+    QVERIFY(!scene.wakePc(ep));
+    QVERIFY(requests.isEmpty());
+  }
+
   void knownPcOnly() {
     QWindow window;
     Client c(path);
@@ -527,6 +546,7 @@ private slots:
     QSignalSpy structured(&scene, &Isolated::WorkerBridge::connectivityResult);
     const auto init = host.initial();
     QCOMPARE(init["info"].toObject()[ep].toObject()["canWake"], true);
+    QVERIFY(!init["info"].toObject()[ep].toObject().contains("mac"));
     QVERIFY(!QJsonDocument(init).toJson().contains("02:12:34:56:78:9a"));
     window.show();
     window.requestActivate();
@@ -582,7 +602,7 @@ private slots:
     QCOMPARE(last("done")["ok"], false);
   }
 
-  void approvedSettingsAndGameScope() {
+  void settingsAndGameScope() {
     QWindow window;
     Client c(path);
     c.rememberPc(ep, "PC");
@@ -602,18 +622,9 @@ private slots:
     window.requestActivate();
     QTRY_VERIFY(window.isActive());
     scene.saveVideo(ep, {{"kbps", 21000}, {"tracing", false}});
-    QTRY_VERIFY(confirmation());
-    QCOMPARE(c.videoProfile(ep)["kbps"].toInt(), 18000);
-    QTest::keyClick(confirmation(), Qt::Key_Return);
-    QTRY_COMPARE(finished.size(), 1);
-    QCOMPARE(finished.takeLast()[1].toBool(), false);
-    QCOMPARE(scene.videoProfile(ep)["kbps"].toInt(), 18000);
-    window.requestActivate();
-    QTRY_VERIFY(window.isActive());
-    scene.saveVideo(ep, {{"kbps", 21000}, {"tracing", false}});
     scene.saveVrr(ep, "1,8ms,9950,120,500,1");
     scene.savePreference(ep, "overlay", true);
-    allow();
+    QVERIFY(!confirmation());
     QTRY_COMPARE(finished.size(), 1);
     QVERIFY(finished.takeLast()[1].toBool());
     QCOMPARE(c.videoProfile(ep)["kbps"].toInt(), 21000);
@@ -628,7 +639,7 @@ private slots:
     window.requestActivate();
     QTRY_VERIFY(window.isActive());
     QVERIFY(scene.run("ui-library-v3", ep, {}));
-    allow();
+    QVERIFY(!confirmation());
     QTRY_COMPARE(last("done")["ok"], true);
     QVERIFY(scene.actions()->saveStream(ep, "42/../other", update));
     QTRY_COMPARE(finished.size(), 1);
@@ -637,7 +648,7 @@ private slots:
     window.requestActivate();
     QTRY_VERIFY(window.isActive());
     QVERIFY(scene.actions()->saveStream(ep, "42", update));
-    allow();
+    QVERIFY(!confirmation());
     QTRY_COMPARE(finished.size(), 1);
     QVERIFY(finished.takeLast()[1].toBool());
     QCOMPARE(c.gamePatch(ep, "42")["video"].toObject()["kbps"].toInt(), 34000);
@@ -648,7 +659,7 @@ private slots:
     window.requestActivate();
     QTRY_VERIFY(window.isActive());
     QVERIFY(scene.run("stream", ep, {"42", "--launch", "--mode=1920x1080x60", "--bitrate=21000"}));
-    allow();
+    QVERIFY(!confirmation());
     QTRY_COMPARE(last("done")["ok"], true);
     QFile args(path + ".args");
     QVERIFY(args.open(QIODevice::ReadOnly));
@@ -662,27 +673,26 @@ private slots:
     window.requestActivate();
     QTRY_VERIFY(window.isActive());
     QVERIFY(scene.actions()->clearGame(ep, "42"));
-    allow();
+    QVERIFY(!confirmation());
     QTRY_COMPARE(finished.size(), 1);
     QVERIFY(finished.takeLast()[1].toBool());
     QVERIFY(c.gamePatch(ep, "42").isEmpty());
     // A value changed by a different trusted editor cannot be overwritten
-    // from a stale approval window.
     window.requestActivate();
     QTRY_VERIFY(window.isActive());
     QVERIFY(scene.actions()->saveStream(ep, {}, update));
-    QTRY_VERIFY(confirmation());
+    // Dispatch the request to the broker before racing its queued commit.
+    QCoreApplication::sendPostedEvents(scene.actions(), QEvent::MetaCall);
     c.saveVideo(ep, {{"kbps", 15500}});
-    allow();
     QTRY_COMPARE(finished.size(), 1);
     QVERIFY(!finished.takeLast()[1].toBool());
     QCOMPARE(c.videoProfile(ep)["kbps"].toInt(), 15500);
     QCOMPARE(scene.videoProfile(ep)["kbps"].toInt(), 15500);
-    // A broken pipe revokes a request even if its prompt is already visible.
+    // A broken pipe revokes a request before its queued write commits.
     window.requestActivate();
     QTRY_VERIFY(window.isActive());
     QVERIFY(scene.actions()->saveStream(ep, "42", update));
-    QTRY_VERIFY(confirmation());
+    QCoreApplication::sendPostedEvents(scene.actions(), QEvent::MetaCall);
     host.revoke();
     QVERIFY(!confirmation());
     QVERIFY(c.gamePatch(ep, "42").isEmpty());
@@ -709,7 +719,7 @@ private slots:
     window.requestActivate();
     QTRY_VERIFY(window.isActive());
     QVERIFY(scene.actions()->saveStream({}, {}, {{"video", QVariantMap{{"kbps", 35000}}}}));
-    allow();
+    QVERIFY(!confirmation());
     QTRY_VERIFY(!scene.actions()->busy());
     QCOMPARE(scene.videoProfile({})["kbps"].toInt(), 35000);
     QCOMPARE(scene.videoProfile(ep)["kbps"].toInt(), 35000);
@@ -719,7 +729,7 @@ private slots:
     window.requestActivate();
     QTRY_VERIFY(window.isActive());
     QVERIFY(scene.run("ui-library-v3", ep, {}));
-    allow();
+    QVERIFY(!confirmation());
     QTRY_COMPARE(last("done")["ok"], true);
     QVERIFY(c.saveStreamPatch(ep, {{"video", QJsonObject{{"fpsPreset", "maximum"}, {"fps", 401}}}}, "42"));
     auto stream = QStringList{"42", "--launch", "--mode=1920x1080x120", "--vrr=0"};
@@ -811,7 +821,7 @@ private slots:
     worker = nullptr;
   }
 
-  void libraryChangesNeedApproval() {
+  void libraryChangesUseValidatedContract() {
     QWindow window;
     Client c(path);
     c.rememberPc(ep, "Original");
@@ -832,27 +842,21 @@ private slots:
     };
     focus();
     scene.rememberPc(ep, "New PC");
-    QTRY_VERIFY(confirmation());
-    QCOMPARE(c.savedPcs()[ep].toString(), "Original");
-    allow();
     QTRY_COMPARE(scene.savedPcs()[ep].toString(), "New PC");
     QCOMPARE(Client(path).savedPcs()[ep].toString(), "New PC");
     focus();
     scene.setAutoDiscovery(true);
-    allow();
+    QVERIFY(!confirmation());
     QTRY_VERIFY(scene.autoDiscovery());
     QVERIFY(Client(path).autoDiscovery());
     focus();
     QVERIFY(scene.run("ui-library-v3", ep, {}));
-    allow();
+    QVERIFY(!confirmation());
     QTRY_COMPARE(last("done")["ok"], true);
     scene.selectApp("42");
     QTRY_COMPARE(QSettings().value("library/v1/61/selected").toString(), "42");
     focus();
     scene.setDirect("42");
-    QTRY_VERIFY(confirmation());
-    QVERIFY(scene.directApp().isEmpty());
-    allow();
     QTRY_COMPARE(scene.directApp(), "42");
     QCOMPARE(c.directApp(), "42");
     scene.setHidden("42", true);
@@ -861,21 +865,16 @@ private slots:
     QVERIFY(!scene.hiddenApps().contains("42"));
     focus();
     scene.setDirect({});
-    allow();
+    QVERIFY(!confirmation());
     QTRY_VERIFY(scene.directApp().isEmpty());
     focus();
     scene.setHidden("42", true);
-    allow();
+    QVERIFY(!confirmation());
     QTRY_VERIFY(scene.hiddenApps().contains("42"));
     QVERIFY(c.hiddenApps().contains("42"));
     focus();
     scene.setHidden("42", false);
-    QTRY_VERIFY(confirmation());
-    QTest::keyClick(confirmation(), Qt::Key_Escape);
-    QVERIFY(c.hiddenApps().contains("42"));
-    focus();
-    scene.setHidden("42", false);
-    allow();
+    QVERIFY(!confirmation());
     QTRY_VERIFY(!scene.hiddenApps().contains("42"));
     focus();
     scene.forgetPc(ep);
@@ -937,7 +936,7 @@ private slots:
     extra.close();
     focus();
     QVERIFY(scene.run("ui-library-v3", ep, {}));
-    allow();
+    QVERIFY(!confirmation());
     QTRY_COMPARE(last("done")["ok"], true);
     QCOMPARE(scene.serverFields()["Hint"].toStringList(), QStringList({"one", "two"}));
     QCOMPARE(scene.serverFieldOverflow(), QStringList({"LongList"}));
@@ -988,12 +987,12 @@ private slots:
     QTRY_COMPARE(last("done")["ok"], true);
     focus();
     QVERIFY(scene.setLaunchPreference(true));
-    allow();
+    QVERIFY(!confirmation());
     QTRY_VERIFY(scene.launchOptions()["always"].toBool());
     QVERIFY(c.launchOptions()["always"].toBool());
     focus();
     QVERIFY(scene.setLaunchPreference(false));
-    allow();
+    QVERIFY(!confirmation());
     QTRY_VERIFY(!scene.launchOptions()["always"].toBool());
     const QStringList launch{"42", "--launch"};
     for (const auto &bad : {
@@ -1025,7 +1024,7 @@ private slots:
     focus();
     replies.clear();
     QVERIFY(scene.run("stream", ep, {"42", "--seat=isolated"}));
-    allow();
+    QVERIFY(!confirmation());
     QTRY_COMPARE(last("done")["ok"], true);
     QVERIFY(args.open(QIODevice::ReadOnly));
     QVERIFY(args.readAll().contains("--seat=isolated"));
@@ -1078,7 +1077,7 @@ private slots:
     QVERIFY(cache.cached("65").isEmpty());
   }
 
-  void launchOnlyAfterApproval() {
+  void launchOnlyForValidatedGame() {
     QWindow window;
     Client c(path);
     c.rememberPc(ep, "Test");
@@ -1091,14 +1090,7 @@ private slots:
     host.handle({{"op", "check"}, {"ep", ep}});
     QTRY_COMPARE(last("availability").value("state"), "paired");
     host.handle(run("ui-library-v3"));
-    QTRY_VERIFY(confirmation());
-    QVERIFY(last("snapshot").isEmpty());
-    QTest::keyClick(confirmation(), Qt::Key_Return);
-    QCOMPARE(last("done").value("ok"), false);
-    window.requestActivate();
-    QTRY_VERIFY(window.isActive());
-    host.handle(run("ui-library-v3"));
-    allow();
+    QVERIFY(!confirmation());
     QTRY_COMPARE(last("done").value("ok"), true);
     QCOMPARE(last("snapshot").value("identity"), "61");
     QCOMPARE(last("snapshot").value("games").toArray().size(), 1);
@@ -1114,7 +1106,7 @@ private slots:
     window.requestActivate();
     QTRY_VERIFY(window.isActive());
     host.handle(run("stream", {"42", "--launch", "--stats"}));
-    allow();
+    QVERIFY(!confirmation());
     QTRY_COMPARE(last("done").value("ok"), true);
     QCOMPARE(last("streamConnected").value("op"), "streamConnected");
     QFile args(path + ".args");

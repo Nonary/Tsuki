@@ -88,7 +88,12 @@ Window {
         manager.run("save-settings", [page.id, page.revision, JSON.stringify(form.overrides())]);
     }
     function cancel(discard) {
-        if (busy) return;
+        if (busy) {
+            // The first state read can outlive the window. Closing here
+            // abandons no draft and lets openFor wait for that read on reuse.
+            if (!page && manager.action !== "save-settings") close();
+            return;
+        }
         if (pendingRepairEdit && !discard) {
             message = qsTr("Save your changes for the next stream or choose Discard.");
             focusPrimary();
@@ -158,8 +163,8 @@ Window {
         else if (pendingRepairEdit) { event.accepted = false; cancel(); }
         else { pending = false; waitingForManager = false; }
     }
-    Shortcut { sequence: "Ctrl+S"; onActivated: host.save() }
-    Shortcut { sequence: "Escape"; onActivated: host.cancel() }
+    Shortcut { sequence: "Ctrl+S"; enabled: host.visible && host.active; onActivated: host.save() }
+    Shortcut { sequence: "Escape"; enabled: host.visible && host.active; onActivated: host.cancel() }
 
     component Action: Ui.Button {
         id: action

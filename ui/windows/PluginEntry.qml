@@ -159,7 +159,7 @@ ColumnLayout {
                 previousInGroup: entry.previousAction(this); nextInGroup: entry.nextAction(this)
                 Accessible.name: !entry.installable ? qsTr("%1 unavailable").arg(entry.record.name) : entry.failed ? qsTr("Retry installing %1").arg(entry.record.name) : qsTr("Install %1").arg(entry.record.name)
                 settingsHelp: entry.failed ? page.feedbackText() : entry.issue || qsTr("Install %1. You can turn it on afterwards.").arg(entry.record.name)
-                onClicked: page.perform(entry, this, "install", [entry.record.repo, entry.key])
+                onClicked: page.consent.install(entry.record, (action, args) => page.perform(entry, install, action, args))
             }
             PluginAction {
                 pluginIdentity: entry.uid
@@ -191,7 +191,7 @@ ColumnLayout {
                 previousInGroup: entry.previousAction(this); nextInGroup: entry.nextAction(this)
                 Accessible.name: qsTr("Update %1").arg(entry.record.name)
                 settingsHelp: entry.failed ? page.feedbackText() : entry.record.updateReason || qsTr("Install the latest version.")
-                onClicked: page.perform(entry, this, "update", [entry.key])
+                onClicked: page.consent.update(entry.record, (action, args) => page.perform(entry, update, action, args))
             }
             PluginAction {
                 pluginIdentity: entry.uid

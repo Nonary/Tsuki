@@ -9,6 +9,15 @@ Washi {
     id: notice
     required property string message
     property bool busy: false
+    readonly property bool focusWithin: details.activeFocus || dismiss.activeFocus
+    readonly property string actionText: details.activeFocus ? details.text : dismiss.text
+    function focusDismiss() {
+        if (dismiss.visible && dismiss.enabled) dismiss.forceActiveFocus();
+    }
+    function confirm() {
+        if (details.activeFocus) details.clicked();
+        else if (dismiss.activeFocus) dismiss.clicked();
+    }
     signal dismissed()
     objectName: "launcherNotice"
     implicitHeight: Style.px(54, Window.window)
@@ -28,7 +37,9 @@ Washi {
             elide: Text.ElideRight
         }
         ConsoleButton {
+            id: details
             objectName: "noticeDetails"
+            Keys.onRightPressed: dismiss.forceActiveFocus()
             visible: !notice.busy && (summary.truncated || notice.message.includes("\n"))
             text: qsTr("Details")
             textOnly: true
@@ -36,7 +47,9 @@ Washi {
             onClicked: detail.open()
         }
         ConsoleButton {
+            id: dismiss
             objectName: "dismissNotice"
+            Keys.onLeftPressed: if (details.visible) details.forceActiveFocus()
             visible: !notice.busy
             text: qsTr("Dismiss")
             textOnly: true

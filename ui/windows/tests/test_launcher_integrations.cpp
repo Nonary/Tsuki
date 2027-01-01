@@ -1,10 +1,13 @@
 #include "../launcherpreferences.h"
 #include "../launcherupdates.h"
-#include "../coreupdates.h"
+#include "../../../sdk/client/qt/coreupdates.h"
+using StreamingQt::CoreUpdates;
 #include <QQmlComponent>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
+#include <QScopedValueRollback>
+#include <QScopeGuard>
 #include <QtTest>
 #include <cstdio>
 
@@ -83,8 +86,8 @@ private slots:
     QVERIFY(settings.isValid());
     QCoreApplication::setOrganizationName("Tsuki-tests");
     QSettings::setDefaultFormat(QSettings::IniFormat);
-    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
-                       settings.path());
+    for (auto scope : {QSettings::UserScope, QSettings::SystemScope})
+      QSettings::setPath(QSettings::IniFormat, scope, settings.path());
   }
   void init() { QSettings().clear(); }
 
@@ -127,6 +130,153 @@ private slots:
     saved.setSandboxCorePlugins(true);
     QVERIFY(saved.sandboxCorePlugins());
   }
+
+  void explicitPluginPermissions() {
+    QQmlEngine engine;
+    LauncherPreferences prefs(engine);
+    QSettings profile;
+    profile.setFallbacksEnabled(false);
+    const auto guest = "launcher/v1/pluginGuestAdmin";
+    const auto gpu = "launcher/v1/pluginGpu";
+    const auto draw = "launcher/v1/drawGpu";
+    const auto pci = QStringLiteral("0000:00:02.0");
+#ifdef Q_OS_WIN
+    const auto assignment = QStringLiteral("core.video-draw.panel=hardware");
+#else
+    const auto assignment = QStringLiteral("core.video-draw.panel=") + pci;
+#endif
+    // Inspect the exact environment that would be sent to a child, without
+    // creating a guest namespace, opening a device or starting a process.
+#if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
+    QScopedValueRollback<bool> ready(localFilterWorkersReady, true);
+    auto workerEnvironment = [] {
+      QProcess process;
+      configurePluginWorker(process, true);
+      return process.processEnvironment();
+    };
+#endif
+    QSettings inherited(QSettings::IniFormat, QSettings::UserScope, profile.organizationName());
+    inherited.setValue(coreSandboxKey, false);
+    inherited.setValue(guest, true);
+    inherited.setValue(gpu, pci);
+    inherited.setValue(draw, assignment);
+    QVERIFY(QSettings().value(guest).toBool());
+    QVERIFY(prefs.sandboxCorePlugins());
+    QVERIFY(!prefs.pluginGuestAdmin());
+    QVERIFY(prefs.pluginGpu().isEmpty());
+    QVERIFY(prefs.drawGpu().isEmpty());
+#if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
+    QVERIFY(!workerEnvironment().contains("STREAMING_DRAW_GPU"));
+#endif
+#ifdef Q_OS_LINUX
+    QVERIFY(!workerEnvironment().contains("STREAMING_PLUGIN_GPU"));
+#endif
+
+    profile.setValue(coreSandboxKey, QByteArray("false"));
+    profile.setValue(gpu, pci.toUtf8());
+    profile.setValue(draw, assignment.toUtf8());
+    QVERIFY(prefs.sandboxCorePlugins());
+    QVERIFY(prefs.pluginGpu().isEmpty());
+    QVERIFY(prefs.drawGpu().isEmpty());
+#if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
+    QVERIFY(!workerEnvironment().contains("STREAMING_DRAW_GPU"));
+#endif
+#ifdef Q_OS_LINUX
+    QVERIFY(!workerEnvironment().contains("STREAMING_PLUGIN_GPU"));
+#endif
+    for (const auto &bad : QVariantList{1, "1", "yes", "TRUE", "true ", QByteArray("true")}) {
+      profile.setValue(guest, bad);
+      QVERIFY(!prefs.pluginGuestAdmin());
+    }
+    profile.setValue(coreSandboxKey, QStringLiteral("false"));
+    profile.setValue(guest, QStringLiteral("true"));
+    profile.setValue(gpu, pci);
+    profile.setValue(draw, assignment);
+    QVERIFY(!prefs.sandboxCorePlugins());
+    QVERIFY(prefs.pluginGuestAdmin());
+    QCOMPARE(prefs.pluginGpu(), pci);
+#if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
+    QCOMPARE(prefs.drawGpu(), assignment);
+    QCOMPARE(workerEnvironment().value("STREAMING_DRAW_GPU"), assignment);
+#endif
+#ifdef Q_OS_LINUX
+    QCOMPARE(workerEnvironment().value("STREAMING_PLUGIN_GPU"), pci);
+    QVERIFY(!workerEnvironment().contains("STREAMING_PLUGIN_GUEST_ADMIN"));
+#endif
+    prefs.setPluginGuestAdmin(false);
+    QVERIFY(!prefs.pluginGuestAdmin());
+    prefs.setPluginGuestAdmin(true);
+    QVERIFY(prefs.pluginGuestAdmin());
+    LauncherPreferences isolated(engine, {}, LauncherDefaults::load(), true);
+    QVERIFY(isolated.sandboxCorePlugins());
+    QVERIFY(!isolated.pluginGuestAdmin());
+    QVERIFY(isolated.pluginGpu().isEmpty());
+    QVERIFY(isolated.drawGpu().isEmpty());
+    inherited.remove("launcher");
+  }
+
+#if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
+  void isolatedShaderFileReview() {
+    QQmlEngine engine;
+    LauncherPreferences prefs(engine);
+    LauncherPreferences isolated(engine, {}, LauncherDefaults::load(), true);
+    StreamingQt::PermissionSettings profile;
+    const auto id = "core.video-draw.t" + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const QDir plugins(QDir::cleanPath(QFileInfo(launcherBackendPath()).absolutePath() + "/core-plugins"));
+    const bool created = !plugins.exists();
+    if (created) QVERIFY(QDir().mkdir(plugins.path()));
+    const auto clean = qScopeGuard([&] { if (created) QDir().rmdir(plugins.path()); });
+#ifdef Q_OS_WIN
+    const auto grant = id + "=hardware";
+    QFile image(plugins.filePath(id + ".dll"));
+    const auto magic = QByteArray("MZ");
+#else
+    const auto grant = id + "=0000:00:02.0";
+    QFile image(plugins.filePath(id + ".so"));
+    const auto magic = QByteArray("\177ELF");
+#endif
+    QVERIFY(image.open(QIODevice::WriteOnly | QIODevice::NewOnly));
+    const auto remove = qScopeGuard([&] { image.remove(); });
+    QVERIFY(image.write(magic + QByteArray(64, 'i')) > 64);
+    image.close();
+    QFile file(settings.filePath("my shader.dll"));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    QCOMPARE(file.write("MZ" + QByteArray(64, 'd')), 66);
+    file.close();
+    const auto resource = QUrl::fromLocalFile(file.fileName());
+    auto prepare = [&] { return prefs.prepareDrawResources(id, resource, {}); };
+    QVERIFY(prepare().isEmpty());
+    profile.setValue("launcher/v1/drawGpu", grant);
+    QVERIFY(isolated.prepareDrawResources(id, resource, {}).isEmpty());
+    const auto first = prepare();
+    QVERIFY(!first.isEmpty());
+    QVERIFY(prefs.drawResourceOwner().isEmpty());
+    prefs.cancelDrawResources();
+    QVERIFY(!prefs.saveDrawResources(first));
+    const auto changed = prepare();
+    QVERIFY(file.open(QIODevice::Append));
+    QCOMPARE(file.write("x"), 1);
+    file.close();
+    QVERIFY(!prefs.saveDrawResources(changed));
+    QVERIFY(prefs.drawResourceOwner().isEmpty());
+    const auto pending = prepare();
+    profile.remove("launcher/v1/drawGpu");
+    QVERIFY(!prefs.saveDrawResources(pending));
+    profile.setValue("launcher/v1/drawGpu", grant);
+    const auto confirmed = prepare();
+    QVERIFY(!isolated.saveDrawResources(confirmed));
+    QVERIFY(prefs.saveDrawResources(confirmed));
+    QVERIFY(!prefs.saveDrawResources(confirmed));
+    QVERIFY(isolated.drawResourceOwner().isEmpty());
+    QVERIFY(!isolated.forgetDrawResources());
+    QCOMPARE(prefs.drawResourceOwner(), id);
+    QVERIFY(prefs.forgetDrawResources());
+    QVERIFY(prefs.drawResourceOwner().isEmpty());
+    QVERIFY(prefs.saveDrawResources(prepare()));
+    prefs.setDrawGpu({});
+    QVERIFY(!profile.contains(StreamingQt::DrawResources::key));
+  }
+#endif
 
   void languageAndWindowPreferences() {
     QQmlEngine engine;
@@ -197,6 +347,10 @@ private slots:
     updates.start();
     QTRY_VERIFY(updates.operation().isEmpty());
     qunsetenv("TEST_HOLD_UPDATE");
+    const auto notice = ui->property("notice").toString();
+    QVERIFY(notice.contains("Auto-update paused for client.video.hud"));
+    QVERIFY(notice.contains("permissions changed"));
+    QVERIFY(updates.selections().isEmpty());
     QVERIFY(!updates.run("approve", "wrong"));
     QVERIFY(ui->setProperty("selectedId", "client.video.hud"));
     auto *install = ui->findChild<QObject *>("coreUpdateInstall");
@@ -498,7 +652,7 @@ static int moduleFixture(const QStringList &args) {
   const auto channel = args.last() == "off" ? QStringLiteral("stable") : args.last();
   const QJsonObject report{
       {"channel", channels ? QJsonValue(channel) : QJsonValue(QJsonValue::Null)},
-      {"mode", channels ? "off" : "check"}, {"last_check", policy ? 0 : 42},
+      {"mode", channels ? "off" : hold ? "install" : "check"}, {"last_check", policy ? 0 : 42},
       {"next_check", 12345}, {"modules", QJsonArray{row}}};
   std::puts(QJsonDocument(report).toJson(QJsonDocument::Compact).constData());
   return 0;

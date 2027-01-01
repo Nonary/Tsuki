@@ -4,14 +4,21 @@
 #include <QString>
 #include <functional>
 
-#ifdef Q_OS_LINUX
+#if defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QSocketNotifier>
+#ifdef Q_OS_MACOS
+#include "apple.h"
+#else
 #include <sys/prctl.h>
+#endif
 #include <unistd.h>
 
 namespace Isolated {
+#ifdef Q_OS_MACOS
+inline bool confined() { return sceneConfined(); }
+#else
 inline bool confined() {
   return ::prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) == 1 &&
          ::prctl(PR_GET_SECCOMP, 0, 0, 0, 0) == 2 &&
@@ -24,6 +31,7 @@ inline QString sceneFile() {
   return "/app/scene.rcc";
 }
 
+#endif
 inline void output(const char *data, qsizetype length) {
   while (length) {
     const auto n = ::write(STDOUT_FILENO, data, length);

@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import QtQuick.Controls as Controls
 import ".."
 
 // UI integration tests. The mock only models LauncherPlugins' asynchronous
@@ -71,7 +72,7 @@ TestCase {
         const pulse = app.routePadButton("standard", button);
         if (pulse) keyClick(pulse);
     }
-    function openPlugins(state, width, height) {
+    function openBrowser(state, width, height) {
         app.width = width || 1280; app.height = height || 720;
         app.gamepadConnected = true;
         manager.initial = state;
@@ -89,6 +90,22 @@ TestCase {
         compare(manager.calls.length, 1);
         compare(manager.calls[0].action, "state");
         compare(services.backend.requests, 0);
+        const browser = item("pluginBrowser");
+        tryCompare(browser, "opened", true);
+        focused("pluginBrowserControls");
+        return browser;
+    }
+    // The compact view remains available for dense inventories and local
+    // permissions. Reach it through the same menu as a user.
+    function openPlugins(state, width, height) {
+        const browser = openBrowser(state, width, height);
+        pad("north");
+        const index = browser.commands.findIndex(command => command.key === "list");
+        verify(index >= 0);
+        for (let i = 0; i < index; ++i) pad("down");
+        pad("south");
+        tryCompare(browser, "visible", false);
+        focused("pluginTabInstalled");
         return item("pluginSettings");
     }
     // Set focus on a named hit target to scroll long test data into view, then
@@ -101,10 +118,34 @@ TestCase {
         waitForPolish(app);
         mouseClick(obj, obj.width / 2, obj.height / 2);
     }
+    function approveReview(expected) {
+        const dialog = item("pluginReview");
+        tryCompare(dialog, "opened", true);
+        verify(dialog.contentItem.contentChildren[0].text.includes(expected));
+        verify(!manager.busy);
+        verify(dialog.contentItem.height > 0 && dialog.contentItem.width > 0);
+        const ok = dialog.standardButton(Controls.Dialog.Ok);
+        verify(ok.visible && ok.enabled);
+        mouseClick(ok);
+        tryCompare(manager, "busy", true);
+    }
     function expectRequest(action, args) {
         tryCompare(manager, "action", action);
         compare(manager.busy, true);
         compare(manager.calls[manager.calls.length - 1].args, args);
+    }
+    function test_plugin_updates_are_on_by_default_and_can_be_disabled() {
+        openPlugins(snapshot(), 800, 600);
+        const toggle = item("automaticPluginUpdates");
+        verify(toggle.checked);
+        click("automaticPluginUpdates");
+        tryCompare(services.prefs, "automaticPluginUpdates", false);
+        click("pluginTabAvailable");
+        verify(!toggle.visible);
+        click("pluginTabInstalled");
+        verify(toggle.visible && !toggle.checked);
+        click("automaticPluginUpdates");
+        tryCompare(services.prefs, "automaticPluginUpdates", true);
     }
     function test_local_filter_import_requires_a_selected_pair_and_starts_disabled() {
         manager.localFiltersAllowed = true;
@@ -116,6 +157,7 @@ TestCase {
         click("pluginLocalScan");
         click("pluginLocalNext");
         click("pluginLocalInstall");
+        approveReview("Unsigned");
         expectRequest("install-native", ["levels"]);
         manager.finish({ok:true, message:"Installed", state:snapshot([
             {id:"local.video-filter.levels", name:"Levels", packageStatus:"local", enabled:false}
@@ -153,6 +195,117 @@ TestCase {
         pane.changeTab("core");
         verify(!admin.visible && !gpu.visible);
         verify(!pane.rows.includes(admin) && !pane.rows.includes(gpu));
+    }
+    function test_shader_sharing_requires_an_eligible_effect_review_and_device() {
+        const windows = Qt.platform.os === "windows";
+        if (!windows && Qt.platform.os !== "linux") skip("No isolated draw devices");
+        const state = snapshot(), id = "core.video-draw.effect";
+        state.providers = [{id:id, name:"Scale", contract:"video-draw/1", packaged:true,
+                            drawGpuEligible:true, drawShaderResources:true},
+                           {id:"core.video-draw.hud", name:"HUD", contract:"video-draw/1", packaged:true,
+                            drawGpuEligible:true, drawShaderResources:false}];
+        const pane = openPlugins(state, 800, 600);
+        pane.changeTab("core");
+        const action = item("chooseShaders_" + id);
+        const forget = item("forgetShaders");
+        verify(!lookup("chooseShaders_core.video-draw.hud"));
+        verify(!action.visible && !forget.visible);
+        item("drawGpu_" + id).activated(1);
+        tryCompare(action, "visible", true);
+        verify(pane.rows.includes(action));
+        services.prefs.restrictedScene = true;
+        tryCompare(action, "visible", false);
+        services.prefs.restrictedScene = false;
+        const file = "file:///packs/my%20library.dll";
+        const review = item("shaderReview");
+        review.preview("core.video-draw.other", file, "");
+        tryCompare(review, "opened", true);
+        verify(!review.token && !forget.visible);
+        verify(!review.standardButton(Controls.Dialog.Ok));
+        review.close();
+        tryCompare(review, "visible", false);
+        review.preview(id, file, "");
+        tryCompare(review, "opened", true);
+        verify(review.contentItem.height > 0 && review.contentItem.width > 0);
+        verify(!forget.visible);
+        review.reject();
+        tryCompare(review, "visible", false);
+        compare(services.prefs.reviewOwner, "");
+        verify(!forget.visible);
+        review.preview(id, file, windows ? "" : "file:///library.so.1");
+        tryCompare(review, "opened", true);
+        const confirm = review.standardButton(Controls.Dialog.Ok);
+        verify(confirm && confirm.visible && confirm.enabled);
+        const center = confirm.mapToItem(app.contentItem, confirm.width / 2, confirm.height / 2);
+        verify(center.x > 0 && center.x < app.width && center.y > 0 && center.y < app.height);
+        mouseClick(confirm);
+        tryCompare(review, "visible", false);
+        tryCompare(forget, "visible", true);
+        compare(services.prefs.drawResourceOwner, id);
+        verify(pane.rows.includes(forget));
+        forget.clicked();
+        tryCompare(forget, "visible", false);
+        verify(action.visible);
+        item("drawGpu_" + id).activated(0);
+        tryCompare(action, "visible", false);
+    }
+    function test_draw_gpu_is_separate_from_local_filters() {
+        const windows = Qt.platform.os === "windows";
+        if (!windows && Qt.platform.os !== "linux") skip("No isolated draw devices");
+        const state = snapshot();
+        const panel = "core.video-draw.panel";
+        const binary = "core.controller-source.pad";
+        state.providers = [{id:panel, name:"Panel", contract:"video-draw/1", packaged:true,
+                            drawGpuEligible:true, drawGpuLibrary:binary},
+                           {id:"core.video-draw.demo", name:"Demo", contract:"video-draw/1", packaged:true, drawGpuEligible:true},
+                           {id:"core.video-draw.overlay", name:"Overlay", contract:"video-draw/1", packaged:true, drawGpuEligible:true},
+                           {id:"core.video-draw.plan", name:"Plan", contract:"video-draw/1", packaged:true, drawGpuEligible:false}];
+        const pane = openPlugins(state);
+        const gpu = item("drawGpu_core.video-draw.demo");
+        const overlay = item("drawGpu_core.video-draw.overlay");
+        verify(!lookup("drawGpu_core.video-draw.plan"));
+        verify(!gpu.visible);
+        pane.changeTab("core");
+        tryCompare(gpu, "visible", true);
+        compare(gpu.count, windows ? 2 : 3);
+        compare(gpu.currentIndex, 0);
+        gpu.activated(1);
+        const first = "core.video-draw.demo=" + (windows ? "hardware" : "0000:00:02.0");
+        const second = "core.video-draw.overlay=" + (windows ? "hardware" : "0000:01:00.0");
+        compare(services.prefs.drawGpu, first);
+        compare(overlay.currentIndex, 0);
+        verify(pane.rows.includes(gpu) && pane.rows.includes(overlay));
+        overlay.activated(windows ? 1 : 2);
+        compare(services.prefs.drawGpu, first + "," + second);
+        compare(gpu.currentIndex, 1);
+        compare(services.prefs.pluginGpu, "");
+        services.prefs.drawGpu += ",core.video-draw.old=" + (windows ? "hardware" : "0000:00:03.0");
+        const clean = item("forgetMissingGpu");
+        tryCompare(clean, "visible", true);
+        clean.clicked();
+        compare(services.prefs.drawGpu, first + "," + second);
+        tryCompare(clean, "visible", false);
+        services.prefs.activeCoreSandbox = false;
+        tryCompare(gpu, "visible", false);
+        services.prefs.activeCoreSandbox = true;
+        gpu.activated(0);
+        compare(services.prefs.drawGpu, second);
+        compare(overlay.currentIndex, windows ? 1 : 2);
+        overlay.activated(0);
+        compare(services.prefs.drawGpu, "");
+        const alias = item("drawGpu_" + panel);
+        const device = windows ? "hardware" : "0000:00:02.0";
+        services.prefs.drawGpu = panel + "=" + device;
+        compare(alias.currentIndex, 0);
+        tryCompare(clean, "visible", true);
+        alias.activated(1);
+        compare(services.prefs.drawGpu, panel + "@" + binary + "=" + device);
+        tryCompare(clean, "visible", false);
+        services.prefs.drawGpu = panel + "@core.controller-source.other=" + device;
+        compare(alias.currentIndex, 0);
+        tryCompare(clean, "visible", true);
+        clean.clicked();
+        compare(services.prefs.drawGpu, "");
     }
     function test_core_plugins_are_visible_but_not_managed_installations() {
         const state = snapshot();
@@ -244,6 +397,7 @@ TestCase {
         click("pluginBrowseAvailable");
         tryCompare(pane, "tab", "available");
         click("pluginInstall_" + a.id);
+        approveReview("picture brightness");
         expectRequest("install", [official, a.id]);
         manager.progress("verifying", -1);
         const notice = item("pluginFeedback_" + a.id);
@@ -254,6 +408,7 @@ TestCase {
         tryVerify(() => notice.visible && notice.text.includes(failure));
         compare(manager.available.length, 2);
         click("pluginInstall_" + a.id);
+        approveReview("picture brightness");
         expectRequest("install", [official, a.id]);
         manager.progress("downloading", 42);
         tryVerify(() => notice.text.includes("42"));
@@ -383,6 +538,20 @@ TestCase {
         expectRequest("channel", [a.id, a.repo, "stable"]);
         manager.finish({ok: true, state: snapshot([a])});
     }
+    function test_changed_permissions_require_approval() {
+        const pin = "aa".repeat(32);
+        const a = row({updateAvailable:true, latestVersion:"2.0", review:{contract:"controller/face-map/1", pin}});
+        openPlugins(snapshot([a]));
+        click("pluginUpdate_" + a.id);
+        const dialog = item("pluginReview");
+        tryCompare(dialog, "opened", true);
+        pad("east");
+        tryCompare(dialog, "visible", false);
+        compare(manager.calls.length, 1);
+        click("pluginUpdate_" + a.id);
+        approveReview("controller");
+        expectRequest("update", [a.id, pin]);
+    }
     function test_enable_disable_and_update() {
         const a = row({status: "disabled", updateAvailable: true});
         openPlugins(snapshot([a]));
@@ -403,6 +572,61 @@ TestCase {
         expectRequest("update", [a.id]);
         manager.finish({ok: true, state: snapshot([row({status: "disabled", version: "1.1.0"})])});
         tryVerify(() => { const update = lookup("pluginUpdate_" + a.id); return !update || !update.visible; });
+    }
+    function test_browser_editable_linked_providers_are_installed() {
+        const state = snapshot();
+        const seat = {id:"core.multiseat", name:"Multiseat (Multiuser)", contract:"multiseat/1", packaged:false};
+        const padSource = {id:"core.dualsense-guard", name:"DualSense Stick Guard", contract:"controller-source/1", packaged:false};
+        state.providers = [seat, padSource, {id:"core.transport", name:"Transport", packaged:false}];
+        const page = (p, key, label, value) => Object.assign({}, p, {
+            revision:"ab".repeat(32), overridden:[], config:{[key]:value},
+            settings:[{key, label, kind:"boolean", default:value}]});
+        state.settings = {contract:"plugin-settings/1", pages:[
+            page(seat, "enabled", "Enable Multiseat", true),
+            page(padSource, "enabled", "Filter left-stick reversals", true)]};
+        const browser = openBrowser(state, 1280, 800);
+        compare(browser.items.length, 2);
+        compare(browser.current.title, seat.name);
+        pad("south"); focused("pluginEnabled"); pad("east"); focused("pluginBrowserControls");
+        pad("down"); compare(browser.current.title, padSource.name);
+        pad("south"); focused("pluginEnabled"); pad("south");
+        pad("down"); focused("pluginSave"); pad("south");
+        expectRequest("save-settings", [padSource.id, state.settings.pages[1].revision, JSON.stringify({enabled:false})]);
+    }
+    function test_browser_pad_install_enable_configure_and_return() {
+        const plugin = row({installable:true});
+        const browser = openBrowser(snapshot([], [plugin]), 960, 540);
+        pad("r"); compare(browser.current.title, plugin.name);
+        compare(browser.primary, "Install");
+        pad("south"); approveReview(plugin.id); expectRequest("install", [official, plugin.id]);
+        pad("south"); compare(manager.calls.length, 2);
+        manager.finish({ok:true, state:snapshot([plugin])});
+        tryCompare(browser, "primary", "Enable");
+        compare(browser.current.title, plugin.name);
+        pad("south"); expectRequest("enable", [plugin.id]);
+        manager.finish({ok:true, state:snapshot([row({enabled:true})])});
+        tryCompare(browser, "primary", "Disable");
+        pad("west"); focused("pluginStrength");
+        pad("right"); pad("east");
+        focused("pluginBrowserControls");
+        compare(browser.current.title, plugin.name);
+        compare(manager.calls.length, 3);
+        pad("east"); tryCompare(browser, "visible", false);
+        tryCompare(item("settingsCategoryList").currentItem, "activeFocus", true);
+        compare(app.route, "settings");
+    }
+    function test_browser_search_and_controller_back() {
+        const browser = openBrowser(snapshot([], [row(), row({id:"test.other",name:"Night sky"})]));
+        pad("r"); pad("north"); pad("south");
+        const keyboard = item("consoleKeyboard");
+        tryCompare(keyboard,"opened",true);
+        keyboard.draftText = "Night"; pad("up"); focused("keyboardDraft"); pad("south");
+        focused("pluginBrowserControls");
+        tryCompare(browser.current, "title", "Night sky");
+        compare(browser.items.length, 1);
+        pad("east"); compare(browser.items.length, 2);
+        pad("north"); verify(browser.menu); pad("east"); verify(!browser.menu);
+        verify(browser.opened); compare(manager.calls.length, 1);
     }
     function test_core_settings_use_the_provider_schema_and_restore_focus() {
         const state = snapshot();
@@ -600,6 +824,19 @@ TestCase {
         tryVerify(() => !lookup("pluginToggle_" + a.id));
         verify(item("pluginRow_" + b.id).visible);
     }
+    function test_stackable_filter_and_grayscale_can_be_enabled_together() {
+        const ordinary = row({status: "disabled", conflictingPreference: ""});
+        const mono = app.settingGroups()[0].find(item => item.text === "Grayscale");
+        verify(!!mono);
+        mono.checked = true;
+        openPlugins(snapshot([ordinary]));
+        const toggle = item("pluginToggle_" + ordinary.id);
+        verify(toggle.enabled);
+        click(toggle.objectName);
+        expectRequest("enable", [ordinary.id]);
+        verify(mono.checked);
+    }
+
     function test_preferences_gate_enable_not_disable_or_stream_state() {
         const a = row({status: "disabled"});
         const mono = app.settingGroups()[0].find(item => item.text === "Grayscale");
@@ -640,6 +877,7 @@ TestCase {
         openPlugins(snapshot([], [a]));
         click("pluginBrowseAvailable");
         click("pluginInstall_" + a.id);
+        approveReview("picture brightness");
         expectRequest("install", [official, a.id]);
         const message = "Timed out. Reload to check your collection.";
         manager.finish({ok: false, code: "timeout", message});

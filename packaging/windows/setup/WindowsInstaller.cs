@@ -47,17 +47,53 @@ namespace StreamSetup {
         [DllImport(Library)] static extern uint MsiRecordReadStream(uint record, uint field, [Out] byte[] data, ref uint size);
         [DllImport(Library)] static extern uint MsiCloseHandle(uint handle);
 
-        static void Fetch(uint db, string query, Action<uint> read) {
+        static void Fetch(uint db, string query, Action<uint> read, bool all = false) {
             uint view = 0, row = 0;
             try {
                 Check(MsiDatabaseOpenView(db,query,out view));
                 Check(MsiViewExecute(view,0));
-                Check(MsiViewFetch(view,out row));
-                read(row);
+                do {
+                    uint status = MsiViewFetch(view,out row);
+                    if (all && status == 259) break;
+                    Check(status);
+                    read(row);
+                    MsiCloseHandle(row);
+                    row = 0;
+                } while (all);
             } finally {
                 if (row != 0) MsiCloseHandle(row);
                 if (view != 0) MsiCloseHandle(view);
             }
+        }
+
+        // Portable reads the embedded cabinets as data. Never start a
+        // Windows Installer transaction or run an action from the MSI.
+        internal static void ReadCabinets(string package, CancellationToken stop, Action<string> unpack) {
+            uint db = 0;
+            try {
+                Check(MsiOpenDatabase(package,IntPtr.Zero,out db));
+                var cabinets = new List<string>();
+                Fetch(db,"SELECT `Cabinet` FROM `Media` ORDER BY `DiskId`",row => cabinets.Add(Text(row,1)),true);
+                foreach (var cabinet in cabinets) {
+                    if (!Regex.IsMatch(cabinet,@"\A#[A-Za-z0-9_.-]+\z"))
+                        throw new InvalidDataException("Missing embedded installation files.");
+                    var path = Path.ChangeExtension(package,"cab");
+                    using (var output = new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
+                        Fetch(db,"SELECT `Data` FROM `_Streams` WHERE `Name` = '" + cabinet.Substring(1) + "'",row => {
+                            var bytes = new byte[65536];
+                            while (true) {
+                                stop.ThrowIfCancellationRequested();
+                                uint size = (uint)bytes.Length;
+                                Check(MsiRecordReadStream(row,1,bytes,ref size));
+                                if (size == 0) break;
+                                output.Write(bytes,0,(int)size);
+                            }
+                        });
+                    }
+                    unpack(path);
+                    File.Delete(path);
+                }
+            } finally { if (db != 0) MsiCloseHandle(db); }
         }
 
         internal static Dictionary<string,string> RecoveryManifest(string path, Installed expected) {
@@ -91,14 +127,14 @@ namespace StreamSetup {
                         while ((line = reader.ReadLine()) != null) {
                             if (!Regex.IsMatch(line,@"\A[A-F0-9]{64}  [A-Za-z0-9_@./+() -]+\z"))
                                 throw new InvalidDataException("The recovery manifest is invalid.");
-                            string full = Path.GetFullPath(Path.Combine(Plan.Root,line.Substring(66)));
-                            if (!full.StartsWith(Plan.Root + "\\",StringComparison.OrdinalIgnoreCase))
+                            string full = Path.GetFullPath(Path.Combine(expected.Root,line.Substring(66)));
+                            if (!full.StartsWith(expected.Root + "\\",StringComparison.OrdinalIgnoreCase))
                                 throw new InvalidDataException("Unexpected recovery file location.");
                             files.Add(full,line.Substring(0,64));
                         }
                     }
                 }
-                if (!files.ContainsKey(Path.Combine(Plan.Root,Product.Launcher))) throw new InvalidDataException("Missing previous launcher.");
+                if (!files.ContainsKey(Path.Combine(expected.Root,Product.Launcher))) throw new InvalidDataException("Missing previous launcher.");
                 return files;
             } finally { if (db != 0) MsiCloseHandle(db); }
         }
@@ -133,89 +169,7 @@ namespace StreamSetup {
         }
     }
 
-    // Structured MSI commit records are independent of process exit codes.
-    // Keep the original error plus previous retention/restart information.
-    internal sealed class DriverEvents {
-        internal const string Prefix = "Amaterasu.Setup.Driver|";
-        internal string Display = "NotRequested", Usb = "NotRequested";
-        internal string Error;
-        internal bool Restart;
-        readonly List<string> notes = new List<string>();
-        internal bool Retained { get; private set; }
-
-        internal bool Observe(string record, Action<Step> publish = null) {
-            if (record == null || !record.StartsWith(Prefix,StringComparison.Ordinal)) return false;
-            string[] fields = record.Split(new[]{'|'},4);
-            if (fields.Length != 4 || (fields[1] != "USB" && fields[1] != "Display")) return false;
-            bool display = fields[1] == "Display";
-            string name = display ? "Virtual display" : "USB/IP";
-            string state = fields[2], detail = fields[3].Trim();
-            switch (state) {
-                case "Checking":
-                    publish?.Invoke(new Step(display ? "Setting up the virtual display" : "Setting up USB/IP",-1,false));
-                    return true;
-                case "Ready": break;
-                case "RestartRequired":
-                    Restart = true;
-                    Add(detail.Length > 0 ? name + " — " + detail : name + " needs a Windows restart.");
-                    break;
-                case "Retained":
-                    Retained = true;
-                    Add(name + " — " + (detail.Length == 0 ? "Existing driver kept." : detail));
-                    break;
-                case "Unavailable":
-                    Add(name + " — " + (detail.Length == 0 ? "Check the controller in Device Manager." : detail));
-                    break;
-                case "Failed":
-                    if (Error == null) Error = detail.Length > 0 ? detail : name + " setup failed. Check the setup log.";
-                    break;
-                default: return false;
-            }
-            if (display) Display = state; else Usb = state;
-            return true;
-        }
-
-        void Add(string message) { if (!notes.Contains(message)) notes.Add(message); }
-
-        internal void Apply(Result result, bool requested) {
-            if (!requested) return;
-            // If Windows omits a commit callback, never infer driver success
-            // solely from MSI exit code 0.
-            bool unverified = Display=="NotRequested" || Usb=="NotRequested";
-            if (result.Succeeded && unverified) {
-                Add("Windows didn’t confirm all streaming drivers. Restart Windows and run Repair.");
-                if (Display == "NotRequested") Display = "Unverified";
-                if (Usb == "NotRequested") Usb = "Unverified";
-            }
-            result.VirtualDisplay = Display;
-            result.UsbIp = Usb;
-            result.Notice = Result.Join(result.Notice,string.Join(Environment.NewLine,notes));
-            if (Error != null) {
-                if (!(result.Diagnostic ?? "").Contains(Error)) result.Diagnostic = Result.Join(Error,result.Diagnostic);
-                if (result.Succeeded || result.Status == Status.Cancelled) {
-                    result.Status = Status.Failed;
-                    result.ExitCode = 1603;
-                }
-            }
-            if (Restart) {
-                result.RestartRequired = true;
-                if (result.Succeeded) {
-                    result.Status = Status.RestartRequired;
-                    result.ExitCode = 3010;
-                }
-            }
-            if (Display=="Unavailable" || Usb=="Unavailable" || (result.Succeeded && unverified)) {
-                result.Component = ComponentState.Unavailable;
-                if (result.Status == Status.Success) result.Status = Status.Attention;
-            } else if (Retained && result.Component != ComponentState.Unavailable) result.Component = ComponentState.Retained;
-            else if (result.Component == ComponentState.None && Display=="Ready" && Usb=="Ready")
-                result.Component = ComponentState.Ready;
-        }
-    }
-
     internal sealed class InstallerSession {
-        internal readonly DriverEvents Drivers = new DriverEvents();
-        bool committing;
         readonly Action<Step> publish;
         readonly CancellationToken stop;
         long total, count, delta;
@@ -241,7 +195,7 @@ namespace StreamSetup {
             if (last == percent && priorLabel == label) return;
             last = percent;
             priorLabel = label;
-            publish(new Step(label, committing ? -1 : percent, !RolledBack && !committing));
+            publish(new Step(label, percent, !RolledBack));
         }
 
         internal void Progress(int kind, int a, int b, int c) {
@@ -278,7 +232,6 @@ namespace StreamSetup {
                 case "WriteRegistryValues": label = "Saving installation options"; break;
                 case "RegisterProduct": label = "Registering with Windows"; break;
                 case "InstallFinalize": label = "Applying changes"; break;
-                case "ConfigureStreamingDrivers": label = "Preparing streaming drivers"; break;
                 default: if (id.Contains("Firewall")) label = "Updating network access"; break;
             }
             if (RolledBack) label = "Undoing changes";
@@ -307,10 +260,6 @@ namespace StreamSetup {
             try {
                 foreach (string line in File.ReadLines(log,Encoding.Default)) {
                     if (line.Length > 4096) continue;
-                    if (Product.Host && line.Contains(DriverEvents.Prefix)) {
-                        var info = Regex.Replace(line,@"^MSI \([cs]\) \([0-9A-Fa-f:]+\) \[[0-9:.]+\]: ","");
-                        if (Drivers.Observe(info.Trim())) continue;
-                    }
                     if (line.IndexOf("FirewallExceptions:",StringComparison.OrdinalIgnoreCase) >= 0 &&
                         // WiX emits “Error 0x0” for an omitted interface filter. Zero is
                         // success; still require the installed private-subnet rules to match.
@@ -342,15 +291,6 @@ namespace StreamSetup {
                     case 2:
                         if (string.IsNullOrWhiteSpace(Warning)) Warning = Message(record);
                         return 1;
-                    case 6:
-                        if (Product.Host) {
-                            var detail = Msi.Text(record,1);
-                            if (detail.StartsWith(DriverEvents.Prefix,StringComparison.Ordinal)) {
-                                committing = true;
-                                Drivers.Observe(detail,step=>{ label=step.Label; Update(); });
-                            }
-                        }
-                        break;
                     case 5: case 25: // FilesInUse, RMFilesInUse
                         RecordError("Close " + Product.DisplayName + " and any running sessions, then try again. " + Message(record));
                         return 2; // IDCANCEL, never terminate an application
@@ -361,7 +301,7 @@ namespace StreamSetup {
                             Msi.MsiRecordGetInteger(record,3), Msi.MsiRecordGetInteger(record,4));
                         break;
                 }
-                if (stop.IsCancellationRequested && !RolledBack && !committing && type == 10) return 2;
+                if (stop.IsCancellationRequested && !RolledBack && type == 10) return 2;
             } catch (Exception ex) {
                 RecordError(ex.Message);
                 return 2;
@@ -378,7 +318,7 @@ namespace StreamSetup {
             int code;
             try {
                 Msi.Check(Msi.MsiEnableLog(0x1fff, log, 0));
-                Msi.Check(Msi.MsiSetExternalUIRecord(handler, Product.Host ? 0x020007e7u : 0x020007a7u, IntPtr.Zero, out unused));
+                Msi.Check(Msi.MsiSetExternalUIRecord(handler, 0x020007a7u, IntPtr.Zero, out unused));
                 Update();
                 code = plan.Action == Operation.Uninstall
                     ? (int)Msi.MsiConfigureProductEx(plan.Installed.Code, 0, 2 /* absent */, Plan.Safety)

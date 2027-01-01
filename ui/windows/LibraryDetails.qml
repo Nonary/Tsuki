@@ -157,7 +157,7 @@ NavigableDialog {
                     objectName: "gameQuitHostButton"
                     iconName: "error_outline"
                     visible: !details.demo && !details.hosted && !!details.game && details.game.running
-                    text: details.launchModel.quit || qsTr("Quit host game…")
+                    text: qsTr("Quit host game…")
                     onClicked: details.quitSessionRequested()
                 }
                 ActionRow {

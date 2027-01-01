@@ -1,4 +1,5 @@
 import QtQuick
+import Streaming.Ui 1.0 as Ui
 import QtQuick.Controls
 import QtQuick.Layouts
 import "ConsoleStyle.js" as Style
@@ -28,8 +29,8 @@ ColumnLayout {
     ]
     readonly property string notice: {
         if (!updater) return "";
-        if (configured.some(m => m.approval))
-            return qsTr("A module needs your approval in Settings → About.")
+        const warning = Ui.PluginPermissions.moduleNotice(report);
+        if (warning) return warning + " " + qsTr("Review in Settings → About.");
         if (updater.error || errors.length)
             return qsTr("Some core modules need attention. Open Settings → About.");
         if (offered.length)
@@ -60,7 +61,10 @@ ColumnLayout {
         editorFocusStop: true
         settingsNavigation: root.settingsNavigation
         visible: !!root.report.channel
-        labelItem: ConsoleText { text: qsTr("Module update channel") }
+        labelItem: ConsoleText {
+            text: typeof installedTsuki !== "undefined" && installedTsuki
+                ? qsTr("Tsuki and module update channel") : qsTr("Module update channel")
+        }
         description: qsTr("Each channel keeps its own selected versions and rollback history. Changes apply the next time each module starts.")
         editor: AutoResizingComboBox {
             id: channel
@@ -175,8 +179,7 @@ ColumnLayout {
         role: "secondary"
         wrapMode: Text.Wrap
         visible: !!text
-        text: root.selected?.approval ? qsTr("This version adds or changes how the plugin sends data to your paired PC. Your current version will keep running until you approve.") :
-            !root.selected && root.offered.some(m => m.approval) ? qsTr("Choose an individual module to review new access. Update all skips changes awaiting approval.") : ""
+        text: Ui.PluginPermissions.moduleWarning(root.selected, root.offered)
     }
     SettingsAction {
         id: install
@@ -184,9 +187,9 @@ ColumnLayout {
         settingsNavigation: root.settingsNavigation
         visible: !!root.configured.length
         enabled: !root.busy && (root.selected ? !!root.selected.available : !!root.offered.length)
-        text: root.selected?.approval ? qsTr("Approve and update") : root.selected ? qsTr("Update this module") : qsTr("Update all modules")
+        text: Ui.PluginPermissions.moduleAction(root.selected)
         ToolTip.text: qsTr("Check again and install the latest compatible signed releases.")
-        onClicked: root.selected?.approval ? root.updater.run("approve", root.selected.approval) : root.updater.run("update", root.selectedId)
+        onClicked: Ui.PluginPermissions.updateModules(root.updater, root.selected, root.selectedId)
     }
     SettingsAction {
         id: forgetAccess

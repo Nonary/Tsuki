@@ -89,11 +89,27 @@ int runWorker(int argc, char **argv) {
   if (font < 0 || !QFontDatabase::applicationFontFamilies(font).contains(QStringLiteral("Inter"))) return 1;
   QGuiApplication::setFont(QFont(QStringLiteral("Inter")));
 #endif
+#ifdef Q_OS_MACOS
+  // Register a sized file in this worker's private container. Qt's pointer
+  // overload cannot check the supplied RCC against its transport length.
+  QTemporaryFile resource;
+  const auto scene = sceneBytes();
+  if (QGuiApplication::platformName() != "offscreen" || scene.isEmpty() ||
+      !resource.open() || resource.write(scene) != scene.size() || !resource.flush() ||
+      !QResource::registerResource(resource.fileName()) ||
+      !QFile::exists(":/Main.qml")) return 1;
+#else
   const auto path = sceneFile();
   if (path.isEmpty() || !QResource::registerResource(path) || !QFile::exists(":/Main.qml")) return 1;
+#endif
   WorkerBridge bridge([](const auto &m) { send({{"kind", "rpc"}, {"body", m}}); });
   QNetworkAccessManager net;
   LauncherUpdates updates(net, {}, QStringLiteral(TSUKI_VERSION), {}, [](const QUrl &) { return false; });
+  // Older launcher RCCs import the original public UI module. Forward
+  // only that URI to the bundled QML types inside this confined process.
+  qmlRegisterModule("Moonlight.Ui", 1, 0);
+  qmlRegisterModuleImport("Moonlight.Ui", QQmlModuleImportModuleAny,
+                          "Streaming.Ui", QQmlModuleImportLatest);
   QQmlApplicationEngine engine;
   bridge.install(engine);
   QObject::connect(&engine, &QQmlEngine::exit, &app, &QCoreApplication::exit);
@@ -157,14 +173,30 @@ int runWorker(int argc, char **argv) {
         }
         const bool full = window->visibility() == QWindow::FullScreen;
         const bool maximized = window->visibility() == QWindow::Maximized;
+        QJsonObject ready{{"kind", "ready"}, {"full", full}, {"maximized", maximized}};
+        const auto controllerMode = window->property("controllerWindowMode").toString();
+        const bool hosted = preferences->uiProviderId() == "core.launcher-ui" &&
+            LauncherDefaults::validMode(controllerMode) &&
+            window->setProperty("hostWindowMode", full ? "fullscreen" : maximized ? "maximized" : "windowed");
+        if (hosted) ready.insert("controllerMode", controllerMode);
         // The visible host implements fullscreen. Keep the offscreen window
         // resizable instead of letting Qt fix it to its synthetic screen.
         if (full || maximized) window->showNormal();
-        send({{"kind", "ready"}, {"full", full}, {"maximized", maximized}});
+        send(ready);
+        if (hosted) {
+          QObject::connect(&bridge, &WorkerBridge::windowModeRequested, window, [window](const QString &mode) {
+            if (LauncherDefaults::validMode(mode))
+              send({{"kind", "windowMode"}, {"mode", mode},
+                    {"controllerMode", window->property("controllerWindowMode").toString()}});
+          });
+          return;
+        }
         QObject::connect(preferences, &LauncherPreferences::displayModeChanged, window, [preferences] {
           send({{"kind", "windowMode"}, {"mode", preferences->displayMode()}});
         });
       });
+    } else if (kind == "presented" && window) {
+      window->setProperty("hostWindowMode", m["mode"].toString());
     } else if (kind == "displayRates" && preferences) {
       preferences->setSceneRates(m["rates"].toArray().toVariantList());
     } else if (kind == "rpc") {

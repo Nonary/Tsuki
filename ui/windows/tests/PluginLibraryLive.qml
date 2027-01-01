@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as Controls
 import QtTest
 import ".."
 
@@ -75,6 +76,28 @@ Item {
                 for (let i = 0; focusName() !== name && i < limit; ++i) pad(button);
                 focused(name);
             }
+            function reviewInstall(id, cancelFirst) {
+                const prompt = obj("pluginReview");
+                for (let attempt = 0; attempt < (cancelFirst ? 2 : 1); ++attempt) {
+                    pad("south");
+                    tryCompare(prompt, "opened", true);
+                    verify(prompt.contentItem.contentChildren[0].text.includes(id));
+                    verify(!manager.busy);
+                    tryCompare(prompt.standardButton(Controls.Dialog.Cancel), "activeFocus", true);
+                    if (cancelFirst && attempt === 0) {
+                        pad("east");
+                        tryCompare(prompt, "visible", false);
+                        focused("pluginInstall_" + id);
+                        verify(!record(manager.installed, id));
+                        verify(!manager.busy);
+                        continue;
+                    }
+                    pad("right");
+                    tryCompare(prompt.standardButton(Controls.Dialog.Ok), "activeFocus", true);
+                    pad("south");
+                    tryCompare(prompt, "visible", false);
+                }
+            }
             function outcome(action, ok) {
                 tryCompare(manager, "action", action, 6000);
                 tryCompare(manager, "busy", false, 10000);
@@ -128,7 +151,7 @@ Item {
                 pad("right"); focused("pluginInstall_" + shadow);
                 verify(obj("footerBack").visible);
                 shot("04-handheld-controller");
-                pad("south"); outcome("install", true);
+                reviewInstall(shadow, true); outcome("install", true);
                 compare(record(manager.installed, shadow).enabled, false);
                 const rail = obj("settingsCategoryList");
                 focused("pluginViewInstalled"); pad("south");
@@ -178,7 +201,7 @@ Item {
                 compare(record(manager.installed, shadow).channel, "stable");
                 focused("pluginChannel_" + dusk);
                 pad("right"); focused("pluginInstall_" + dusk);
-                pad("south"); tryCompare(manager,"phase","downloading");
+                reviewInstall(dusk, false); tryCompare(manager,"phase","downloading");
                 verify(manager.busy); shot("09-installing", 50); verify(manager.busy);
                 outcome("install",false); compare(manager.code,"bad_signature");
                 verify(!record(manager.installed,dusk));
@@ -186,7 +209,7 @@ Item {
                 focused("pluginInstall_" + dusk);
                 shot("10-verification-failed");
                 verify(live.fixture("bad-signature",false)); verify(live.fixture("delay",false));
-                pad("south"); outcome("install",true);
+                reviewInstall(dusk, false); outcome("install",true);
                 compare(record(manager.installed,dusk).version,"1.0.0");
                 compare(record(manager.installed, dusk).channel, "pre-release");
                 shot("11-install-success");

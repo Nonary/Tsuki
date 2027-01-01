@@ -1,6 +1,8 @@
 # Tsuki launcher
 
-Tsuki uses a single minimal dark interface with [Inter](assets/Inter-OFL.txt) and a crescent moon icon. [View desktop and handheld screenshots](../../docs/ui-captures/README.md).
+Tsuki uses a single minimal dark interface with [Inter](assets/Inter-OFL.txt) and the Midnight Indigo 月 icon. [View desktop and handheld screenshots](../../docs/ui-captures/README.md).
+
+The source artwork is [tsuki-ink.png](assets/tsuki-ink.png). From the repository root, run `python3 scripts/build-tsuki-icons.py` with ImageMagick 7 to generate the launcher, desktop and installer icons. Use `--check` to verify the generated assets.
 
 * **PCs** shows the selected host’s status and next action. Press **F5** or **Y** on a default Xbox layout to look for hosts. **Add PC** checks an address and optional port. Use **Options** for other host actions.
 * **Library** shows the selected title, host, stream settings and **Play** or **Resume**. Press **Ctrl+F** to filter a multi-game library by words in the title. Press **Esc** to clear the filter and return to the previous selection. **Menu** or **X** opens details.
@@ -58,11 +60,11 @@ are saved by the companion backend, not in the launcher’s session. No module f
 key files are needed. See [installing a release](../../docs/plugins.md#install-a-release), [Multiseat](../../docs/plugins.md#multiseat) and [storage and trust](../../docs/plugins.md#storage-and-portability).
 
 In the sandboxed launcher, use **About → Manage Tsuki and module updates** or
-**Plugins → Install or manage plugins** and confirm the switch to the built-in
+**Plugins → Install or manage plugins** to switch to the built-in
 launcher. This keeps installation and permission decisions outside the scene.
 **F10** also opens the built-in launcher without disabling the sandbox.
 
-**Ctrl+Shift+P** opens the host's plugin settings editor. Run `UI\Tsuki.exe --plugin-settings [ID]` to use it independently of the launcher scene. Isolated scenes can request the editor with `backend.plugins.showSettings()` or focus a visible core page by passing its ID. Each request needs confirmation in Tsuki. Trusted native scenes can also read [portable settings pages](../../docs/plugin-protocol.md#portable-plugin-settings) to build their own forms.
+**Ctrl+Shift+P** opens the host's plugin settings editor. Run `UI\Tsuki.exe --plugin-settings [ID]` to use it independently of the launcher scene. Isolated scenes can request the editor with `backend.plugins.showSettings()` or focus a visible core page by passing its ID. Trusted native scenes can also read [portable settings pages](../../docs/plugin-protocol.md#portable-plugin-settings) to build their own forms.
 
 Use `ui\windows\install-rebuild.ps1 -StageOnly` from a Windows release workspace to test the selected bindings, backend, scene and embedded editor in a temporary package. This leaves the installed launcher and shortcut alone.
 
@@ -118,6 +120,42 @@ decoding and stores bounded session thumbnails. Missing art keeps the tile.
 
 For the current codec selector, GPU qualification, HDR output policy and
 session-owned gamepad plugin see [Windows media](../../docs/windows-media.md).
+
+### While streaming
+
+Before starting a game, press **Ctrl+Alt+Shift+I** in the launcher or
+**Start+Back+X** (the left face button on Xbox) on a connected controller.
+Tsuki shows the active controllers in player order, with the battery,
+connection and model information the driver provides. Choose a controller
+and press **A** or **Enter** to feel a short vibration if supported.
+**B** or **Esc** closes the list. This uses the bundled SDL3 input adapter.
+The list stays in Tsuki's window. Checking a battery or identifying a pad
+does not grant a scene or a plugin access to it.
+
+Press **Ctrl+Alt+Shift+I** in the viewer, or hold **Start+Back+X** on
+player one's controller when no menu has focus. Release the buttons. Tsuki
+opens **Stream controls** in a separate launcher window.
+
+* Move up or down to a setting. Use left or right to change the value, or
+  use the shoulder buttons for steps of ten. Press **A** or **Enter** to
+  review the change. **B** or **Esc** cancels it.
+* You can edit settings the running plugins publish for live changes.
+  Tsuki shows the plugin, key and old and new values before saving.
+* With a supported gamepad you can send a single Guide press or switch
+  the controller to mouse mode for this stream. With a saved game timing
+  profile you can switch VRR and reconnect to the same game.
+* Open **Connected controllers** to check battery and sharing status for
+  each controller. Select **Identify** to feel a short vibration on a
+  supported pad. If the active controller plugin supports extra readings,
+  choose **Share this stream** to share touch, motion and battery data
+  while the viewer has focus. Check the controller and plugin in the
+  confirmation. **Stop sharing**, unplugging the controller or ending
+  the stream revokes that choice. Saved profile permissions stay separate.
+
+Each action requires a separate confirmation from you. The launcher keeps
+these controls private from replacement scenes and plugin menus. See the
+[viewer controls](../../sdk/runtime/viewer.md#trusted-launcher-controls)
+for mouse buttons, scrolling and timing details.
 
 ### Launcher handoff implementation (partial parity)
 
@@ -320,11 +358,22 @@ keys, launch URLs, media payloads or raw command lines in new incident fields.
 
 ### Launcher module updates
 
-With isolation on, a verified stock replacement runs in the offscreen worker.
-The compiled launcher remains available for CLI, service and recovery use.
+With isolation on, stock Tsuki uses the compiled controls and a checked layout
+from the launcher provider. Ordinary actions in these controls do not need
+external scene approval. Use `--isolated-launcher` on Linux or Windows to run
+a verified stock replacement in the offscreen worker instead. External scenes
+use the same validated launcher actions without a prompt for every click.
+
+If a protocol update requests new outbound access, automatic installation pauses
+for that module. Open **Settings → About**, select the module and review the
+change before choosing **Approve and update**. Other updates can continue.
 A package can select a separate launcher by installing a `launcher-ui/1` binding in
 `core-plugins/launcher-ui.json` and the matching `<id>.rcc` beside it. For
 example, XanderFrangos Gamepad UI uses `core.launcher-ui.xanderfrangos.gamepad`.
+When that launcher opens successfully, its companion overlays can select
+their TV style automatically. The SDK shares the public launcher ID for
+this purpose. Returning to the built-in launcher clears the selection.
+An explicit Desktop or TV setting still takes precedence.
 A matching packaged Qt helper can load in the restricted scene under the same
 limits. Helpers that access devices, shared files or linked host symbols need
 a brokered replacement for those operations.
@@ -335,46 +384,86 @@ On Linux and Windows the [display worker](isolated/worker.cpp) runs the selected
 external scene offscreen. The launcher sends focused input and receives
 software-rendered frames up to 1920 × 1080. The [host bridge](isolated/hostbridge.h)
 keeps pairing PINs, streaming credentials, device handles and the display in
-Tsuki. Confirm sharing a PC's library, pairing and starting or stopping a game
-in the separate Tsuki request window. Controller users can move from Cancel
-to Allow with the D-pad and press the bottom face button. Command-line and
-Amaterasu service requests always use the compiled scene while isolated.
+Tsuki. A focused replacement launcher can open a known library, start pairing,
+launch a validated game or play the local demo without an extra Allow dialog.
+Tsuki displays the pairing PIN and QR code itself. The PC still has to approve
+pairing. Forgetting a PC, putting it to sleep, quitting a remote game, sending
+custom protocol values and enabling background gamepad input still require
+confirmation. Command-line and Amaterasu service requests always use the
+compiled scene while isolated.
 
-**Persistent settings.** The app reviews stream defaults, saved-PC profiles,
-per-game overrides, paired PC calibration and controller changes. It also
-reviews changes to PC names, discovery, hidden games, direct launch and
-session preferences. Library access includes remembering the selected game.
+**Persistent settings.** Stream defaults, saved-PC profiles, game overrides,
+controller order and visibility, PC names, discovery, hidden games, direct launch
+and session preferences are validated without a separate permission dialog.
+Calibration tests and applying measurements still require confirmation.
 Game overrides follow the authenticated library identity and the exact app ID.
 After changing a controller list, use the new IDs returned by the app.
-When a connection changes, Tsuki expires all aliases in the approved list
+When a connection changes, Tsuki expires all aliases in the current list
 and sends one notification after any pending action. A stale edit cannot
 be submitted even if the number of connected devices stays the same.
-Opening a new list requires another approval. The launcher relies on
+Refreshing the list needs no approval. The launcher relies on
 existing navigation samples and does not poll the companion for devices.
-Sensor and feedback sharing requires an eligible device and separate approval
+Enabling sensor and feedback sharing requires an eligible device and separate approval
 for the selected provider. See the [controller launcher](../../examples/providers/controller-launcher/).
 
 **Network and resources.** Wake uses a saved PC with a valid remembered
-MAC. Only a `canWake` flag enters the scene. The connectivity test runs
+MAC. Only a `canWake` flag crosses the bridge for wake. The scene exposes
+the same bit as `lastInfo(ep).mac === true` to support older presence checks.
+It omits the field when wake is unavailable. The connectivity test runs
 Tsuki's existing public network check. It cannot test a host's firewall.
 The app reviews each test or wake action. A PC status probe on a saved
 endpoint reports only unverified pairing and game activity. The [public protocol subset](../../docs/sdk-extensions.md#isolated-launcher-requests)
 also covers declared paired reads and stream fields. The host re-encodes
 cover thumbnails and sends rounded display rates for the FPS presets.
 
-**Application controls.** Use **Ctrl+Shift+P** for the trusted plugin editor
-and **F10** for the compiled launcher, updates, rollback and diagnostics
-exports. Isolated scenes can preview core settings and remember their own
+**Application controls.** In an isolated launcher, use **F9** or
+**Start+Back+Y** (the north face button on Xbox) to open **Launcher tools**
+without leaving the current scene. Use the D-pad or arrow keys to select
+an action, **A** or **Enter** to use it, and **B** or **Esc** to return.
+The shortcut uses the bundled SDL3 input adapter.
+
+* Open the trusted plugin editor, check for Tsuki updates or open a release
+  page, the setup guide or community page in your browser.
+* Turn frame recording on or off for the current authenticated PC. With no
+  active library, this changes the default for PCs without saved video
+  settings. The preference applies on the next stream, including resumes.
+* Export the latest recording as a ZIP or open the diagnostics folder.
+  Review hardware and connection details before sharing the file. The scene
+  receives no recording setting, directory, archive or browser control.
+
+**Ctrl+Shift+P** opens the trusted plugin editor directly. **F10** switches
+to the compiled launcher for recovery and rollback. Isolated scenes can
+preview core settings and remember their own
 language, window mode, controller fullscreen preference, reduced motion and
 integer interface size (80–150 percent). The host owns the visible window.
 Changing its mode after startup needs a recent gesture in the focused
 launcher. The optional demo setting lasts only for that scene process.
 The worker's `launcherPreferences.restrictedScene` is true. Session plugin
 identifiers, names and revisions stay with the trusted app, along with the
-sandbox, local-filter GPU and guest administrator switches.
+sandbox, draw GPU, local-filter GPU and guest administrator switches.
+On Linux, an isolated scene gets a read-only snapshot of the active timezone
+rules at startup. QML clocks can use local dates and daylight saving time.
+An offset of zero is valid. Restart the scene after changing the system zone.
+
+To accelerate custom shaders on Linux or Windows, open **Plugins → Core → GPU for custom
+shaders** and select a draw library and GPU. This appears for compatible
+installed providers while isolation is enabled. The choice applies on the
+next stream and persists across updates to that library. Its companion
+callbacks share driver access. Select **Software only** to remove the grant.
+See the [SDK upscaling example](../../sdk/client/examples/draw/README.md#custom-upscaling).
+
+For an isolated picture effect that reads external shaders, select **Choose
+files** under **Optional shader files**. For example, Scaler's LS1 mode can
+use the shader DLL from your own installation of Lossless Scaling. On Linux,
+use the system vkd3d-shader library or select a local translator in the review
+dialog. The worker receives the selected files, including any code they contain.
+It gets no access to their directories. Confirm the effect ID and paths before
+sharing. Only one selection is saved. Updating the effect or changing the files
+requires a new review. **Forget files** or changing that effect's GPU removes
+the selection for subsequent streams.
 The active packaged launcher can also submit its own [settings page](../../examples/providers/README.md#swap-the-ui)
-for approval. The app validates the supplied revision, reviews the exact
-overrides and resets, and rechecks the page with the companion. Only the
+without a separate prompt. Tsuki validates the overrides and resets, and the
+companion rechecks ownership and revision before saving. Only the
 trusted application can change other providers or manage installations.
 
 Linux uses Bubblewrap with the SDK process filter. It needs Python 3,
@@ -413,3 +502,25 @@ profile storage, discovery permission, command validation and recovery.
 The [launcher input provider](../../sdk/client/qt/README.md#signed-launcher-input)
 updates separately from both the launcher scene and playback input.
 The standalone `--plugin-settings` editor retains bundled controls.
+
+### Isolated macOS launcher
+
+Build the Qt launcher and place the matching backend in `Contents/MacOS/tsuki`.
+From this directory run `bash isolated/package-apple.sh /path/to/tsuki-launcher.app -`
+before signing the outer app. Use the same Qt installation for qmake and
+macdeployqt. The dash selects local ad hoc signing. Production signing and
+publisher verification are separate release steps.
+
+The helper under `Contents/Helpers/Scene.app` has only App Sandbox enabled.
+The launcher verifies its signature, identity and exact entitlements. It reads
+a regular RCC file of at most 64 MiB from `Contents/Resources/core-plugins`
+without following symlinks and sends the bytes to the helper over a pipe.
+The worker registers the resource inside its own container and uses the
+offscreen Qt platform. The trusted launcher owns the window, user confirmations
+and stream launches. A failed scene falls back to the compiled UI. In
+`--smoke-test` mode failure is reported instead.
+
+For local qualification, run the signed launcher with `--smoke-test` and check
+for the selected external binding. Compile `tests/test_apple_sandbox.cpp` with
+Qt Core, Security and CoreFoundation and pass the paths to the signed scene
+executable and outer launcher. It uses a temporary settings directory.

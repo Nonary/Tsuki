@@ -57,7 +57,7 @@ internal sealed class Package {
             if (Regex.IsMatch(lower, @"(^|/)(portable\.dat|data|logs?|profiles?|config|users?|cache|state)(/|$)|\.(sqlite.*|db|log|pair|pem|key|pfx|pending|ini|conf|dmp|bak|tmp|lnk|zip|pdb)$"))
                 throw new IOException("Unexpected runtime state: " + rel);
             bool expected = Host ?
-                Regex.IsMatch(lower, @"^(drivers/(display/sunshinevirtualdisplaydriver\.(cat|dll|inf)|usbip/(usbip2_(ude|filter)\.(cat|sys|inf)|release-lock\.json|license\.txt))|web/.+\.(js|json|css|ico|svg|webmanifest|png|webp|woff2|html|txt)|docs/.+\.(md|txt)|licenses/.+\.txt|addons/amaterasuseat\.addon64|amaterasu(-display|-remote-hdr)?\.exe|vibeshine-core\.exe|amaterasu\.cmd|start-multiuser\.ps1|childdesktop\.cs|install-displayservice\.ps1|getting started\.txt|readme\.txt|avcodec-63\.dll|avutil-61\.dll|swresample-7\.dll|swscale-10\.dll|libopus-0\.dll)$") :
+                Regex.IsMatch(lower, @"^(drivers/(display/sunshinevirtualdisplaydriver\.(cat|dll|inf)|usbip/(usbip2_(ude|filter)\.(cat|sys|inf)|release-lock\.json|license\.txt))|web/.+\.(js|json|css|ico|svg|webmanifest|png|webp|woff2|html|txt)|docs/.+\.(md|txt)|licenses/.+\.txt|addons/amaterasuseat\.addon64|(amaterasu|streaming-host-(display|remote-hdr))\.exe|vibeshine-core\.exe|amaterasu\.cmd|start-multiuser\.ps1|childdesktop\.cs|install-displayservice\.ps1|getting started\.txt|readme\.txt|avcodec-63\.dll|avutil-61\.dll|swresample-7\.dll|swscale-10\.dll|libopus-0\.dll)$") :
                 Regex.IsMatch(lower, @"^(tsuki(-ui-backend)?\.exe|[^/]+\.dll|license[^/]*(/.*)?|core-plugins/[^/]+\.(json|dll)|ui/(tsuki\.exe|license[^/]*|inter-ofl\.txt|[^/]+\.dll|core-plugins/[^/]+\.(json|rcc)|(generic|iconengines|imageformats|networkinformation|platforms|qml|qmltooling|tls|translations)/(.+\.(dll|png|qml|qm|qmltypes|js)|.+/qmldir)))$");
             // Optional SDK helpers have fixed locations and the same x64 PE checks as the backend.
             if (lower == "installerupdates.exe" || lower == "libexec/streaming-peer-worker.exe" || (Host && lower == "vibeshine-module-state.exe"))
@@ -84,7 +84,7 @@ internal sealed class Package {
             && Encoding.ASCII.GetString(File.ReadAllBytes(sdl)).IndexOf("SDL3.dll", StringComparison.OrdinalIgnoreCase) >= 0)
             throw new IOException("Missing backend dependency: SDL3.dll (SDL2-compat)");
         string[] required = Host ?
-            new[] { "Amaterasu.cmd", "vibeshine-core.exe", "amaterasu-display.exe", "amaterasu-remote-hdr.exe",
+            new[] { "Amaterasu.cmd", "vibeshine-core.exe", "streaming-host-display.exe", "streaming-host-remote-hdr.exe",
                 "Getting started.txt", "drivers/Display/SunshineVirtualDisplayDriver.cat", "drivers/Display/SunshineVirtualDisplayDriver.inf",
                 "drivers/Display/SunshineVirtualDisplayDriver.dll", "drivers/USBIP/usbip2_ude.cat",
                 "drivers/USBIP/usbip2_ude.inf", "drivers/USBIP/usbip2_ude.sys", "drivers/USBIP/usbip2_filter.cat",
@@ -139,11 +139,11 @@ internal sealed class Package {
         comp.Add(Anchor(id, "1"));
         if (id == "StartMenuLink") {
             comp.Add(E("Shortcut", A("Id","UpdateLink"), A("Name",DisplayName + " updates"),
-                A("Target","[#" + Id("F", "InstallerUpdates.exe") + "]"), A("WorkingDirectory","ApplicationFolder"),
+                A("Target","[#" + Id("F", "InstallerUpdates.exe") + "]"), A("WorkingDirectory","INSTALLFOLDER"),
                 A("Icon","Product.ico")));
         }
         comp.Add(E("Shortcut", A("Id",id), A("Name",DisplayName), A("Target","[#" + Id("F", Launcher) + "]"),
-            A("WorkingDirectory", Host ? "ApplicationFolder" : Id("D","UI")), A("Icon","Product.ico")));
+            A("WorkingDirectory", Host ? "INSTALLFOLDER" : Id("D","UI")), A("Icon","Product.ico")));
     }
     void Author() {
         code = GuidFor("version:" + PackageVersion + ":" + hash);
@@ -174,11 +174,12 @@ internal sealed class Package {
             A("Key",@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"), A("Name","CurrentBuildNumber"), A("Type","raw"))));
         product.Add(E("Launch", A("Condition","Installed OR (VersionNT64 AND NATIVEBUILD >= 19041)"),
             A("Message","This package requires 64-bit Windows 10 (build 19041) or later.")));
-        product.Add(E("SetProperty", A("Id","ARPINSTALLLOCATION"), A("Value","[ApplicationFolder]"), A("After","CostFinalize")));
+        product.Add(E("SetProperty", A("Id","ARPINSTALLLOCATION"), A("Value","[INSTALLFOLDER]"), A("After","CostFinalize")));
         core = Feature("Core", 1);
         desktop = Feature("DesktopShortcut", 2);
         network = Feature("LocalNetwork", 1);
-        var root = dirs[""] = E("Directory", A("Id","ApplicationFolder"), A("Name",Folder));
+        product.Add(E("Property", A("Id","INSTALLFOLDER"), A("Secure","yes")));
+        var root = dirs[""] = E("Directory", A("Id","INSTALLFOLDER"), A("Name",Folder));
         product.Add(E("StandardDirectory", A("Id","ProgramFiles64Folder"), root));
         foreach (var pair in files) {
             var dir = DirectoryFor(Path.GetDirectoryName(pair.Key).Replace('\\','/'));
@@ -192,6 +193,7 @@ internal sealed class Package {
         }
         product.Add(E("Property", A("Id","SETUPSHA256"), A("Secure","yes")));
         Component(root, core, "setupSource").Add(Anchor("SourceSHA256","[SETUPSHA256]"));
+        Component(root, core, "setupFolder").Add(Anchor("InstallFolder","[INSTALLFOLDER]"));
         Shortcut("ProgramMenuFolder", core, "StartMenuLink");
         Shortcut("DesktopFolder", desktop, "DesktopLink");
         var rules = Component(root, network, "network");

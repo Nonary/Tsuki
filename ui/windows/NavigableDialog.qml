@@ -60,6 +60,10 @@ Dialog {
         if (footer && typeof footer.standardButton === "function") {
             var button = footer.standardButton(Dialog.No) || footer.standardButton(Dialog.Cancel) || footer.standardButton(Dialog.Close) || footer.standardButton(Dialog.Ok)
             if (button) button.forceActiveFocus(Qt.TabFocusReason)
+            // The Basic style can still have the previous ListView offset
+            // after focus moves. Make the first click hit the visible button.
+            var actions = footer.contentItem
+            if (actions && typeof actions.forceLayout === "function") actions.forceLayout()
         }
     }
 

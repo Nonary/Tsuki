@@ -1,4 +1,5 @@
 import QtQuick
+import Streaming.Ui 1.0 as Ui
 import QtQuick.Controls
 import QtQuick.Layouts
 import "ConsoleStyle.js" as Style
@@ -7,6 +8,7 @@ NavigableDialog {
     id: dialog
     objectName: "pluginEditors"
     required property var manager
+    required property var consent
     signal returning(string key)
     signal installedFromDetails(string pluginId, string repo)
     property string screen: ""
@@ -172,7 +174,7 @@ NavigableDialog {
             if (settingsPage) startOperation("save-settings", [row.id, settingsPage.revision, JSON.stringify(config.overrides())]);
             else startOperation("configure", [row.id, JSON.stringify(config.draft)]); // old backend
         }
-        else if (canInstall) startOperation("install", [row.repo, row.id]);
+        else if (canInstall) startOperation("install", Ui.PluginPermissions.installArgs(row));
         else if (screen === "details" && adjustable) showScreen("config", "details");
         else if (imported) {
             releaseArgs = [];

@@ -35,6 +35,36 @@ def snapshot(directory, name, target, limit):
     args.extend(["--perms", "0400", "--ro-bind-data", str(fd), target])
 
 
+def local_clock():
+    # Copy one TZif file, including future DST rules. Resolve named TZ
+    # overrides only under the installed database. Ignore arbitrary paths.
+    system = Path("/etc/localtime")
+    zone = os.environ.get("TSUKI_ZONE")
+    paths = [system]
+    if zone is not None:
+        zone = zone.removeprefix(":") or "UTC"
+        if re.fullmatch(r"[A-Za-z0-9_+./-]{1,128}", zone):
+            base = Path("/usr/share/zoneinfo")
+            paths.insert(0, base / zone)
+    for path in paths:
+        try:
+            source = path.resolve(strict=True)
+            if source != system and not source.is_relative_to("/usr/share/zoneinfo"):
+                continue
+            with source.open("rb", buffering=0) as file:
+                info = os.fstat(file.fileno())
+                if (not stat.S_ISREG(info.st_mode) or not 44 <= info.st_size <= 1 << 20
+                        or os.pread(file.fileno(), 4, 0) != b"TZif"):
+                    continue
+                fd = os.dup(file.fileno())
+                os.set_inheritable(fd, True)
+                args.extend(["--perms", "0400", "--ro-bind-data", str(fd), "/etc/localtime"])
+                return
+        except (OSError, RuntimeError):
+            continue
+
+
+local_clock()
 # Reuse the running trusted launcher, never an executable supplied by the UI.
 launcher = os.open(f"/proc/{os.getppid()}/exe", os.O_RDONLY)
 os.set_inheritable(launcher, True)

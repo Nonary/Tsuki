@@ -77,9 +77,14 @@ store as the backend.
 
 ```text
 tsuki plugins manage state
+tsuki plugins auto-update
 tsuki plugins manage save-settings PLUGIN-ID PAGE-REVISION JSON
 tsuki plugins check-media
 ```
+
+Run `plugins auto-update` for a single [signed plugin update check](plugins.md#automatic-updates).
+The JSON result includes the number of updated plugins in `updated`. This command
+leaves the launcher's schedule and preferences unchanged.
 
 Read `state.settings.pages` for each owner's field definitions, current values
 and edit revision. Save the complete override object as a single JSON argument.

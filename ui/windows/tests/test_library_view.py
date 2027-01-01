@@ -25,19 +25,19 @@ def pin(path):
     return {"path": str(path), "sha256": digest.hexdigest()}
 
 
-def stage_worker(root, image):
+def stage_worker(root, image, name="library-view"):
     installed = root / "view.worker"
     manifest = root / "view.json"
     review = root / "review.json"
     shutil.copy2(image, installed)
     manifest.write_text(json.dumps({
-        "plugin": {"source": "https://github.com/example/library-view", "version": "1.0.0",
+        "plugin": {"source": "https://github.com/example/" + name, "version": "1.0.0",
                    "provides": {"streaming.library": "1.0.0"}},
         "kind": "worker", "descriptor": {"id": "streaming.library", "major": 1,
                                           "minor": 0, "operations": ["project"]},
     }))
     review.write_text(json.dumps({"version": 1, "name": "display", "installations": [{
-        "id": "library-view", "revision": 1, "manifest": pin(manifest),
+        "id": name, "revision": 1, "manifest": pin(manifest),
         "image": pin(installed), "entries": ["project"],
     }]}))
     return review
@@ -87,10 +87,42 @@ def exercise(backend, review):
     image.write_bytes(original + b"X")
     run(request, rows, False)
     image.write_bytes(original)
+    # Reuse the same unmodified executable in a second distinct installation.
+    # Both approvals are local to this disposable profile.
+    second = root / "second"
+    second.mkdir()
+    other = stage_worker(second, image, "library-view-two")
+    other_receipt = run(["inspect", other])["receipt"]
+    assert receipt != other_receipt
+    (second / "receipt").write_text(other_receipt)
+    combined = request + ["and", other, other_receipt]
+    assert run(combined, rows) == expected
+    run(request + ["and", other, receipt], rows, False)
+    run(request + ["and", other, "0" * 64], rows, False)
+    run(request + ["and", review, receipt], rows, False)
+    run(request + ["and"], rows, False)
+    changed = second / "view.worker"
+    changed.write_bytes(original + b"X")
+    run(combined, rows, False)
+    assert run(request, rows) == expected
+    changed.write_bytes(original)
+    assert run(combined, rows) == expected
+    batch = list(combined)
+    for index in range(3, 10):
+        directory = root / f"batch-{index}"
+        directory.mkdir()
+        entry = stage_worker(directory, image, f"library-view-{index}")
+        batch.extend(["and", entry, run(["inspect", entry])["receipt"]])
+        if index == 8:
+            assert run(batch, rows) == expected
+    run(batch, rows, False)
+    print("PASS eight approved display workers and explicit refusal of a ninth", flush=True)
+    print("PASS independent library approvals, duplicate and stale refusal, atomic failure and recovery", flush=True)
     # Even an explicit opt-out from core isolation cannot change this user
     # worker into native code. The example refuses a non-worker environment.
     env["STREAMING_CORE_SANDBOX"] = "off"
     assert run(request, rows) == expected
+    assert run(combined, rows) == expected
     print("PASS reviewed display worker, scoped rows, active game, stale receipt, replaced image,"
           " bad input and core opt-out", flush=True)
 

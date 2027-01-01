@@ -33,6 +33,7 @@ Item {
     signal detailsRequested(string id)
     signal selectionChanged(GameShelf view, bool pointer)
     signal focusSearch()
+    signal focusNotice()
     signal clearSearch()
 
     // Search is a local projection of the visible, authenticated games. It
@@ -209,7 +210,7 @@ Item {
                 if (list === page.allShelf && page.hasMultipleShelves) page.recentShelf.forceActiveFocus();
                 else page.focusSearch();
             }
-            onMoveDown: if (list === page.recentShelf) page.allShelf.forceActiveFocus()
+            onMoveDown: if (list === page.recentShelf) page.allShelf.forceActiveFocus(); else page.focusNotice()
         }
     }
     Column {

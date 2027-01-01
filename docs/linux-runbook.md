@@ -5,6 +5,23 @@ Install the ALSA development package for wired waveform haptics and controller
 speaker output, and connect the controller before starting the stream.
 `target/debug/tsuki input-status` identifies the selected controller.
 
+### DualSense left-stick guard and Multiuser on Steam Deck
+
+Open **Settings → Plugins → Install or manage plugins** in the isolated launcher.
+In the full-screen browser, use the bumpers to change sections, the D-pad to
+select a plugin, and Confirm to configure it. The menu offers **Compact view**.
+
+- **Installed → DualSense Stick Guard**: **Filter left-stick reversals** is
+  enabled by default for the paired Bluetooth DualSense only. The default
+  jump threshold is 34 stick units/ms. Raise it if very fast intentional turns
+  are suppressed. Changes apply on the next stream. The private Deck package
+  uses `dualsense-guard.sha256` beside the native backend; without a matching pin,
+  reports pass through unchanged. The legacy `TSUKI_DUALSENSE_LX_GUARD=0`
+  override turns it off. Older SDL workers and replacement mappers do not filter.
+- **Installed → Multiseat (Multiuser)**: enable Multiseat and reopen the paired
+  library. Session actions depend on the host advertising compatible Multiuser
+  support. Managed sessions use the console pairing, not the legacy port.
+
 ### DualSense adaptive triggers on Steam Deck
 
 If buttons work but adaptive triggers fail, check the client sandbox. With
