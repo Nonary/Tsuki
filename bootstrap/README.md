@@ -36,7 +36,7 @@ python3 -B packaging/frozen.py linux "$image" --version "$version" \
   --bootstrap "$bin" --sequence "$sequence" --signing-key "$credential" --feed "$feed"
 ```
 
-Use `windows` for Windows. Sequence 2 is used on both platforms. Choose a new, strictly increasing sequence. The feed contains generation.v1 and image.bin. The production transport reads these two files from the GitHub release tag `process-v1-pre-release-PLATFORM` in Nonary/Tsuki-Modules, with PLATFORM equal to linux-x64 or windows-x64. Stage the payload before exposing metadata. Neither a mismatched pair nor a module key can select code. The feed expires after 90 days. Keep the installer and signed image together for archival verification.
+Use `windows` for Windows. Sequence 3 is used for Linux and sequence 2 for Windows. Choose a new, strictly increasing sequence. The feed contains generation.v1 and image.bin. The production transport reads these two files from the GitHub release tag `process-v1-pre-release-PLATFORM` in Nonary/Tsuki-Modules, with PLATFORM equal to linux-x64 or windows-x64. Stage the payload before exposing metadata. Neither a mismatched pair nor a module key can select code. The feed expires after 90 days. Keep the installer and signed image together for archival verification.
 
 ## Qualification
 

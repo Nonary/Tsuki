@@ -5,6 +5,18 @@ if [ -f "$here/.nonary-install.json" ]; then
     exec 9<"$here/../.Tsuki.lock"
     flock -sn 9 || { echo 'Tsuki setup is running.' >&2; exit 1; }
 fi
+# Retain the same shared lease in the real process. The outer launcher
+# can be terminated independently of Bubblewrap or the Qt process.
+# The two startup probes already run under the exclusive promotion lock.
+case "${1:-} ${2:-}" in
+    "--tsuki-backend fixture"|"--smoke-test ") ;;
+    *)
+        if [ -f "$here/../generation.v1" ]; then
+            exec 8<"$here/../../session.lock"
+            flock -sn 8 || { echo 'Tsuki is changing generations.' >&2; exit 1; }
+        fi
+        ;;
+esac
 if [ "${1:-}" = --tsuki-backend ]; then
     shift
     exec "$here/tsuki" "$@"
