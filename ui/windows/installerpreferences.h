@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../../sdk/client/qt/coreupdates.h"
+#include "../../sdk/client/qt/generationpath.h"
 #include <QDir>
 #include <QFileInfo>
 #ifdef Q_OS_WIN
@@ -31,7 +32,7 @@ inline bool configureLauncher(QString &data) {
   const DWORD size = GetModuleFileNameW(nullptr, path, 32768);
   if (!size || size >= 32768) return false;
   const auto ui = QFileInfo(QString::fromWCharArray(path, int(size))).absoluteDir();
-  return configurePortable(QDir::cleanPath(ui.absoluteFilePath("..")), data);
+  return configurePortable(StreamingQt::portablePackage(ui.absoluteFilePath("..")), data);
 }
 #endif
 
@@ -48,6 +49,16 @@ inline QString installedRoot(const QSettings &machine, const QString &appDir) {
   const auto root = QDir::cleanPath(QDir::fromNativeSeparators(path));
   if (!QDir::isAbsolutePath(root) || QDir(appDir) != QDir(root + "/UI")) return {};
   return root;
+}
+
+// Only a per-user generation of a registered installation may consume
+// the installer's pending channel. This grants no helper execution rights.
+inline bool installedGeneration(const QSettings &machine, const QString &ui, const QString &local) {
+  if (!machine.contains("SourceSHA256") || local.isEmpty() || !QDir::isAbsolutePath(local)) return false;
+  const auto root = QDir(local).filePath("Tsuki/v1/pre-release");
+  const auto relative = QDir(root).relativeFilePath(ui);
+  static const QRegularExpression selected(R"(\A[a-f0-9]{16}/image/UI\z)");
+  return selected.match(relative).hasMatch();
 }
 
 inline QString choice(const QString &channel) {

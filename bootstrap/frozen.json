@@ -1,0 +1,9 @@
+{
+  "linux-x64": {
+    "tsuki-boot": "c4bd73df813ed8fbc9ea4d115664f6b7756a609133ce537e6df10b7cefcaab16"
+  },
+  "windows-x64": {
+    "tsuki-boot.exe": "9057be5e2b6c490598e68cdcd7da98c69cda42788a4678f150d4db95b2c213b1",
+    "tsuki-ui-boot.exe": "e579fd0bf027eb4802a0554d328cd876488da6ef50e6e4fdb7b47985e002f031"
+  }
+}

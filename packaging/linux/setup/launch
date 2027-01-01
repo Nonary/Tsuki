@@ -5,6 +5,10 @@ if [ -f "$here/.nonary-install.json" ]; then
     exec 9<"$here/../.Tsuki.lock"
     flock -sn 9 || { echo 'Tsuki setup is running.' >&2; exit 1; }
 fi
+if [ "${1:-}" = --tsuki-backend ]; then
+    shift
+    exec "$here/tsuki" "$@"
+fi
 if [ "${1:-}" = --setup-check ]; then
     export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
     "$here/tsuki" fixture

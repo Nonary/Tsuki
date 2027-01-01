@@ -59,11 +59,14 @@ internal sealed class Package {
             bool expected = Host ?
                 Regex.IsMatch(lower, @"^(drivers/(display/sunshinevirtualdisplaydriver\.(cat|dll|inf)|usbip/(usbip2_(ude|filter)\.(cat|sys|inf)|release-lock\.json|license\.txt))|web/.+\.(js|json|css|ico|svg|webmanifest|png|webp|woff2|html|txt)|docs/.+\.(md|txt)|licenses/.+\.txt|addons/amaterasuseat\.addon64|(amaterasu|streaming-host-(display|remote-hdr))\.exe|vibeshine-core\.exe|amaterasu\.cmd|start-multiuser\.ps1|childdesktop\.cs|install-displayservice\.ps1|getting started\.txt|readme\.txt|avcodec-63\.dll|avutil-61\.dll|swresample-7\.dll|swscale-10\.dll|libopus-0\.dll)$") :
                 Regex.IsMatch(lower, @"^(tsuki(-ui-backend)?\.exe|[^/]+\.dll|license[^/]*(/.*)?|core-plugins/[^/]+\.(json|dll)|ui/(tsuki\.exe|license[^/]*|inter-ofl\.txt|[^/]+\.dll|core-plugins/[^/]+\.(json|rcc)|(generic|iconengines|imageformats|networkinformation|platforms|qml|qmltooling|tls|translations)/(.+\.(dll|png|qml|qm|qmltypes|js)|.+/qmldir)))$");
+            if (!Host && (lower == "generation.v1" || lower == "tsuki-update.exe" ||
+                lower == "tsuki.exe.image" || lower == "tsuki-ui-backend.exe.image" || lower == "ui/tsuki.exe.image"))
+                expected = true;
             // Optional SDK helpers have fixed locations and the same x64 PE checks as the backend.
             if (lower == "installerupdates.exe" || lower == "libexec/streaming-peer-worker.exe" || (Host && lower == "vibeshine-module-state.exe"))
                 expected = true;
             if (!expected) throw new IOException("Unexpected file in stage: " + rel);
-            if (lower.EndsWith(".sys") || lower.EndsWith(".exe") || lower.EndsWith(".dll") || lower.EndsWith(".addon64")) {
+            if (lower.EndsWith(".exe.image") || lower.EndsWith(".sys") || lower.EndsWith(".exe") || lower.EndsWith(".dll") || lower.EndsWith(".addon64")) {
                 using (var reader = new BinaryReader(File.OpenRead(entry.FullName))) {
                     if (reader.ReadUInt16() != 0x5a4d) throw new IOException("Invalid PE: " + rel);
                     reader.BaseStream.Position = 60;
@@ -92,7 +95,8 @@ internal sealed class Package {
                 "drivers/USBIP/LICENSE.txt", "Start-Multiuser.ps1", "ChildDesktop.cs", "Install-DisplayService.ps1", "addons/AmaterasuSeat.addon64",
                 "web/index.html", "docs/multiuser.md", "docs/NOTICES.txt", "licenses/FFmpeg-LICENSE.txt",
                 "licenses/FFmpeg-README.txt", "licenses/Opus-COPYING.txt", "README.txt" } :
-            new[] { "tsuki.exe", "tsuki-ui-backend.exe", "streaming-client-pyro.dll", "SDL2.dll",
+            new[] { "generation.v1", "tsuki-update.exe", "tsuki.exe.image", "tsuki-ui-backend.exe.image", "UI/Tsuki.exe.image",
+                "tsuki.exe", "tsuki-ui-backend.exe", "streaming-client-pyro.dll", "SDL2.dll",
                 "UI/Qt6Core.dll", "UI/Qt6Quick.dll", "UI/SDL3.dll", "UI/platforms/qwindows.dll",
                 "UI/platforms/qoffscreen.dll", "core-plugins/video-pacing.json", "core-plugins/core.vrr.dll",
                 "UI/core-plugins/launcher-ui.json", "UI/core-plugins/core.launcher-ui.rcc", "UI/LICENSE",
@@ -101,7 +105,8 @@ internal sealed class Package {
             if (!files.ContainsKey(rel) || new FileInfo(files[rel]).Length == 0)
                 throw new IOException("Missing dependency: " + rel);
         }
-        if (!Host && Sha(files["tsuki.exe"]) != Sha(files["tsuki-ui-backend.exe"]))
+        if (!Host && (Sha(files["tsuki.exe"]) != Sha(files["tsuki-ui-backend.exe"]) ||
+            Sha(files["tsuki.exe.image"]) != Sha(files["tsuki-ui-backend.exe.image"])))
             throw new IOException("The launcher companion must match the backend.");
         if (files.Count != files.Keys.Distinct(StringComparer.OrdinalIgnoreCase).Count())
             throw new IOException("Case-insensitive collision in stage.");

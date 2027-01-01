@@ -275,6 +275,9 @@ int main(int argc, char **argv) {
   // look for one next to an arbitrary portable UI directory.
   QSettings machine(R"(HKEY_LOCAL_MACHINE\SOFTWARE\Tsuki\Setup)", QSettings::Registry64Format);
   const auto installRoot = smoke || !portableData.isEmpty() ? QString{} : TsukiSetup::installedRoot(machine, QCoreApplication::applicationDirPath());
+  const bool registeredGeneration = !smoke && portableData.isEmpty() &&
+      TsukiSetup::installedGeneration(machine, QCoreApplication::applicationDirPath(),
+                                      QDir::fromNativeSeparators(qEnvironmentVariable("LOCALAPPDATA")));
   QSettings setupPreferences(portableData.isEmpty()
                                  ? QStringLiteral("HKEY_CURRENT_USER\\Software\\Nonary\\Tsuki\\Installer")
                                  : portableData + "/setup.ini",
@@ -294,6 +297,34 @@ int main(int argc, char **argv) {
     Q_CLEANUP_RESOURCE(ui);
   }
   CoreUpdates coreUpdates(launcherBackendPath());
+#if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
+  // The trusted companion owns scheduling and policy. An isolated scene
+  // cannot provide a path, key, arguments, or a release URL.
+  if (!smoke && !internalTest && !qEnvironmentVariableIsSet("STREAMING_MODULES")) {
+    QObject::connect(&coreUpdates, &CoreUpdates::reportChanged, &a, [&] {
+      const auto report = coreUpdates.report();
+      const auto op = coreUpdates.operation();
+      if (op != "tick" || report.value("mode") != "install") return;
+      const auto channel = report.value("channel").toString();
+      if (channel != "pre-release") return;
+      const auto dir = QFileInfo(launcherBackendPath()).absoluteDir();
+#ifdef Q_OS_WIN
+      const auto fetch = dir.filePath("tsuki-update.exe");
+#else
+      const auto fetch = dir.filePath("tsuki-update");
+#endif
+      if (!QFileInfo::exists(fetch)) return;
+      QProcess process;
+      auto environment = QProcessEnvironment::systemEnvironment();
+      environment.remove("STREAMING_LAUNCH_V1");
+      process.setProcessEnvironment(environment);
+      process.setProgram(fetch);
+      process.setArguments({op, channel});
+      process.setStandardInputFile(QProcess::nullDevice());
+      process.startDetached();
+    });
+  }
+#endif
   PluginUpdates pluginUpdates(launcherBackendPath(), [&] {
     auto *manager = c.plugins();
     if (manager->loaded() && !manager->busy()) manager->run("state");
@@ -301,7 +332,8 @@ int main(int argc, char **argv) {
   const auto startUpdates = [&] {
     if (!smoke && !internalTest) pluginUpdates.start();
 #ifdef Q_OS_WIN
-    if (!installRoot.isEmpty() || !portableData.isEmpty()) return TsukiSetup::start(coreUpdates, setupPreferences);
+    if (registeredGeneration || !installRoot.isEmpty() || !portableData.isEmpty())
+      return TsukiSetup::start(coreUpdates, setupPreferences);
 #endif
     coreUpdates.start();
   };

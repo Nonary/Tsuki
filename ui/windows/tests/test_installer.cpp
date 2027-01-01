@@ -18,6 +18,22 @@ private slots:
     QVERIFY(TsukiSetup::installedRoot(machine, dir.filePath("Portable/UI")).isEmpty());
   }
 
+  void generationProfiles() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSettings machine(dir.filePath("machine.ini"), QSettings::IniFormat);
+    const auto root = dir.filePath("Tsuki Portable");
+    const auto image = QStringLiteral("0000000000000001/image");
+    const auto ui = dir.filePath("Tsuki/v1/pre-release/" + image + "/UI");
+    const auto portable = root + "/data/.generations/" + image;
+    QCOMPARE(StreamingQt::portablePackage(portable), root);
+    QCOMPARE(StreamingQt::portablePackage(portable + "/UI"), portable + "/UI");
+    QVERIFY(!TsukiSetup::installedGeneration(machine, ui, dir.path()));
+    machine.setValue("SourceSHA256", "test");
+    QVERIFY(TsukiSetup::installedGeneration(machine, ui, dir.path()));
+    QVERIFY(!TsukiSetup::installedGeneration(machine, portable + "/UI", dir.path()));
+    QVERIFY(TsukiSetup::installedRoot(machine, ui).isEmpty());
+  }
   void channel_data() {
     QTest::addColumn<QString>("initial");
     QTest::addColumn<QString>("automatic");

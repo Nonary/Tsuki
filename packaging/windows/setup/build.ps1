@@ -86,7 +86,7 @@ try {
             "/win32manifest:$root\launcher.manifest", 'Version.cs', "$root\HostLauncher.cs",
             "/r:$framework\System.Management.dll","$root\PrivateNetwork.cs")
     } else {
-        $app=[Diagnostics.FileVersionInfo]::GetVersionInfo("$out\payload\UI\Tsuki.exe")
+        $app=[Diagnostics.FileVersionInfo]::GetVersionInfo("$out\payload\UI\Tsuki.exe.image")
         if ($app.ProductName -ne 'Tsuki' -or $app.ProductVersion -ne ($spec.Version.Split('-')[0]+'.0')) {
             throw 'Build the Tsuki launcher with the matching Cargo version and qmake VERSION before packaging.'
         }
@@ -98,7 +98,9 @@ try {
         }
         foreach ($dll in 'msvcp140','msvcp140_1','msvcp140_2','vcruntime140','vcruntime140_1','concrt140','msvcp140_atomic_wait','msvcp140_codecvt_ids') {
             foreach ($dir in 'payload','payload\UI') {
-                [IO.File]::Copy("$Crt\$dll.dll","$out\$dir\$dll.dll",$true)
+                if ((Get-FileHash "$Crt\$dll.dll").Hash -ne (Get-FileHash "$out\$dir\$dll.dll").Hash) {
+                    throw "Stage the app-local CRT before signing the generation ($dir\$dll.dll)"
+                }
             }
         }
     }

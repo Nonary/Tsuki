@@ -6,11 +6,12 @@ For release packaging, add `--release` only with a qualified stage. The default 
 
 Build the release backend with Cargo and the Qt 6 launcher with qmake6 using the Linux directions in ui/windows/README.md. Stage the `tsuki` and `tsuki-launcher` executables together with the launcher's core-plugins directory. For each of `sdk/modules/client/core-vrr` and `sdk/modules/client/core-repair`, configure a separate CMake build with BUILD_TESTING=OFF, CMAKE_BUILD_TYPE=Release and CMAKE_INSTALL_PREFIX set to that stage. Build and install both to supply shared libraries, bindings and the FidelityFX notice. Use the matching static qmdnsengine license.
 
-From the Tsuki root, run
+Use the [frozen bootstrap inputs](../../../bootstrap/README.md). From the Tsuki root, run
 
 ```sh
 python3 -B packaging/linux/setup/build.py "$stage" TsukiSetup.run \
-  --mdns-license "$mdns/LICENSE.txt" --sdk "$tooling" --runtime-usr "$runtime_usr" --compact-libs "$compact_libs"
+  --mdns-license "$mdns/LICENSE.txt" --sdk "$tooling" --runtime-usr "$runtime_usr" --compact-libs "$compact_libs" \
+  --bootstrap "$bin" --signing-key "$credential" --sequence "$sequence" --feed "$feed"
 ./TsukiSetup.run --check
 ```
 

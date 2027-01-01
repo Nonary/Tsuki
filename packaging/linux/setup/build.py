@@ -15,6 +15,9 @@ parser.add_argument("--sdk", type=Path, default=ROOT / "sdk", help="setup toolin
 parser.add_argument("--runtime-usr", type=Path, required=True,
                     help="clean x86-64 runtime /usr tree (see Streaming-SDK setup README)")
 parser.add_argument("--compact-libs", type=Path, help="product libraries from SDK portable/compact.py")
+sys.path.insert(0, str(ROOT / "packaging"))
+import frozen
+frozen.arguments(parser)
 args = parser.parse_args()
 sys.path.insert(0, str(args.sdk / "modules/updates/linux"))
 from bundle import build
@@ -38,5 +41,6 @@ build(args.output, "Tsuki", version.split("-")[0], "Stream games from a paired P
       previous_preview=["6add19a811e34b2d342d8936df1b9ad20b6d9192b2da4205bc6a6746d2f59626",
                         "1a09b50733686f31cbe7c432e52e9cf6db34384d2c986698c1f513ca8503e593",
                         "d8afdba3dc870fc11605200d08abd3174e03680d1216dfb51639290c1a7d1be3"],
+      seal=lambda files, modes, scratch: frozen.seal(args, "linux", version, files, modes, scratch),
       runtime_usr=args.runtime_usr, compact_libs=args.compact_libs,
       scene=(HERE / "scene.py", ROOT / "packaging/windows/setup/Window.xaml"))

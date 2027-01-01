@@ -153,8 +153,11 @@ try {
     } elseif ($actions.ContainsKey('ConfigureStreamingDrivers') -or (Test-Path 'unpack\Binary\DriverActions')) {
         throw 'Unexpected driver action in client'
     } else {
-        $launcher = [Diagnostics.FileVersionInfo]::GetVersionInfo("$Output\payload\UI\Tsuki.exe")
-        if ($launcher.ProductName -ne 'Tsuki' -or $launcher.FileVersion -ne "$($spec.Version).0") { throw 'Tsuki app version mismatch' }
+        $launcher = [Diagnostics.FileVersionInfo]::GetVersionInfo("$Output\payload\UI\Tsuki.exe.image")
+        # Qt writes the numeric version to both fields, including on beta builds.
+        $expectedLauncher = $spec.Version.Split('-')[0] + '.0'
+        if ($launcher.ProductName -ne 'Tsuki' -or $launcher.FileVersion -ne $expectedLauncher -or
+            $launcher.ProductVersion -ne $expectedLauncher) { throw 'Tsuki app version mismatch' }
         # Verify the finished wrapper and MSI, including the icon Windows caches for shortcuts.
         $setupRoot = Split-Path -Parent $PSScriptRoot
         $mark = [Reflection.Assembly]::ReflectionOnlyLoadFrom($exe).GetManifestResourceStream('Mark.png')
