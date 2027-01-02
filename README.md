@@ -48,7 +48,7 @@ The rewrite makes it possible to try new ideas without maintaining a separate fo
 
 **When does Tsuki use `moonlight-common-c`?** Tsuki [chooses a transport](https://github.com/Nonary/Streaming-SDK/blob/main/runtime/stream-providers.md#choosing-a-gamestream-transport) for each session. Standard GameStream and Sunshine sessions use the unmodified library. When a compatible host supports a requested extension such as PyroWave or capture timing, Tsuki uses its own transport for session negotiation, video, audio and input.
 
-[Launcher guide](ui/windows/README.md) · [Screenshots](docs/ui-captures/README.md) · [Linux build guide](docs/linux-runbook.md) · [Windows dependencies](docs/windows-media.md)
+[Launcher guide](ui/windows/README.md) · [Screenshots](docs/ui-captures/README.md) · [Linux build guide](docs/linux-runbook.md) · [Bazzite setup](docs/bazzite.md) · [Windows dependencies](docs/windows-media.md)
 
 ![Tsuki game library](docs/ui-captures/tsuki/library.png)
 
