@@ -1,6 +1,6 @@
 # Tsuki Setup
 
-Builds the x64 Windows installer for the Tsuki streaming client. The output is **TsukiSetup.exe**. The launcher, backend, setup and MSI share release version 1.0.9-beta.1. Version 1.0.0 was the first release. Newer and conflicting same-version builds remain protected.
+Builds the x64 Windows installer for the Tsuki streaming client. The output is **TsukiSetup.exe**. The launcher, backend, setup and MSI share release version 1.0.10-beta.2. Version 1.0.0 was the first release. Newer and conflicting same-version builds remain protected.
 
 | Setting | Value |
 | --- | --- |
@@ -17,9 +17,9 @@ Builds the x64 Windows installer for the Tsuki streaming client. The output is *
 
 ## Prepare the checked stage
 
-Build in a separate clean staging copy. The package named tsuki in client/Cargo.toml and its entry in Cargo.lock must both have version 1.0.9-beta.1. Keep the package name, pairing profile and integration paths. The backend and Qt About screen take their version from that package. Set the matching Windows resource at qmake time from the ui\windows\out directory.
+Build in a separate clean staging copy. The package named tsuki in client/Cargo.toml and its entry in Cargo.lock must both have version 1.0.10-beta.2. Keep the package name, pairing profile and integration paths. The backend and Qt About screen take their version from that package. Set the matching Windows resource at qmake time from the ui\windows\out directory.
 
-    qmake ..\ui.pro VERSION=1.0.9
+    qmake ..\ui.pro VERSION=1.0.10
     nmake /nologo
 
 For SDL2-compat, include the matching x64 SDL3.dll beside SDL2.dll at the package root. The backend loads this dependency dynamically. The Qt launcher keeps its own copy under UI.
@@ -36,7 +36,7 @@ The helper runs its existing offline plugin, backend and offscreen Qt checks bef
 
 Copy the x64 app-local CRT files listed in build.ps1 to both TsukiStage and TsukiStage/UI. Include libexec/streaming-peer-worker.exe. Use the [frozen bootstrap and updater](../../../bootstrap/README.md) with a protected signing credential. From the Tsuki root, run
 
-    python -B packaging/frozen.py windows TsukiStage TsukiSealed --version 1.0.9-beta.1 --bootstrap "$bin" --sequence "$sequence" --signing-key "$credential" --feed "$feed"
+    python -B packaging/frozen.py windows TsukiStage TsukiSealed --version 1.0.10-beta.2 --bootstrap "$bin" --sequence "$sequence" --signing-key "$credential" --feed "$feed"
 
 ## Build
 
