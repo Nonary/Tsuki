@@ -10,6 +10,7 @@
 #if defined(Q_OS_WIN) && defined(TSUKI_ISOLATED_WINDOWS_LAUNCHER)
 #include "../backendpath.h"
 #include <QFileInfo>
+#include <qt_windows.h>
 #endif
 
 #if defined(Q_OS_LINUX) || defined(Q_OS_MACOS) || defined(TSUKI_ISOLATED_WINDOWS_LAUNCHER)
@@ -47,6 +48,14 @@ inline bool start(QProcess &process, const QDir &core, const QString &id, bool s
   const auto program = QDir::cleanPath(launcherBackendPath());
   const auto directory = QFileInfo(program).absolutePath();
   QProcessEnvironment env;
+  // Shell cache lookup expands %SystemDrive% in the trusted companion.
+  // Without it Windows writes a literal relative directory into the signed
+  // image, invalidating the next launch. Derive just the drive from the OS.
+  wchar_t windowsDirectory[MAX_PATH];
+  const UINT length = GetSystemWindowsDirectoryW(windowsDirectory, MAX_PATH);
+  if (length < 3 || length >= MAX_PATH || windowsDirectory[1] != L':' ||
+      windowsDirectory[2] != L'\\') return false;
+  env.insert("SystemDrive", QString::fromWCharArray(windowsDirectory, 2));
   env.insert("PATH", QDir::toNativeSeparators(directory));
   env.insert("STREAMING_CORE_SANDBOX", "on");
   if (qEnvironmentVariableIsSet("LOCALAPPDATA"))

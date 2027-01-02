@@ -68,6 +68,12 @@ try {
             $errorText = $proc.StandardError.ReadToEndAsync()
             if (!$proc.WaitForExit(25000)) { $proc.Kill(); throw "Offscreen check timed out ($check)" }
             if ($proc.ExitCode) { throw "Offscreen check failed ($check): $($errorText.Result)" }
+            # A child can return success after writing shell caches into
+            # the signed generation. Re-open the exact image after each run.
+            $state = Test-Companion 'generation status'
+            if (!(($state | ConvertFrom-Json).active.sequence)) {
+                throw "Launcher invalidated its signed generation ($check)"
+            }
             "$check passed"
         } finally { $proc.Dispose() }
     }

@@ -33,6 +33,8 @@ CARGO_TOML = $$cat($$PWD/../../client/Cargo.toml, lines)
 CARGO_VERSION = $$find(CARGO_TOML, "^version = ")
 CARGO_VERSION ~= s/[^0-9]*([0-9][0-9A-Za-z.+-]*).*/\1/
 isEmpty(CARGO_VERSION):error(Cannot read Tsuki version from Cargo.toml)
+# Windows file resources require a numeric version even for prereleases.
+win32:isEmpty(VERSION):VERSION = $$section(CARGO_VERSION, -, 0, 0)
 DEFINES += TSUKI_VERSION=\\\"$$CARGO_VERSION\\\"
 UPDATE_REPO = $$(TSUKI_UPDATE_REPO)
 !isEmpty(UPDATE_REPO):DEFINES += TSUKI_UPDATE_REPO=\\\"$$UPDATE_REPO\\\"
