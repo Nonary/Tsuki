@@ -1,3 +1,4 @@
+#include "../generationupdates.h"
 #include "../pluginupdates.h"
 #include "../installerpreferences.h"
 #include <QTemporaryDir>
@@ -76,6 +77,33 @@ private slots:
     QCOMPARE(prefs.value("LastChannel").toString(), TsukiSetup::choice(next));
     QCOMPARE(prefs.value("Channel").toString(), automatic == "Off" ? automatic : TsukiSetup::choice(next));
   }
+  void processTick() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    qputenv("TSUKI_TEST_PROFILE", dir.filePath("fixture.ini").toUtf8());
+    QSettings prefs(dir.filePath("fixture.ini"), QSettings::IniFormat);
+    prefs.setValue("current", "pre-release");
+    prefs.sync();
+    StreamingQt::CoreUpdates updates(QCoreApplication::applicationFilePath());
+    int checks = 0;
+    TsukiSetup::watchGenerations(updates, [&] { ++checks; });
+    QSignalSpy reports(&updates, &StreamingQt::CoreUpdates::reportChanged);
+    QVERIFY(updates.run("status"));
+    QTRY_VERIFY(updates.operation().isEmpty());
+    QCOMPARE(checks, 0);
+    QVERIFY(updates.run("tick"));
+    QTRY_VERIFY(updates.operation().isEmpty());
+    QCOMPARE(reports.size(), 1);
+    QCOMPARE(checks, 1);
+    for (const QString state : {"error", "stable", "check", "off"}) {
+      prefs.setValue("current", state == "stable" || state == "error" ? state : QString("pre-release"));
+      prefs.setValue("mode", state == "check" || state == "off" ? state : QString("install"));
+      prefs.sync();
+      QVERIFY(updates.run("tick"));
+      QTRY_VERIFY(updates.operation().isEmpty());
+      QCOMPARE(checks, 1);
+    }
+  }
   void movedPortableProfile() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
@@ -138,7 +166,7 @@ int main(int argc, char **argv) {
     const auto current = prefs.value("current").toString();
     if (args.value(3) == "tick" && !prefs.contains("firstTick")) prefs.setValue("firstTick", current);
     const QJsonObject reply{{"channel", current.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(current)},
-                            {"mode", "install"}, {"modules", QJsonArray()}};
+                            {"mode", prefs.value("mode", "install").toString()}, {"modules", QJsonArray()}};
     puts(QJsonDocument(reply).toJson(QJsonDocument::Compact).constData());
     return 0;
   }

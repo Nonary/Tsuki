@@ -10,7 +10,7 @@
 #ifdef Q_OS_WIN
 #include "installerpreferences.h"
 #endif
-#include "../../sdk/client/qt/coreupdates.h"
+#include "generationupdates.h"
 using StreamingQt::CoreUpdates;
 #include <qt/launcherscene.h>
 #include "pluginsettingshost.h"
@@ -301,12 +301,7 @@ int main(int argc, char **argv) {
   // The trusted companion owns scheduling and policy. An isolated scene
   // cannot provide a path, key, arguments, or a release URL.
   if (!smoke && !internalTest && !qEnvironmentVariableIsSet("STREAMING_MODULES")) {
-    QObject::connect(&coreUpdates, &CoreUpdates::reportChanged, &a, [&] {
-      const auto report = coreUpdates.report();
-      const auto op = coreUpdates.operation();
-      if (op != "tick" || report.value("mode") != "install") return;
-      const auto channel = report.value("channel").toString();
-      if (channel != "pre-release") return;
+    TsukiSetup::watchGenerations(coreUpdates, [] {
       const auto dir = QFileInfo(launcherBackendPath()).absoluteDir();
 #ifdef Q_OS_WIN
       const auto fetch = dir.filePath("tsuki-update.exe");
@@ -319,7 +314,7 @@ int main(int argc, char **argv) {
       environment.remove("STREAMING_LAUNCH_V1");
       process.setProcessEnvironment(environment);
       process.setProgram(fetch);
-      process.setArguments({op, channel});
+      process.setArguments({"tick", "pre-release"});
       process.setStandardInputFile(QProcess::nullDevice());
       process.startDetached();
     });

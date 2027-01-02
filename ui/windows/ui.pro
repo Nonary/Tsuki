@@ -25,7 +25,7 @@ macx:ICON = $$PWD/assets/Tsuki.icns
 include(../../sdk/client/qt/gamepad.pri)
 unix:!contains(DEFINES, LAUNCHER_SDL_GAMEPAD):error(Tsuki needs SDL3 for gamepad navigation)
 HEADERS += clientbridge.h clirequest.h LauncherApplication.h
-HEADERS += pluginupdates.h installerpreferences.h launcherpreferences.h launcherupdates.h ../../sdk/client/qt/coreupdates.h
+HEADERS += generationupdates.h pluginupdates.h installerpreferences.h launcherpreferences.h launcherupdates.h ../../sdk/client/qt/coreupdates.h
 win32-msvc:QMAKE_CXXFLAGS += /utf-8
 
 # The GUI and companion backend ship together and share the Cargo package version.
