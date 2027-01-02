@@ -24,8 +24,14 @@ Use the existing application and runtime builds. Keep Qt, Rust, the launcher per
 ```sh
 cd bootstrap
 cargo build --locked --release --target "$target" --bin tsuki-boot --bin tsuki-ui-boot
-cargo build --locked --release --target "$target" --features transport --bin tsuki-update
+transport_target="$target"
+if [ "$target" = x86_64-unknown-linux-gnu ]; then
+    transport_target=x86_64-unknown-linux-musl
+fi
+cargo build --locked --release --target "$transport_target" --features transport --bin tsuki-update
 ```
+
+Use the musl Rust target and matching C headers for the standalone Linux transport. Keep the frozen GNU bootstrap unchanged. Static glibc can crash during hostname resolution on desktops with loadable NSS providers. Verify both installed `generation check` and `generation update` against the GitHub feed without an override before distributing setup. Local staging alone cannot test name resolution, HTTPS or GitHub redirects.
 
 The baseline used Linux GNU with static CRT and Windows GNU with windres. Preserve the per-platform frozen executables when adding the current updater to the packaging input. Keep the signing credential outside the checkout. Supply its protected file path to the signer. The public anchor is [pre-release.pub](pre-release.pub). Use a separate authority for Stable.
 

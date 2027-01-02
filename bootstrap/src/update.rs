@@ -1,5 +1,8 @@
 //! Replaceable transport. The frozen launcher never makes network requests.
 #![forbid(unsafe_code)]
+// Static glibc may load a second libc through NSS when resolving the feed host.
+#[cfg(all(target_os = "linux", target_env = "gnu", target_feature = "crt-static"))]
+compile_error!("Build the standalone Linux HTTPS updater with x86_64-unknown-linux-musl");
 use std::{
     env,
     fs::{self, File},
