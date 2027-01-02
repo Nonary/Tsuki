@@ -194,6 +194,10 @@ namespace StreamSetup {
                 if (Installed.Lan && Lan) restore.Add("LocalNetwork");
                 args += " REINSTALL=" + string.Join(",",restore) + " REINSTALLMODE=amusv";
             }
+            // MSI costs files before removing the old product. An older versioned
+            // executable can otherwise suppress its unversioned replacement.
+            // Force the selected payload only, without reinstalling removed features.
+            if (Action == Operation.Upgrade) args += " REINSTALLMODE=amus";
             if (remove.Count > 0) args += " REMOVE=" + string.Join(",",remove);
             args += " INSTALLFOLDER=\"" + InstallFolder.Normalize(Root) + "\"";
             return args;

@@ -50,6 +50,11 @@ namespace StreamSetup {
             var existing = new Installed {Code=Product.ProductCode, Package=Product.PackageCode,
                 Version=new Version(Product.PackageVersion), Root=machine.Root, Lan=true};
             Expect(Plan.For(existing).Root == machine.Root && !Plan.For(existing).Portable,"repair keeps machine path");
+            var upgrade = Plan.For(new Installed { Version=new Version(0,1,0), Root=existing.Root });
+            Expect(upgrade.Action == Operation.Upgrade && upgrade.Properties().Contains(" REINSTALLMODE=amus ") &&
+                !upgrade.Properties().Contains(" REINSTALL="),"replace versioned files with unversioned launchers on upgrade");
+            Expect(!Plan.For(null).Properties().Contains(" REINSTALLMODE=") &&
+                Plan.For(existing).Properties().Contains(" REINSTALLMODE=amusv"),"preserve fresh and repair file policies");
             Reject(() => Program.Parse(new[]{"/repair","/dir",@"D:\Elsewhere"},()=>existing,out report),"no implicit move on repair");
             Reject(() => Parse("/portable","/allusers"),"conflicting install modes");
             foreach (var arg in new[]{"/startup","/repair","/uninstall","/desktop","/lan","/autoupdates"})
